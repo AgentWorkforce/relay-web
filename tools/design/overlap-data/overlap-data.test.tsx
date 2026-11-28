@@ -58,6 +58,8 @@ it("the committed sample is synthetic, and the page replays, filters and tabulat
   expect(sample.synthetic).toBe(true);
   const { container } = render(<OverlapData source="sample" />);
   expect(await screen.findByText("Sample data")).toBeTruthy();
+  expect(container.querySelector(".lv")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Map" }));
   expect(container.querySelectorAll(".cx-arc")).toHaveLength(30);
   expect(screen.getByText(/The team and its numbers are invented/)).toBeTruthy();
   fireEvent.click(container.querySelector('.cx-arc:not([data-flagged])')!);

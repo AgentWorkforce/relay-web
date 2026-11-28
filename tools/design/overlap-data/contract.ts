@@ -3,7 +3,9 @@
 export const FORMAT = "design-overlaps/2";
 export const KINDS = ["duplicate_work", "superseded_work", "intent_conflict"] as const;
 export type Kind = (typeof KINDS)[number];
-export type Side = { ref: string; title: string; person: string; state: string; start: string; end: string | null };
+export type Side = { ref: string; title: string; person: string; state: string; start: string; end: string | null;
+  /** What the agent was asked to do, when the file has it */
+  brief: string | null };
 export type Incident = {
   id: string;
   repo: string;
@@ -58,7 +60,7 @@ export function parseOverlapFile(raw: unknown, now = Date.now()): OverlapFile {
   if (Date.parse(deleteBy) <= now) fail("past its delete-by date");
   const side = (v: unknown): Side => {
     const s = obj(v, "side");
-    return { ref: str(s.ref, "ref"), title: str(s.title, "title"), person: str(s.person, "person"), state: str(s.state, "state"), start: time(s.start, "start"), end: s.end === null ? null : time(s.end, "end") };
+    return { ref: str(s.ref, "ref"), title: str(s.title, "title"), person: str(s.person, "person"), state: str(s.state, "state"), start: time(s.start, "start"), end: s.end === null ? null : time(s.end, "end"), brief: s.brief === undefined || s.brief === null ? null : str(s.brief, "brief") };
   };
   const incidents = list(f.incidents, "incidents").map((v): Incident => {
     const i = obj(v, "incident");
@@ -111,7 +113,7 @@ export function masked(f: OverlapFile): OverlapFile {
       id: `incident-${n + 1}`,
       repo: as("Repo", i.repo),
       workstream: as("Area", i.workstream),
-      sides: i.sides.map((s, k) => ({ ...s, ref: `Change ${n * 2 + k + 1}`, title: `${as("Area", i.workstream)}, change ${k + 1}`, person: as("Engineer", s.person) })) as [Side, Side],
+      sides: i.sides.map((s, k) => ({ ...s, ref: `Change ${n * 2 + k + 1}`, title: `${as("Area", i.workstream)}, change ${k + 1}`, person: as("Engineer", s.person), brief: null })) as [Side, Side],
       sharedFiles: i.sharedFiles && i.sharedFiles.map((_, k) => `File ${k + 1}`),
       note: null,
       evidence: null,

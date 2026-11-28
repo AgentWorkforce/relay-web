@@ -1,9 +1,10 @@
 // The collisions page (?data=sample|real): a map of every collision, and one of them replayed. Everything
 // shown comes from the file. Warnings are a replay over past work, and the page says so.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EyeOff, Eye, GitCompareArrows, Pause, Play, RotateCcw, Table2, Waypoints } from "lucide-react";
+import { EyeOff, Eye, GitCompareArrows, Pause, Play, Radio, RotateCcw, Table2, Waypoints } from "lucide-react";
 import { countBy, inOrder, median, pairOf, parseOverlapFile, timeToAct, type Incident, type Kind, type OverlapFile } from "../overlap-data/contract";
 import sample from "../overlap-data/sample.json";
+import { LiveFeed } from "./LiveFeed";
 
 export type Source = "sample" | "real";
 type Load = { at: "loading" } | { at: "ready"; file: OverlapFile } | { at: "missing" | "refused" };
@@ -231,7 +232,7 @@ function CollisionTable({ items, pick }: { items: Incident[]; pick: (id: string)
 export function OverlapData({ source }: { source: Source }) {
   const [load, setLoad] = useState<Load>({ at: "loading" });
   const [names, setNames] = useState(false);
-  const [view, setView] = useState<"map" | "table">("map");
+  const [view, setView] = useState<"live" | "map" | "table" | null>(null);
   const [person, setPerson] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [plays, setPlays] = useState(0);
@@ -258,6 +259,8 @@ export function OverlapData({ source }: { source: Source }) {
       </div>
     );
   const { file } = load;
+  // The live view reads best with what each agent was asked to do; without that, the map leads
+  const shownView = view ?? (file.incidents.some((i) => i.sides.some((s) => s.brief)) ? "live" : "map");
   const items = file.incidents.filter((i) => person === null || i.sides.some((s) => s.person === person));
   if (!file.incidents.length) return <div className="v2-empty"><b>No collisions in this file</b></div>;
   const shown = items.find((i) => i.id === chosen) ?? best(items);
@@ -284,13 +287,14 @@ export function OverlapData({ source }: { source: Source }) {
         </dl>
       </header>
       <div className="cx-bar">
-        <button type="button" data-slot="cx-btn" className="cx-btn" aria-pressed={view === "map"} onClick={() => setView("map")}><Waypoints size={14} aria-hidden="true" /> Map</button>
-        <button type="button" data-slot="cx-btn" className="cx-btn" aria-pressed={view === "table"} onClick={() => setView("table")}><Table2 size={14} aria-hidden="true" /> Table</button>
+        <button type="button" data-slot="cx-btn" className="cx-btn" aria-pressed={shownView === "live"} onClick={() => setView("live")}><Radio size={14} aria-hidden="true" /> Live</button>
+        <button type="button" data-slot="cx-btn" className="cx-btn" aria-pressed={shownView === "map"} onClick={() => setView("map")}><Waypoints size={14} aria-hidden="true" /> Map</button>
+        <button type="button" data-slot="cx-btn" className="cx-btn" aria-pressed={shownView === "table"} onClick={() => setView("table")}><Table2 size={14} aria-hidden="true" /> Table</button>
         {person !== null && <button type="button" data-slot="cx-btn" className="cx-btn" onClick={() => setPerson(null)}>{first(person)} only ×</button>}
         {!file.synthetic && <button type="button" data-slot="cx-btn" className="cx-btn cx-bar__end" onClick={() => setNames(!names)}>{names ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />} {names ? "Hide names" : "Show names"}</button>}
       </div>
-      {view === "map" ? <CollisionMap items={items} all={file.incidents} picked={shown?.id ?? null} pick={pick} person={person} setPerson={setPerson} /> : <CollisionTable items={items} pick={pick} />}
-      <div ref={stage}>{shown && <Replay key={`${shown.id}-${plays}`} i={shown} />}</div>
+      {shownView === "live" ? <LiveFeed key={`${source}-${names}-${person}`} items={items} synthetic={file.synthetic} /> : shownView === "map" ? <CollisionMap items={items} all={file.incidents} picked={shown?.id ?? null} pick={pick} person={person} setPerson={setPerson} /> : <CollisionTable items={items} pick={pick} />}
+      <div ref={stage}>{shownView !== "live" && shown && <Replay key={`${shown.id}-${plays}`} i={shown} />}</div>
       <p className="cx-foot">
         Warnings are a replay over past work, when a second change opened, about {detection.alertsPerHundred} per 100 changes. Nothing here is a live alert. {file.synthetic ? "The team and its numbers are invented." : `${file.source}. Delete by ${day(file.deleteBy)}.`}
       </p>

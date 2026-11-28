@@ -20,7 +20,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-08-03T11:42:51Z",
-     "end": "2026-08-03T22:42:51Z"
+     "end": "2026-08-03T22:42:51Z",
+     "brief": "Webhook deliveries are failing on timeouts. Add retries with exponential backoff so failed deliveries recover on their own."
     },
     {
      "ref": "#401",
@@ -28,7 +29,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-08-03T15:42:51Z",
-     "end": "2026-08-03T22:42:51Z"
+     "end": "2026-08-03T22:42:51Z",
+     "brief": "Customers report missed webhooks after 5xx responses. Build a retry queue for webhook delivery with backoff and a dead-letter list."
     }
    ],
    "sharedFiles": [
@@ -52,7 +54,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-08-06T21:18:39Z",
-     "end": "2026-08-07T02:38:39Z"
+     "end": "2026-08-07T02:38:39Z",
+     "brief": "Move search over to the new index and switch the query path once results match."
     },
     {
      "ref": "#403",
@@ -60,7 +63,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-08-07T01:18:39Z",
-     "end": "2026-08-07T02:38:39Z"
+     "end": "2026-08-07T02:38:39Z",
+     "brief": "Search ranking feels off. Rebuild ranking on the new index and backfill it."
     }
    ],
    "sharedFiles": [
@@ -85,7 +89,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-08-10T05:18:28Z",
-     "end": "2026-08-10T16:18:28Z"
+     "end": "2026-08-10T16:18:28Z",
+     "brief": "Workspace settings load on every request. Cache them per workspace and invalidate on save."
     },
     {
      "ref": "#405",
@@ -93,7 +98,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-08-10T09:18:28Z",
-     "end": "2026-08-10T16:18:28Z"
+     "end": "2026-08-10T16:18:28Z",
+     "brief": "Settings page is slow. Load workspace settings once per session and keep them in memory."
     }
    ],
    "sharedFiles": [
@@ -119,7 +125,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-08-13T17:34:45Z",
-     "end": "2026-08-13T18:31:45Z"
+     "end": "2026-08-13T18:31:45Z",
+     "brief": "Split the billing worker so invoicing and retries run separately."
     },
     {
      "ref": "#407",
@@ -127,7 +134,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-08-13T17:56:45Z",
-     "end": "2026-08-13T18:31:45Z"
+     "end": "2026-08-13T18:31:45Z",
+     "brief": "Failed invoices never retry. Add invoice retries to the billing worker."
     }
    ],
    "sharedFiles": [
@@ -151,7 +159,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-08-17T02:04:46Z",
-     "end": "2026-08-17T03:01:46Z"
+     "end": "2026-08-17T03:01:46Z",
+     "brief": "Reword the first-run setup so each step says what it does."
     },
     {
      "ref": "#409",
@@ -159,7 +168,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-08-17T02:26:46Z",
-     "end": "2026-08-17T03:01:46Z"
+     "end": "2026-08-17T03:01:46Z",
+     "brief": "Onboarding drop-off is high. Shorten the checklist and rewrite the step labels."
     }
    ],
    "sharedFiles": [
@@ -184,7 +194,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-08-20T12:13:55Z",
-     "end": "2026-08-21T13:21:55Z"
+     "end": "2026-08-21T13:21:55Z",
+     "brief": "Reject uploads over 50 MB before they reach storage."
     },
     {
      "ref": "#411",
@@ -192,7 +203,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-08-20T12:21:55Z",
-     "end": "2026-08-21T13:21:55Z"
+     "end": "2026-08-21T13:21:55Z",
+     "brief": "Large uploads are crashing the edge. Validate upload size at the edge and return a clear error."
     }
    ],
    "sharedFiles": [
@@ -218,7 +230,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-08-24T00:29:35Z",
-     "end": "2026-08-25T03:04:35Z"
+     "end": "2026-08-25T03:04:35Z",
+     "brief": "The session list goes stale after a reconnect. Fix it."
     },
     {
      "ref": "#413",
@@ -226,7 +239,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-08-24T02:04:35Z",
-     "end": "2026-08-25T03:04:35Z"
+     "end": "2026-08-25T03:04:35Z",
+     "brief": "After the socket reconnects, refresh the session list so stale sessions disappear."
     }
    ],
    "sharedFiles": [
@@ -250,7 +264,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-08-27T08:06:01Z",
-     "end": "2026-08-27T12:41:01Z"
+     "end": "2026-08-27T12:41:01Z",
+     "brief": "Add an audit log export for admins."
     },
     {
      "ref": "#415",
@@ -258,7 +273,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-08-27T12:06:01Z",
-     "end": "2026-08-27T12:41:01Z"
+     "end": "2026-08-27T12:41:01Z",
+     "brief": "Admins want the audit log as CSV. Add an export button."
     }
    ],
    "sharedFiles": [
@@ -283,7 +299,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-08-30T18:47:24Z",
-     "end": "2026-08-30T19:30:24Z"
+     "end": "2026-08-30T19:30:24Z",
+     "brief": "Rotate service tokens on a schedule."
     },
     {
      "ref": "#417",
@@ -291,7 +308,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-08-30T18:55:24Z",
-     "end": "2026-08-30T19:30:24Z"
+     "end": "2026-08-30T19:30:24Z",
+     "brief": "Service tokens never expire. Expire them after 24 hours and rotate automatically."
     }
    ],
    "sharedFiles": [
@@ -317,7 +335,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-09-02T23:36:50Z",
-     "end": "2026-09-04T00:58:50Z"
+     "end": "2026-09-04T00:58:50Z",
+     "brief": "Preview deploys take 9 minutes. Speed them up."
     },
     {
      "ref": "#419",
@@ -325,7 +344,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-09-02T23:58:50Z",
-     "end": "2026-09-04T00:58:50Z"
+     "end": "2026-09-04T00:58:50Z",
+     "brief": "Skip unchanged packages in preview deploys to cut build time."
     }
    ],
    "sharedFiles": [
@@ -349,7 +369,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-09-06T09:10:49Z",
-     "end": "2026-09-06T13:55:49Z"
+     "end": "2026-09-06T13:55:49Z",
+     "brief": "Webhook deliveries are failing on timeouts. Add retries with exponential backoff so failed deliveries recover on their own."
     },
     {
      "ref": "#421",
@@ -357,7 +378,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-09-06T10:45:49Z",
-     "end": "2026-09-06T13:55:49Z"
+     "end": "2026-09-06T13:55:49Z",
+     "brief": "Customers report missed webhooks after 5xx responses. Build a retry queue for webhook delivery with backoff and a dead-letter list."
     }
    ],
    "sharedFiles": [
@@ -382,7 +404,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-09-09T21:14:35Z",
-     "end": "2026-09-10T22:36:35Z"
+     "end": "2026-09-10T22:36:35Z",
+     "brief": "Move search over to the new index and switch the query path once results match."
     },
     {
      "ref": "#423",
@@ -390,7 +413,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-09-09T21:36:35Z",
-     "end": "2026-09-10T22:36:35Z"
+     "end": "2026-09-10T22:36:35Z",
+     "brief": "Search ranking feels off. Rebuild ranking on the new index and backfill it."
     }
    ],
    "sharedFiles": [
@@ -416,7 +440,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-09-13T05:36:06Z",
-     "end": "2026-09-13T13:23:06Z"
+     "end": "2026-09-13T13:23:06Z",
+     "brief": "Workspace settings load on every request. Cache them per workspace and invalidate on save."
     },
     {
      "ref": "#425",
@@ -424,7 +449,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-09-13T06:23:06Z",
-     "end": "2026-09-13T13:23:06Z"
+     "end": "2026-09-13T13:23:06Z",
+     "brief": "Settings page is slow. Load workspace settings once per session and keep them in memory."
     }
    ],
    "sharedFiles": [
@@ -448,7 +474,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-09-16T13:49:39Z",
-     "end": "2026-09-16T20:57:39Z"
+     "end": "2026-09-16T20:57:39Z",
+     "brief": "Split the billing worker so invoicing and retries run separately."
     },
     {
      "ref": "#427",
@@ -456,7 +483,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-09-16T13:57:39Z",
-     "end": "2026-09-16T20:57:39Z"
+     "end": "2026-09-16T20:57:39Z",
+     "brief": "Failed invoices never retry. Add invoice retries to the billing worker."
     }
    ],
    "sharedFiles": [
@@ -481,7 +509,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-09-20T03:19:43Z",
-     "end": "2026-09-21T05:54:43Z"
+     "end": "2026-09-21T05:54:43Z",
+     "brief": "Reword the first-run setup so each step says what it does."
     },
     {
      "ref": "#429",
@@ -489,7 +518,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-09-20T04:54:43Z",
-     "end": "2026-09-21T05:54:43Z"
+     "end": "2026-09-21T05:54:43Z",
+     "brief": "Onboarding drop-off is high. Shorten the checklist and rewrite the step labels."
     }
    ],
    "sharedFiles": [
@@ -515,7 +545,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-09-23T14:58:26Z",
-     "end": "2026-09-23T18:16:26Z"
+     "end": "2026-09-23T18:16:26Z",
+     "brief": "Reject uploads over 50 MB before they reach storage."
     },
     {
      "ref": "#431",
@@ -523,7 +554,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-09-23T15:06:26Z",
-     "end": "2026-09-23T18:16:26Z"
+     "end": "2026-09-23T18:16:26Z",
+     "brief": "Large uploads are crashing the edge. Validate upload size at the edge and return a clear error."
     }
    ],
    "sharedFiles": [
@@ -547,7 +579,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-09-26T20:29:29Z",
-     "end": "2026-09-27T21:51:29Z"
+     "end": "2026-09-27T21:51:29Z",
+     "brief": "The session list goes stale after a reconnect. Fix it."
     },
     {
      "ref": "#433",
@@ -555,7 +588,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-09-26T20:51:29Z",
-     "end": "2026-09-27T21:51:29Z"
+     "end": "2026-09-27T21:51:29Z",
+     "brief": "After the socket reconnects, refresh the session list so stale sessions disappear."
     }
    ],
    "sharedFiles": [
@@ -580,7 +614,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-09-30T05:56:03Z",
-     "end": "2026-10-01T07:04:03Z"
+     "end": "2026-10-01T07:04:03Z",
+     "brief": "Add an audit log export for admins."
     },
     {
      "ref": "#435",
@@ -588,7 +623,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-09-30T06:04:03Z",
-     "end": "2026-10-01T07:04:03Z"
+     "end": "2026-10-01T07:04:03Z",
+     "brief": "Admins want the audit log as CSV. Add an export button."
     }
    ],
    "sharedFiles": [
@@ -614,7 +650,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-10-03T18:23:51Z",
-     "end": "2026-10-03T20:33:51Z"
+     "end": "2026-10-03T20:33:51Z",
+     "brief": "Rotate service tokens on a schedule."
     },
     {
      "ref": "#437",
@@ -622,7 +659,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-10-03T19:58:51Z",
-     "end": "2026-10-03T20:33:51Z"
+     "end": "2026-10-03T20:33:51Z",
+     "brief": "Service tokens never expire. Expire them after 24 hours and rotate automatically."
     }
    ],
    "sharedFiles": [
@@ -646,7 +684,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-10-07T04:28:46Z",
-     "end": "2026-10-07T06:38:46Z"
+     "end": "2026-10-07T06:38:46Z",
+     "brief": "Preview deploys take 9 minutes. Speed them up."
     },
     {
      "ref": "#439",
@@ -654,7 +693,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-10-07T06:03:46Z",
-     "end": "2026-10-07T06:38:46Z"
+     "end": "2026-10-07T06:38:46Z",
+     "brief": "Skip unchanged packages in preview deploys to cut build time."
     }
    ],
    "sharedFiles": [
@@ -679,7 +719,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-10-10T14:44:53Z",
-     "end": "2026-10-10T16:12:53Z"
+     "end": "2026-10-10T16:12:53Z",
+     "brief": "Webhook deliveries are failing on timeouts. Add retries with exponential backoff so failed deliveries recover on their own."
     },
     {
      "ref": "#441",
@@ -687,7 +728,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-10-10T14:52:53Z",
-     "end": "2026-10-10T16:12:53Z"
+     "end": "2026-10-10T16:12:53Z",
+     "brief": "Customers report missed webhooks after 5xx responses. Build a retry queue for webhook delivery with backoff and a dead-letter list."
     }
    ],
    "sharedFiles": [
@@ -713,7 +755,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-10-13T19:51:29Z",
-     "end": "2026-10-14T02:59:29Z"
+     "end": "2026-10-14T02:59:29Z",
+     "brief": "Move search over to the new index and switch the query path once results match."
     },
     {
      "ref": "#443",
@@ -721,7 +764,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-10-13T19:59:29Z",
-     "end": "2026-10-14T02:59:29Z"
+     "end": "2026-10-14T02:59:29Z",
+     "brief": "Search ranking feels off. Rebuild ranking on the new index and backfill it."
     }
    ],
    "sharedFiles": [
@@ -745,7 +789,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-10-17T06:27:10Z",
-     "end": "2026-10-17T15:02:10Z"
+     "end": "2026-10-17T15:02:10Z",
+     "brief": "Workspace settings load on every request. Cache them per workspace and invalidate on save."
     },
     {
      "ref": "#445",
@@ -753,7 +798,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-10-17T08:02:10Z",
-     "end": "2026-10-17T15:02:10Z"
+     "end": "2026-10-17T15:02:10Z",
+     "brief": "Settings page is slow. Load workspace settings once per session and keep them in memory."
     }
    ],
    "sharedFiles": [
@@ -778,7 +824,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-10-20T14:14:17Z",
-     "end": "2026-10-20T17:46:17Z"
+     "end": "2026-10-20T17:46:17Z",
+     "brief": "Split the billing worker so invoicing and retries run separately."
     },
     {
      "ref": "#447",
@@ -786,7 +833,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-10-20T14:36:17Z",
-     "end": "2026-10-20T17:46:17Z"
+     "end": "2026-10-20T17:46:17Z",
+     "brief": "Failed invoices never retry. Add invoice retries to the billing worker."
     }
    ],
    "sharedFiles": [
@@ -812,7 +860,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-10-24T01:25:16Z",
-     "end": "2026-10-24T05:22:16Z"
+     "end": "2026-10-24T05:22:16Z",
+     "brief": "Reword the first-run setup so each step says what it does."
     },
     {
      "ref": "#449",
@@ -820,7 +869,8 @@
      "person": "Ana Silva",
      "state": "closed",
      "start": "2026-10-24T02:12:16Z",
-     "end": "2026-10-24T05:22:16Z"
+     "end": "2026-10-24T05:22:16Z",
+     "brief": "Onboarding drop-off is high. Shorten the checklist and rewrite the step labels."
     }
    ],
    "sharedFiles": [
@@ -844,7 +894,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-10-27T09:05:27Z",
-     "end": "2026-10-27T11:15:27Z"
+     "end": "2026-10-27T11:15:27Z",
+     "brief": "Reject uploads over 50 MB before they reach storage."
     },
     {
      "ref": "#451",
@@ -852,7 +903,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-10-27T10:40:27Z",
-     "end": "2026-10-27T11:15:27Z"
+     "end": "2026-10-27T11:15:27Z",
+     "brief": "Large uploads are crashing the edge. Validate upload size at the edge and return a clear error."
     }
    ],
    "sharedFiles": [
@@ -877,7 +929,8 @@
      "person": "Maya Chen",
      "state": "merged",
      "start": "2026-10-30T19:24:27Z",
-     "end": "2026-10-30T20:07:27Z"
+     "end": "2026-10-30T20:07:27Z",
+     "brief": "The session list goes stale after a reconnect. Fix it."
     },
     {
      "ref": "#453",
@@ -885,7 +938,8 @@
      "person": "Leo Martin",
      "state": "closed",
      "start": "2026-10-30T19:32:27Z",
-     "end": "2026-10-30T20:07:27Z"
+     "end": "2026-10-30T20:07:27Z",
+     "brief": "After the socket reconnects, refresh the session list so stale sessions disappear."
     }
    ],
    "sharedFiles": [
@@ -911,7 +965,8 @@
      "person": "Leo Martin",
      "state": "merged",
      "start": "2026-11-03T04:33:33Z",
-     "end": "2026-11-03T07:28:33Z"
+     "end": "2026-11-03T07:28:33Z",
+     "brief": "Add an audit log export for admins."
     },
     {
      "ref": "#455",
@@ -919,7 +974,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-11-03T06:08:33Z",
-     "end": "2026-11-03T07:28:33Z"
+     "end": "2026-11-03T07:28:33Z",
+     "brief": "Admins want the audit log as CSV. Add an export button."
     }
    ],
    "sharedFiles": [
@@ -943,7 +999,8 @@
      "person": "Ana Silva",
      "state": "merged",
      "start": "2026-11-06T17:53:32Z",
-     "end": "2026-11-07T01:15:32Z"
+     "end": "2026-11-07T01:15:32Z",
+     "brief": "Rotate service tokens on a schedule."
     },
     {
      "ref": "#457",
@@ -951,7 +1008,8 @@
      "person": "Maya Chen",
      "state": "closed",
      "start": "2026-11-06T18:15:32Z",
-     "end": "2026-11-07T01:15:32Z"
+     "end": "2026-11-07T01:15:32Z",
+     "brief": "Service tokens never expire. Expire them after 24 hours and rotate automatically."
     }
    ],
    "sharedFiles": [
@@ -976,7 +1034,8 @@
      "person": "Jonas Weber",
      "state": "merged",
      "start": "2026-11-10T02:27:11Z",
-     "end": "2026-11-10T09:49:11Z"
+     "end": "2026-11-10T09:49:11Z",
+     "brief": "Preview deploys take 9 minutes. Speed them up."
     },
     {
      "ref": "#459",
@@ -984,7 +1043,8 @@
      "person": "Jonas Weber",
      "state": "closed",
      "start": "2026-11-10T02:49:11Z",
-     "end": "2026-11-10T09:49:11Z"
+     "end": "2026-11-10T09:49:11Z",
+     "brief": "Skip unchanged packages in preview deploys to cut build time."
     }
    ],
    "sharedFiles": [
