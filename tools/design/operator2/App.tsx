@@ -14,6 +14,7 @@ import { overview, PERIODS, periodFrom, type Overview, type Period } from "../op
 import { TasksPage } from "./TasksPage";
 import { TaskPage } from "./TaskPage";
 import { OverlapsPage } from "./OverlapsPage";
+import { OverlapData } from "./OverlapData";
 import { OverlapPage } from "./OverlapPage";
 import { densityFrom, emptyTask, withDensity, type Density } from "./data";
 import { DataSwitch } from "./DataSwitch";
@@ -161,10 +162,13 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
   }, [scenario, period, refreshed, density, taskId]);
   const [, setTheme] = useState(themePreference);
 
+  // A file holds overlaps only, so the other pages keep the scenario
+  const fromFile = density === "sample" || density === "real" ? density : null;
+  const fileShown = fromFile !== null && (route.page === "overlaps" || route.page === "overlap");
   const openOverlaps = data.overlaps.filter((o) => o.category !== "coordinated").length;
   const nav: ShellNavItem[] = [
     { label: "Tasks", icon: ListTodo },
-    { label: "Overlaps", icon: GitCompareArrows, count: openOverlaps },
+    { label: "Overlaps", icon: GitCompareArrows, ...(fromFile ? {} : { count: openOverlaps }) },
   ];
   const accountItems: MenuItem[] = [
     {
@@ -205,7 +209,8 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
   crumbs[crumbs.length - 1] = { label: crumbs.at(-1)!.label };
 
   let page: ReactNode;
-  if (data.analysis === "empty")
+  if (fromFile && fileShown) page = <OverlapData key={fromFile} source={fromFile} />;
+  else if (data.analysis === "empty")
     page = (
       <div className="o2-empty">
         <h2>No recorded work yet</h2>
@@ -226,8 +231,8 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
           if (label === "Tasks") return go({ page: "tasks" });
           if (label === "Overlaps") go({ page: "overlaps" });
         }}
-        workspace={data.org}
-        workspaceMeta={data.workspace}
+        workspace={fileShown ? (fromFile === "real" ? "Local data" : "Sample data") : data.org}
+        workspaceMeta={fileShown ? "Design workbench" : data.workspace}
         user={{ name: "Ana Silva", email: "ana@example.test" }}
         nav={nav}
         // Only the two pages – no list of tasks (it doesn't scale) and none of the shell's sample groups
@@ -256,7 +261,8 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
               ))}
             </nav>
           ),
-          actions: (
+          // A file isn't live and has no period to pick
+          actions: fileShown ? undefined : (
             <span className="o-head-actions">
               <Freshness at={refreshed} onRefresh={refresh} />
               <DropdownMenu

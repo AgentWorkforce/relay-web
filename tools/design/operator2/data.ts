@@ -11,12 +11,15 @@ import type { Initiative, Overview, Person, SessionItem } from "../operator/mode
 import type { Overlap } from "../operator/overlaps";
 import { MODEL_CATALOGUE, setModel, type Model } from "./cost";
 
-export type Density = "none" | "few" | "many";
+export type Density = "none" | "few" | "many" | "sample" | "real";
+/** Sample and real show overlaps from a file (OverlapData.tsx); the rest vary the scenario */
+const DENSITIES: readonly string[] = ["none", "few", "many", "sample", "real"];
+const isDensity = (v: string | null): v is Density => v !== null && DENSITIES.includes(v);
 const KEY = "agent-relay.workbench.data";
 
 export function densityFrom(): Density {
   const fromUrl = new URLSearchParams(location.search).get("data");
-  if (fromUrl === "none" || fromUrl === "few" || fromUrl === "many") {
+  if (isDensity(fromUrl)) {
     try {
       localStorage.setItem(KEY, fromUrl);
     } catch {
@@ -26,7 +29,7 @@ export function densityFrom(): Density {
   }
   try {
     const kept = localStorage.getItem(KEY);
-    if (kept === "none" || kept === "few" || kept === "many") return kept;
+    if (isDensity(kept)) return kept;
   } catch {
     // Storage blocked
   }

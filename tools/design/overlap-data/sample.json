@@ -1,0 +1,309 @@
+{
+ "format": "design-overlaps/1",
+ "synthetic": true,
+ "source": "Synthetic sample",
+ "generatedAt": "2026-11-25T00:00:00Z",
+ "deleteBy": "2099-01-01T00:00:00Z",
+ "incidents": [
+  {
+   "id": "sample-1",
+   "repo": "northstar/docs",
+   "workstream": "webhooks",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-11-06T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#100",
+     "title": "Retry failed webhooks",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-11-03T09:00:00Z",
+     "end": "2026-11-06T15:00:00Z"
+    },
+    {
+     "ref": "#101",
+     "title": "Retry failed webhooks (second attempt)",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-11-04T10:00:00Z",
+     "end": "2026-11-06T14:00:00Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/webhooks.ts"
+   ],
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-2",
+   "repo": "northstar/app",
+   "workstream": "search",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-11-08T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#102",
+     "title": "Move search to the new index",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-11-05T09:00:00Z",
+     "end": "2026-11-08T15:00:00Z"
+    },
+    {
+     "ref": "#103",
+     "title": "Move search to the new index (second attempt)",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-11-06T10:00:00Z",
+     "end": "2026-11-08T14:00:00Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/search.ts"
+   ],
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-3",
+   "repo": "northstar/app",
+   "workstream": "settings",
+   "kind": "duplicate_work",
+   "confidence": "low",
+   "harmAt": "2026-11-10T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#104",
+     "title": "Cache workspace settings",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-11-07T09:00:00Z",
+     "end": "2026-11-10T15:00:00Z"
+    },
+    {
+     "ref": "#105",
+     "title": "Cache workspace settings (second attempt)",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-11-08T10:00:00Z",
+     "end": "2026-11-10T14:00:00Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/settings.ts"
+   ],
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-4",
+   "repo": "northstar/docs",
+   "workstream": "billing",
+   "kind": "intent_conflict",
+   "confidence": "high",
+   "harmAt": "2026-11-12T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#106",
+     "title": "Split the billing worker",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-11-09T09:00:00Z",
+     "end": "2026-11-12T15:00:00Z"
+    },
+    {
+     "ref": "#107",
+     "title": "Split the billing worker (second attempt)",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-11-10T10:00:00Z",
+     "end": "2026-11-12T14:00:00Z"
+    }
+   ],
+   "sharedFiles": null,
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-5",
+   "repo": "northstar/app",
+   "workstream": "webhooks",
+   "kind": "duplicate_work",
+   "confidence": "medium",
+   "harmAt": "2026-11-14T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#108",
+     "title": "Rename onboarding steps",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-11-11T09:00:00Z",
+     "end": "2026-11-14T15:00:00Z"
+    },
+    {
+     "ref": "#109",
+     "title": "Rename onboarding steps (second attempt)",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-11-12T10:00:00Z",
+     "end": "2026-11-14T14:00:00Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/webhooks.ts"
+   ],
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-6",
+   "repo": "northstar/app",
+   "workstream": "search",
+   "kind": "superseded_work",
+   "confidence": "low",
+   "harmAt": "2026-11-16T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#110",
+     "title": "Limit upload size",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-11-13T09:00:00Z",
+     "end": "2026-11-16T15:00:00Z"
+    },
+    {
+     "ref": "#111",
+     "title": "Limit upload size (second attempt)",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-11-14T10:00:00Z",
+     "end": "2026-11-16T14:00:00Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/search.ts"
+   ],
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-7",
+   "repo": "northstar/docs",
+   "workstream": "settings",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-11-18T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#112",
+     "title": "Fix stale session list",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-11-15T09:00:00Z",
+     "end": "2026-11-18T15:00:00Z"
+    },
+    {
+     "ref": "#113",
+     "title": "Fix stale session list (second attempt)",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-11-16T10:00:00Z",
+     "end": "2026-11-18T14:00:00Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/settings.ts"
+   ],
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  },
+  {
+   "id": "sample-8",
+   "repo": "northstar/app",
+   "workstream": "billing",
+   "kind": "intent_conflict",
+   "confidence": "medium",
+   "harmAt": "2026-11-20T15:00:00Z",
+   "sides": [
+    {
+     "ref": "#114",
+     "title": "Add audit export",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-11-17T09:00:00Z",
+     "end": "2026-11-20T15:00:00Z"
+    },
+    {
+     "ref": "#115",
+     "title": "Add audit export (second attempt)",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-11-18T10:00:00Z",
+     "end": "2026-11-20T14:00:00Z"
+    }
+   ],
+   "sharedFiles": null,
+   "note": "Two synthetic changes for the same request.",
+   "evidence": null
+  }
+ ],
+ "detection": {
+  "linkable": 4,
+  "labelled": 8,
+  "detectors": [
+   {
+    "name": "ranker",
+    "points": [
+     {
+      "perHundred": 1,
+      "alerts": 10,
+      "hits": 1
+     },
+     {
+      "perHundred": 5,
+      "alerts": 50,
+      "hits": 2
+     },
+     {
+      "perHundred": 20,
+      "alerts": 200,
+      "hits": 2
+     },
+     {
+      "perHundred": null,
+      "alerts": 400,
+      "hits": 3
+     }
+    ]
+   },
+   {
+    "name": "concurrent",
+    "points": [
+     {
+      "perHundred": 1,
+      "alerts": 10,
+      "hits": 0
+     },
+     {
+      "perHundred": 5,
+      "alerts": 50,
+      "hits": 0
+     },
+     {
+      "perHundred": 20,
+      "alerts": 200,
+      "hits": 1
+     },
+     {
+      "perHundred": null,
+      "alerts": 400,
+      "hits": 2
+     }
+    ]
+   }
+  ]
+ }
+}

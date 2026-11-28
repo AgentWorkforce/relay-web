@@ -9,6 +9,8 @@ const OPTIONS: { id: Density; label: string }[] = [
   { id: "none", label: "None" },
   { id: "few", label: "A few" },
   { id: "many", label: "Many" },
+  { id: "sample", label: "Sample" },
+  { id: "real", label: "Real" },
 ];
 
 export function DataSwitch({

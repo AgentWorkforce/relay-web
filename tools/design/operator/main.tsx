@@ -17,6 +17,7 @@ import "./home-v2.css";
 import "./home-v3.css";
 import "./dash-overview.css";
 import "../operator2/v2.css";
+import "../operator2/overlap-data.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { initTheme, setThemePreference } from "../../../src/shell/theme";

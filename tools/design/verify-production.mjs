@@ -10,6 +10,7 @@ const markers = [
   "design-session-1",
   "tools/design/",
   "fx-ws-synthesis",
+  "design-overlaps/1",
 ];
 const entries = await readdir(dist, { recursive: true, withFileTypes: true });
 await readFile(join(dist, "index.html"));

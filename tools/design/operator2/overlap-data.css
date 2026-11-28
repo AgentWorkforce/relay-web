@@ -1,0 +1,31 @@
+.od .od-source { margin: 16px 0 12px; font-size: 12px; color: var(--ar-muted); }
+.od-source b { margin-right: 6px; color: var(--ar-ink); }
+.od-source[data-real] { padding: 8px 12px; border-radius: 8px; background: var(--v2-fill); }
+.od { padding-bottom: 96px; }
+.od-group { margin: 20px 0; }
+.od-views { display: flex; gap: 2px; margin: 16px 0; overflow-x: auto; border-bottom: 1px solid var(--v2-line); }
+.od-views button { padding: 8px 12px; font-size: 13px; color: var(--ar-muted); border-bottom: 2px solid transparent; }
+.od-views button[aria-pressed="true"] { color: var(--ar-ink); border-color: var(--ar-ink); }
+.od-rows, .od-bars, .od-time { margin: 0; padding: 0; list-style: none; }
+.od-row { border-bottom: 1px solid var(--v2-line); }
+.od-row > summary { padding: 12px 4px; cursor: pointer; list-style: none; }
+.od-row > summary::-webkit-details-marker { display: none; }
+.od-row > summary:hover { background: var(--v2-hover); }
+.od-row[open] { padding-bottom: 12px; }
+.od-row[open] .od-row__more { transform: rotate(180deg); }
+.od-row__title { display: block; color: var(--ar-ink); overflow-wrap: anywhere; }
+.od-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 4px; font-size: 13px; color: var(--ar-muted); }
+.od-note { margin: 8px 4px; font-size: 13px; overflow-wrap: anywhere; }
+.od-bars { margin-bottom: 20px; }
+.od-bars button { display: grid; grid-template-columns: minmax(110px, 240px) 1fr 32px; align-items: center; gap: 12px; width: 100%; padding: 6px 4px; border-radius: 6px; text-align: left; font-size: 13px; color: var(--ar-ink); }
+.od-bars button:hover, .od-bars button[aria-pressed="true"] { background: var(--v2-hover); }
+.od-bar { height: 8px; border-radius: 4px; background: var(--v2-fill); }
+.od-bar i { display: block; height: 100%; border-radius: 4px; background: var(--ar-blue); }
+.od-time li { display: grid; grid-template-columns: minmax(90px, 300px) 1fr 96px; align-items: center; gap: 12px; padding: 4px; font-size: 13px; }
+.od-time__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.od-time__track { position: relative; height: 20px; border-radius: 4px; background: var(--v2-fill); }
+.od-time__track i { position: absolute; height: 7px; border-radius: 3px; background: var(--ar-blue); opacity: 0.75; }
+.od-time__track b { position: absolute; top: 0; width: 2px; height: 100%; background: var(--ar-ink); }
+.od-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.od-table caption { padding: 4px; text-align: left; }
+.od-table th, .od-table td { padding: 8px 4px; border-bottom: 1px solid var(--v2-line); text-align: left; font-weight: 400; }
