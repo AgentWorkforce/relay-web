@@ -280,7 +280,7 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
           ),
         }}
       >
-        <main className={`o2 v2 flat-shell__content${(route.page === "task" && taskLayout === 2) || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`}>{page}</main>
+        <main className={`o2 v2 flat-shell__content${fileShown ? " v2--collisions" : ""}${(route.page === "task" && taskLayout === 2) || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`}>{page}</main>
       </AppShellFlat>
       <DataSwitch value={density} onChange={setDensity} layout={
           route.page === "task"

@@ -1,6 +1,6 @@
 // The file the real-data overlap views read (docs: overlap-data/README.md). The committed sample is
 // synthetic; a real file stays outside the repository and is served only by the local dev server.
-export const FORMAT = "design-overlaps/1";
+export const FORMAT = "design-overlaps/2";
 export const KINDS = ["duplicate_work", "superseded_work", "intent_conflict"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Side = { ref: string; title: string; person: string; state: string; start: string; end: string | null };
@@ -12,13 +12,21 @@ export type Incident = {
   confidence: "high" | "medium" | "low";
   /** When the cost had been paid: the duplicate was closed, the work replaced */
   harmAt: string;
+  /** When a detector would have warned, replayed on past data; null when it wouldn't have */
+  flaggedAt: string | null;
   sides: [Side, Side];
   /** Files both sides changed; null when either side's files are not known */
   sharedFiles: string[] | null;
   note: string | null;
   evidence: string | null;
 };
-export type Detector = { name: string; points: { perHundred: number | null; alerts: number; hits: number }[] };
+/** A replay of the detector over past work: what it found, and how a judged sample of its alerts turned out */
+export type Detection = {
+  found: number;
+  scored: number;
+  alertsPerHundred: number;
+  judged: { alerts: number; real: number } | null;
+};
 export type OverlapFile = {
   format: typeof FORMAT;
   synthetic: boolean;
@@ -26,7 +34,7 @@ export type OverlapFile = {
   generatedAt: string;
   deleteBy: string;
   incidents: Incident[];
-  detection: { linkable: number; labelled: number; detectors: Detector[] };
+  detection: Detection;
 };
 
 const fail = (what: string): never => {
@@ -63,6 +71,7 @@ export function parseOverlapFile(raw: unknown, now = Date.now()): OverlapFile {
       kind: one(i.kind, KINDS, "kind"),
       confidence: one(i.confidence, ["high", "medium", "low"] as const, "confidence"),
       harmAt: time(i.harmAt, "harmAt"),
+      flaggedAt: i.flaggedAt === null ? null : time(i.flaggedAt, "flaggedAt"),
       sides: [side(sides[0]), side(sides[1])],
       sharedFiles: i.sharedFiles === null ? null : list(i.sharedFiles, "sharedFiles").map((x) => str(x, "file")),
       note: opt(i.note, "note"),
@@ -78,19 +87,35 @@ export function parseOverlapFile(raw: unknown, now = Date.now()): OverlapFile {
     deleteBy,
     incidents,
     detection: {
-      linkable: count(d.linkable, "linkable"),
-      labelled: count(d.labelled, "labelled"),
-      detectors: list(d.detectors, "detectors").map((v) => {
-        const x = obj(v, "detector");
-        return {
-          name: str(x.name, "name"),
-          points: list(x.points, "points").map((p) => {
-            const q = obj(p, "point");
-            return { perHundred: q.perHundred === null ? null : count(q.perHundred, "perHundred"), alerts: count(q.alerts, "alerts"), hits: count(q.hits, "hits") };
-          }),
-        };
-      }),
+      found: count(d.found, "found"),
+      scored: count(d.scored, "scored"),
+      alertsPerHundred: count(d.alertsPerHundred, "alertsPerHundred"),
+      judged: d.judged === null ? null : { alerts: count(obj(d.judged, "judged").alerts, "alerts"), real: count(obj(d.judged, "judged").real, "real") },
     },
+  };
+}
+
+/** The same shape and times without who, what or where, for showing real data to someone outside the team */
+export function masked(f: OverlapFile): OverlapFile {
+  const names = new Map<string, string>();
+  const as = (kind: string, value: string) => {
+    const key = `${kind}:${value}`;
+    if (!names.has(key)) names.set(key, `${kind} ${[...names.keys()].filter((k) => k.startsWith(`${kind}:`)).length + 1}`);
+    return names.get(key)!;
+  };
+  return {
+    ...f,
+    source: "Names hidden",
+    incidents: f.incidents.map((i, n) => ({
+      ...i,
+      id: `incident-${n + 1}`,
+      repo: as("Repo", i.repo),
+      workstream: as("Area", i.workstream),
+      sides: i.sides.map((s, k) => ({ ...s, ref: `Change ${n * 2 + k + 1}`, title: `${as("Area", i.workstream)}, change ${k + 1}`, person: as("Engineer", s.person) })) as [Side, Side],
+      sharedFiles: i.sharedFiles && i.sharedFiles.map((_, k) => `File ${k + 1}`),
+      note: null,
+      evidence: null,
+    })),
   };
 }
 
@@ -99,6 +124,15 @@ export const pairOf = (i: Incident) => {
   const [a, b] = i.sides.map((s) => s.person).sort() as [string, string];
   return a === b ? `${a} (both sides)` : `${a} & ${b}`;
 };
+
+/** Both sides, the one that started first in front */
+export const inOrder = (i: Incident): [Side, Side] => (Date.parse(i.sides[0].start) <= Date.parse(i.sides[1].start) ? i.sides : [i.sides[1], i.sides[0]]);
+/** Time from the warning to the cost; null when there was no warning, or it came too late to act on */
+export const timeToAct = (i: Incident) => {
+  const ms = i.flaggedAt === null ? 0 : Date.parse(i.harmAt) - Date.parse(i.flaggedAt);
+  return ms > 0 ? ms : null;
+};
+export const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)]! : null);
 export function countBy<T>(items: T[], key: (item: T) => string) {
   const groups = new Map<string, T[]>();
   for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);

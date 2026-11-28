@@ -68,6 +68,7 @@ function V1() {
 }
 
 initTheme();
+if (new URLSearchParams(location.search).has("demo")) document.documentElement.dataset.demo = "";
 const stopBridge = installPreviewBridge(window, () => {}, setThemePreference);
 import.meta.hot?.dispose(stopBridge);
 createRoot(document.getElementById("root")!).render(

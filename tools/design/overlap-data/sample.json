@@ -1,309 +1,1005 @@
 {
- "format": "design-overlaps/1",
+ "format": "design-overlaps/2",
  "synthetic": true,
- "source": "Synthetic sample",
+ "source": "Invented team, invented numbers",
  "generatedAt": "2026-11-25T00:00:00Z",
  "deleteBy": "2099-01-01T00:00:00Z",
  "incidents": [
   {
    "id": "sample-1",
-   "repo": "northstar/docs",
+   "repo": "northstar/app",
    "workstream": "webhooks",
    "kind": "duplicate_work",
    "confidence": "high",
-   "harmAt": "2026-11-06T15:00:00Z",
+   "harmAt": "2026-08-03T22:42:51Z",
+   "flaggedAt": "2026-08-03T15:42:51Z",
    "sides": [
     {
-     "ref": "#100",
-     "title": "Retry failed webhooks",
+     "ref": "#400",
+     "title": "Retry failed webhooks with backoff",
      "person": "Ana Silva",
      "state": "merged",
-     "start": "2026-11-03T09:00:00Z",
-     "end": "2026-11-06T15:00:00Z"
+     "start": "2026-08-03T11:42:51Z",
+     "end": "2026-08-03T22:42:51Z"
     },
     {
-     "ref": "#101",
-     "title": "Retry failed webhooks (second attempt)",
-     "person": "Ana Silva",
+     "ref": "#401",
+     "title": "Add retry queue for webhook delivery",
+     "person": "Leo Martin",
      "state": "closed",
-     "start": "2026-11-04T10:00:00Z",
-     "end": "2026-11-06T14:00:00Z"
+     "start": "2026-08-03T15:42:51Z",
+     "end": "2026-08-03T22:42:51Z"
     }
    ],
    "sharedFiles": [
-    "src/webhooks.ts"
+    "src/webhooks/index.ts"
    ],
-   "note": "Two synthetic changes for the same request.",
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-2",
-   "repo": "northstar/app",
+   "repo": "northstar/api",
    "workstream": "search",
    "kind": "superseded_work",
    "confidence": "medium",
-   "harmAt": "2026-11-08T15:00:00Z",
+   "harmAt": "2026-08-07T02:38:39Z",
+   "flaggedAt": "2026-08-07T01:18:39Z",
    "sides": [
     {
-     "ref": "#102",
+     "ref": "#402",
      "title": "Move search to the new index",
-     "person": "Leo Martin",
+     "person": "Jonas Weber",
      "state": "merged",
-     "start": "2026-11-05T09:00:00Z",
-     "end": "2026-11-08T15:00:00Z"
+     "start": "2026-08-06T21:18:39Z",
+     "end": "2026-08-07T02:38:39Z"
     },
     {
-     "ref": "#103",
-     "title": "Move search to the new index (second attempt)",
-     "person": "Maya Chen",
+     "ref": "#403",
+     "title": "Rebuild search ranking",
+     "person": "Leo Martin",
      "state": "closed",
-     "start": "2026-11-06T10:00:00Z",
-     "end": "2026-11-08T14:00:00Z"
+     "start": "2026-08-07T01:18:39Z",
+     "end": "2026-08-07T02:38:39Z"
     }
    ],
    "sharedFiles": [
-    "src/search.ts"
+    "src/search/index.ts",
+    "src/search/worker.ts"
    ],
-   "note": "Two synthetic changes for the same request.",
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-3",
-   "repo": "northstar/app",
+   "repo": "northstar/docs",
    "workstream": "settings",
    "kind": "duplicate_work",
-   "confidence": "low",
-   "harmAt": "2026-11-10T15:00:00Z",
+   "confidence": "high",
+   "harmAt": "2026-08-10T16:18:28Z",
+   "flaggedAt": "2026-08-10T09:18:28Z",
    "sides": [
     {
-     "ref": "#104",
+     "ref": "#404",
      "title": "Cache workspace settings",
      "person": "Maya Chen",
      "state": "merged",
-     "start": "2026-11-07T09:00:00Z",
-     "end": "2026-11-10T15:00:00Z"
+     "start": "2026-08-10T05:18:28Z",
+     "end": "2026-08-10T16:18:28Z"
     },
     {
-     "ref": "#105",
-     "title": "Cache workspace settings (second attempt)",
-     "person": "Maya Chen",
+     "ref": "#405",
+     "title": "Load settings once per session",
+     "person": "Leo Martin",
      "state": "closed",
-     "start": "2026-11-08T10:00:00Z",
-     "end": "2026-11-10T14:00:00Z"
+     "start": "2026-08-10T09:18:28Z",
+     "end": "2026-08-10T16:18:28Z"
     }
    ],
    "sharedFiles": [
-    "src/settings.ts"
+    "src/settings/index.ts",
+    "src/settings/worker.ts",
+    "src/settings/config.ts"
    ],
-   "note": "Two synthetic changes for the same request.",
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-4",
-   "repo": "northstar/docs",
+   "repo": "northstar/app",
    "workstream": "billing",
    "kind": "intent_conflict",
-   "confidence": "high",
-   "harmAt": "2026-11-12T15:00:00Z",
+   "confidence": "medium",
+   "harmAt": "2026-08-13T18:31:45Z",
+   "flaggedAt": null,
    "sides": [
     {
-     "ref": "#106",
+     "ref": "#406",
      "title": "Split the billing worker",
-     "person": "Ana Silva",
+     "person": "Leo Martin",
      "state": "merged",
-     "start": "2026-11-09T09:00:00Z",
-     "end": "2026-11-12T15:00:00Z"
+     "start": "2026-08-13T17:34:45Z",
+     "end": "2026-08-13T18:31:45Z"
     },
     {
-     "ref": "#107",
-     "title": "Split the billing worker (second attempt)",
-     "person": "Leo Martin",
+     "ref": "#407",
+     "title": "Retry invoices in the billing worker",
+     "person": "Maya Chen",
      "state": "closed",
-     "start": "2026-11-10T10:00:00Z",
-     "end": "2026-11-12T14:00:00Z"
+     "start": "2026-08-13T17:56:45Z",
+     "end": "2026-08-13T18:31:45Z"
     }
    ],
-   "sharedFiles": null,
-   "note": "Two synthetic changes for the same request.",
+   "sharedFiles": [
+    "src/billing/index.ts"
+   ],
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-5",
-   "repo": "northstar/app",
-   "workstream": "webhooks",
+   "repo": "northstar/api",
+   "workstream": "onboarding",
    "kind": "duplicate_work",
-   "confidence": "medium",
-   "harmAt": "2026-11-14T15:00:00Z",
+   "confidence": "high",
+   "harmAt": "2026-08-17T03:01:46Z",
+   "flaggedAt": "2026-08-17T02:26:46Z",
    "sides": [
     {
-     "ref": "#108",
-     "title": "Rename onboarding steps",
-     "person": "Leo Martin",
+     "ref": "#408",
+     "title": "Reword first-run setup",
+     "person": "Ana Silva",
      "state": "merged",
-     "start": "2026-11-11T09:00:00Z",
-     "end": "2026-11-14T15:00:00Z"
+     "start": "2026-08-17T02:04:46Z",
+     "end": "2026-08-17T03:01:46Z"
     },
     {
-     "ref": "#109",
-     "title": "Rename onboarding steps (second attempt)",
-     "person": "Leo Martin",
+     "ref": "#409",
+     "title": "Shorten the onboarding checklist",
+     "person": "Ana Silva",
      "state": "closed",
-     "start": "2026-11-12T10:00:00Z",
-     "end": "2026-11-14T14:00:00Z"
+     "start": "2026-08-17T02:26:46Z",
+     "end": "2026-08-17T03:01:46Z"
     }
    ],
    "sharedFiles": [
-    "src/webhooks.ts"
+    "src/onboarding/index.ts",
+    "src/onboarding/worker.ts"
    ],
-   "note": "Two synthetic changes for the same request.",
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-6",
-   "repo": "northstar/app",
-   "workstream": "search",
+   "repo": "northstar/docs",
+   "workstream": "uploads",
    "kind": "superseded_work",
-   "confidence": "low",
-   "harmAt": "2026-11-16T15:00:00Z",
+   "confidence": "medium",
+   "harmAt": "2026-08-21T13:21:55Z",
+   "flaggedAt": "2026-08-20T12:21:55Z",
    "sides": [
     {
-     "ref": "#110",
+     "ref": "#410",
      "title": "Limit upload size",
-     "person": "Maya Chen",
+     "person": "Jonas Weber",
      "state": "merged",
-     "start": "2026-11-13T09:00:00Z",
-     "end": "2026-11-16T15:00:00Z"
+     "start": "2026-08-20T12:13:55Z",
+     "end": "2026-08-21T13:21:55Z"
     },
     {
-     "ref": "#111",
-     "title": "Limit upload size (second attempt)",
-     "person": "Ana Silva",
+     "ref": "#411",
+     "title": "Validate uploads at the edge",
+     "person": "Maya Chen",
      "state": "closed",
-     "start": "2026-11-14T10:00:00Z",
-     "end": "2026-11-16T14:00:00Z"
+     "start": "2026-08-20T12:21:55Z",
+     "end": "2026-08-21T13:21:55Z"
     }
    ],
    "sharedFiles": [
-    "src/search.ts"
+    "src/uploads/index.ts",
+    "src/uploads/worker.ts",
+    "src/uploads/config.ts"
    ],
-   "note": "Two synthetic changes for the same request.",
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-7",
-   "repo": "northstar/docs",
-   "workstream": "settings",
+   "repo": "northstar/app",
+   "workstream": "sessions",
    "kind": "duplicate_work",
    "confidence": "high",
-   "harmAt": "2026-11-18T15:00:00Z",
+   "harmAt": "2026-08-25T03:04:35Z",
+   "flaggedAt": "2026-08-24T02:04:35Z",
    "sides": [
     {
-     "ref": "#112",
+     "ref": "#412",
      "title": "Fix stale session list",
-     "person": "Ana Silva",
+     "person": "Maya Chen",
      "state": "merged",
-     "start": "2026-11-15T09:00:00Z",
-     "end": "2026-11-18T15:00:00Z"
+     "start": "2026-08-24T00:29:35Z",
+     "end": "2026-08-25T03:04:35Z"
     },
     {
-     "ref": "#113",
-     "title": "Fix stale session list (second attempt)",
-     "person": "Ana Silva",
+     "ref": "#413",
+     "title": "Refresh sessions on reconnect",
+     "person": "Jonas Weber",
      "state": "closed",
-     "start": "2026-11-16T10:00:00Z",
-     "end": "2026-11-18T14:00:00Z"
+     "start": "2026-08-24T02:04:35Z",
+     "end": "2026-08-25T03:04:35Z"
     }
    ],
    "sharedFiles": [
-    "src/settings.ts"
+    "src/sessions/index.ts"
    ],
-   "note": "Two synthetic changes for the same request.",
+   "note": null,
    "evidence": null
   },
   {
    "id": "sample-8",
-   "repo": "northstar/app",
-   "workstream": "billing",
+   "repo": "northstar/api",
+   "workstream": "audit",
    "kind": "intent_conflict",
    "confidence": "medium",
-   "harmAt": "2026-11-20T15:00:00Z",
+   "harmAt": "2026-08-27T12:41:01Z",
+   "flaggedAt": "2026-08-27T12:06:01Z",
    "sides": [
     {
-     "ref": "#114",
+     "ref": "#414",
      "title": "Add audit export",
      "person": "Leo Martin",
      "state": "merged",
-     "start": "2026-11-17T09:00:00Z",
-     "end": "2026-11-20T15:00:00Z"
+     "start": "2026-08-27T08:06:01Z",
+     "end": "2026-08-27T12:41:01Z"
     },
     {
-     "ref": "#115",
-     "title": "Add audit export (second attempt)",
-     "person": "Maya Chen",
+     "ref": "#415",
+     "title": "Export the audit log as CSV",
+     "person": "Jonas Weber",
      "state": "closed",
-     "start": "2026-11-18T10:00:00Z",
-     "end": "2026-11-20T14:00:00Z"
+     "start": "2026-08-27T12:06:01Z",
+     "end": "2026-08-27T12:41:01Z"
     }
    ],
-   "sharedFiles": null,
-   "note": "Two synthetic changes for the same request.",
+   "sharedFiles": [
+    "src/audit/index.ts",
+    "src/audit/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-9",
+   "repo": "northstar/docs",
+   "workstream": "auth",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-08-30T19:30:24Z",
+   "flaggedAt": null,
+   "sides": [
+    {
+     "ref": "#416",
+     "title": "Rotate service tokens",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-08-30T18:47:24Z",
+     "end": "2026-08-30T19:30:24Z"
+    },
+    {
+     "ref": "#417",
+     "title": "Expire service tokens after 24 hours",
+     "person": "Jonas Weber",
+     "state": "closed",
+     "start": "2026-08-30T18:55:24Z",
+     "end": "2026-08-30T19:30:24Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/auth/index.ts",
+    "src/auth/worker.ts",
+    "src/auth/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-10",
+   "repo": "northstar/app",
+   "workstream": "deploy",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-09-04T00:58:50Z",
+   "flaggedAt": "2026-09-02T23:58:50Z",
+   "sides": [
+    {
+     "ref": "#418",
+     "title": "Speed up preview deploys",
+     "person": "Jonas Weber",
+     "state": "merged",
+     "start": "2026-09-02T23:36:50Z",
+     "end": "2026-09-04T00:58:50Z"
+    },
+    {
+     "ref": "#419",
+     "title": "Skip unchanged packages in deploys",
+     "person": "Jonas Weber",
+     "state": "closed",
+     "start": "2026-09-02T23:58:50Z",
+     "end": "2026-09-04T00:58:50Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/deploy/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-11",
+   "repo": "northstar/api",
+   "workstream": "webhooks",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-09-06T13:55:49Z",
+   "flaggedAt": "2026-09-06T10:45:49Z",
+   "sides": [
+    {
+     "ref": "#420",
+     "title": "Retry failed webhooks with backoff",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-09-06T09:10:49Z",
+     "end": "2026-09-06T13:55:49Z"
+    },
+    {
+     "ref": "#421",
+     "title": "Add retry queue for webhook delivery",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-09-06T10:45:49Z",
+     "end": "2026-09-06T13:55:49Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/webhooks/index.ts",
+    "src/webhooks/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-12",
+   "repo": "northstar/docs",
+   "workstream": "search",
+   "kind": "intent_conflict",
+   "confidence": "medium",
+   "harmAt": "2026-09-10T22:36:35Z",
+   "flaggedAt": "2026-09-09T21:36:35Z",
+   "sides": [
+    {
+     "ref": "#422",
+     "title": "Move search to the new index",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-09-09T21:14:35Z",
+     "end": "2026-09-10T22:36:35Z"
+    },
+    {
+     "ref": "#423",
+     "title": "Rebuild search ranking",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-09-09T21:36:35Z",
+     "end": "2026-09-10T22:36:35Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/search/index.ts",
+    "src/search/worker.ts",
+    "src/search/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-13",
+   "repo": "northstar/app",
+   "workstream": "settings",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-09-13T13:23:06Z",
+   "flaggedAt": "2026-09-13T06:23:06Z",
+   "sides": [
+    {
+     "ref": "#424",
+     "title": "Cache workspace settings",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-09-13T05:36:06Z",
+     "end": "2026-09-13T13:23:06Z"
+    },
+    {
+     "ref": "#425",
+     "title": "Load settings once per session",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-09-13T06:23:06Z",
+     "end": "2026-09-13T13:23:06Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/settings/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-14",
+   "repo": "northstar/api",
+   "workstream": "billing",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-09-16T20:57:39Z",
+   "flaggedAt": null,
+   "sides": [
+    {
+     "ref": "#426",
+     "title": "Split the billing worker",
+     "person": "Jonas Weber",
+     "state": "merged",
+     "start": "2026-09-16T13:49:39Z",
+     "end": "2026-09-16T20:57:39Z"
+    },
+    {
+     "ref": "#427",
+     "title": "Retry invoices in the billing worker",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-09-16T13:57:39Z",
+     "end": "2026-09-16T20:57:39Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/billing/index.ts",
+    "src/billing/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-15",
+   "repo": "northstar/docs",
+   "workstream": "onboarding",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-09-21T05:54:43Z",
+   "flaggedAt": "2026-09-20T04:54:43Z",
+   "sides": [
+    {
+     "ref": "#428",
+     "title": "Reword first-run setup",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-09-20T03:19:43Z",
+     "end": "2026-09-21T05:54:43Z"
+    },
+    {
+     "ref": "#429",
+     "title": "Shorten the onboarding checklist",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-09-20T04:54:43Z",
+     "end": "2026-09-21T05:54:43Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/onboarding/index.ts",
+    "src/onboarding/worker.ts",
+    "src/onboarding/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-16",
+   "repo": "northstar/app",
+   "workstream": "uploads",
+   "kind": "intent_conflict",
+   "confidence": "medium",
+   "harmAt": "2026-09-23T18:16:26Z",
+   "flaggedAt": "2026-09-23T15:06:26Z",
+   "sides": [
+    {
+     "ref": "#430",
+     "title": "Limit upload size",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-09-23T14:58:26Z",
+     "end": "2026-09-23T18:16:26Z"
+    },
+    {
+     "ref": "#431",
+     "title": "Validate uploads at the edge",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-09-23T15:06:26Z",
+     "end": "2026-09-23T18:16:26Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/uploads/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-17",
+   "repo": "northstar/api",
+   "workstream": "sessions",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-09-27T21:51:29Z",
+   "flaggedAt": "2026-09-26T20:51:29Z",
+   "sides": [
+    {
+     "ref": "#432",
+     "title": "Fix stale session list",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-09-26T20:29:29Z",
+     "end": "2026-09-27T21:51:29Z"
+    },
+    {
+     "ref": "#433",
+     "title": "Refresh sessions on reconnect",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-09-26T20:51:29Z",
+     "end": "2026-09-27T21:51:29Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/sessions/index.ts",
+    "src/sessions/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-18",
+   "repo": "northstar/docs",
+   "workstream": "audit",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-10-01T07:04:03Z",
+   "flaggedAt": "2026-09-30T06:04:03Z",
+   "sides": [
+    {
+     "ref": "#434",
+     "title": "Add audit export",
+     "person": "Jonas Weber",
+     "state": "merged",
+     "start": "2026-09-30T05:56:03Z",
+     "end": "2026-10-01T07:04:03Z"
+    },
+    {
+     "ref": "#435",
+     "title": "Export the audit log as CSV",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-09-30T06:04:03Z",
+     "end": "2026-10-01T07:04:03Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/audit/index.ts",
+    "src/audit/worker.ts",
+    "src/audit/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-19",
+   "repo": "northstar/app",
+   "workstream": "auth",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-10-03T20:33:51Z",
+   "flaggedAt": null,
+   "sides": [
+    {
+     "ref": "#436",
+     "title": "Rotate service tokens",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-10-03T18:23:51Z",
+     "end": "2026-10-03T20:33:51Z"
+    },
+    {
+     "ref": "#437",
+     "title": "Expire service tokens after 24 hours",
+     "person": "Jonas Weber",
+     "state": "closed",
+     "start": "2026-10-03T19:58:51Z",
+     "end": "2026-10-03T20:33:51Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/auth/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-20",
+   "repo": "northstar/api",
+   "workstream": "deploy",
+   "kind": "intent_conflict",
+   "confidence": "medium",
+   "harmAt": "2026-10-07T06:38:46Z",
+   "flaggedAt": "2026-10-07T06:03:46Z",
+   "sides": [
+    {
+     "ref": "#438",
+     "title": "Speed up preview deploys",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-10-07T04:28:46Z",
+     "end": "2026-10-07T06:38:46Z"
+    },
+    {
+     "ref": "#439",
+     "title": "Skip unchanged packages in deploys",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-10-07T06:03:46Z",
+     "end": "2026-10-07T06:38:46Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/deploy/index.ts",
+    "src/deploy/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-21",
+   "repo": "northstar/docs",
+   "workstream": "webhooks",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-10-10T16:12:53Z",
+   "flaggedAt": "2026-10-10T14:52:53Z",
+   "sides": [
+    {
+     "ref": "#440",
+     "title": "Retry failed webhooks with backoff",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-10-10T14:44:53Z",
+     "end": "2026-10-10T16:12:53Z"
+    },
+    {
+     "ref": "#441",
+     "title": "Add retry queue for webhook delivery",
+     "person": "Jonas Weber",
+     "state": "closed",
+     "start": "2026-10-10T14:52:53Z",
+     "end": "2026-10-10T16:12:53Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/webhooks/index.ts",
+    "src/webhooks/worker.ts",
+    "src/webhooks/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-22",
+   "repo": "northstar/app",
+   "workstream": "search",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-10-14T02:59:29Z",
+   "flaggedAt": "2026-10-13T19:59:29Z",
+   "sides": [
+    {
+     "ref": "#442",
+     "title": "Move search to the new index",
+     "person": "Jonas Weber",
+     "state": "merged",
+     "start": "2026-10-13T19:51:29Z",
+     "end": "2026-10-14T02:59:29Z"
+    },
+    {
+     "ref": "#443",
+     "title": "Rebuild search ranking",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-10-13T19:59:29Z",
+     "end": "2026-10-14T02:59:29Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/search/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-23",
+   "repo": "northstar/api",
+   "workstream": "settings",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-10-17T15:02:10Z",
+   "flaggedAt": "2026-10-17T08:02:10Z",
+   "sides": [
+    {
+     "ref": "#444",
+     "title": "Cache workspace settings",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-10-17T06:27:10Z",
+     "end": "2026-10-17T15:02:10Z"
+    },
+    {
+     "ref": "#445",
+     "title": "Load settings once per session",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-10-17T08:02:10Z",
+     "end": "2026-10-17T15:02:10Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/settings/index.ts",
+    "src/settings/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-24",
+   "repo": "northstar/docs",
+   "workstream": "billing",
+   "kind": "intent_conflict",
+   "confidence": "medium",
+   "harmAt": "2026-10-20T17:46:17Z",
+   "flaggedAt": null,
+   "sides": [
+    {
+     "ref": "#446",
+     "title": "Split the billing worker",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-10-20T14:14:17Z",
+     "end": "2026-10-20T17:46:17Z"
+    },
+    {
+     "ref": "#447",
+     "title": "Retry invoices in the billing worker",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-10-20T14:36:17Z",
+     "end": "2026-10-20T17:46:17Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/billing/index.ts",
+    "src/billing/worker.ts",
+    "src/billing/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-25",
+   "repo": "northstar/app",
+   "workstream": "onboarding",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-10-24T05:22:16Z",
+   "flaggedAt": "2026-10-24T02:12:16Z",
+   "sides": [
+    {
+     "ref": "#448",
+     "title": "Reword first-run setup",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-10-24T01:25:16Z",
+     "end": "2026-10-24T05:22:16Z"
+    },
+    {
+     "ref": "#449",
+     "title": "Shorten the onboarding checklist",
+     "person": "Ana Silva",
+     "state": "closed",
+     "start": "2026-10-24T02:12:16Z",
+     "end": "2026-10-24T05:22:16Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/onboarding/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-26",
+   "repo": "northstar/api",
+   "workstream": "uploads",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-10-27T11:15:27Z",
+   "flaggedAt": "2026-10-27T10:40:27Z",
+   "sides": [
+    {
+     "ref": "#450",
+     "title": "Limit upload size",
+     "person": "Jonas Weber",
+     "state": "merged",
+     "start": "2026-10-27T09:05:27Z",
+     "end": "2026-10-27T11:15:27Z"
+    },
+    {
+     "ref": "#451",
+     "title": "Validate uploads at the edge",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-10-27T10:40:27Z",
+     "end": "2026-10-27T11:15:27Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/uploads/index.ts",
+    "src/uploads/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-27",
+   "repo": "northstar/docs",
+   "workstream": "sessions",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-10-30T20:07:27Z",
+   "flaggedAt": "2026-10-30T19:32:27Z",
+   "sides": [
+    {
+     "ref": "#452",
+     "title": "Fix stale session list",
+     "person": "Maya Chen",
+     "state": "merged",
+     "start": "2026-10-30T19:24:27Z",
+     "end": "2026-10-30T20:07:27Z"
+    },
+    {
+     "ref": "#453",
+     "title": "Refresh sessions on reconnect",
+     "person": "Leo Martin",
+     "state": "closed",
+     "start": "2026-10-30T19:32:27Z",
+     "end": "2026-10-30T20:07:27Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/sessions/index.ts",
+    "src/sessions/worker.ts",
+    "src/sessions/config.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-28",
+   "repo": "northstar/app",
+   "workstream": "audit",
+   "kind": "intent_conflict",
+   "confidence": "medium",
+   "harmAt": "2026-11-03T07:28:33Z",
+   "flaggedAt": "2026-11-03T06:08:33Z",
+   "sides": [
+    {
+     "ref": "#454",
+     "title": "Add audit export",
+     "person": "Leo Martin",
+     "state": "merged",
+     "start": "2026-11-03T04:33:33Z",
+     "end": "2026-11-03T07:28:33Z"
+    },
+    {
+     "ref": "#455",
+     "title": "Export the audit log as CSV",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-11-03T06:08:33Z",
+     "end": "2026-11-03T07:28:33Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/audit/index.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-29",
+   "repo": "northstar/api",
+   "workstream": "auth",
+   "kind": "duplicate_work",
+   "confidence": "high",
+   "harmAt": "2026-11-07T01:15:32Z",
+   "flaggedAt": null,
+   "sides": [
+    {
+     "ref": "#456",
+     "title": "Rotate service tokens",
+     "person": "Ana Silva",
+     "state": "merged",
+     "start": "2026-11-06T17:53:32Z",
+     "end": "2026-11-07T01:15:32Z"
+    },
+    {
+     "ref": "#457",
+     "title": "Expire service tokens after 24 hours",
+     "person": "Maya Chen",
+     "state": "closed",
+     "start": "2026-11-06T18:15:32Z",
+     "end": "2026-11-07T01:15:32Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/auth/index.ts",
+    "src/auth/worker.ts"
+   ],
+   "note": null,
+   "evidence": null
+  },
+  {
+   "id": "sample-30",
+   "repo": "northstar/docs",
+   "workstream": "deploy",
+   "kind": "superseded_work",
+   "confidence": "medium",
+   "harmAt": "2026-11-10T09:49:11Z",
+   "flaggedAt": "2026-11-10T02:49:11Z",
+   "sides": [
+    {
+     "ref": "#458",
+     "title": "Speed up preview deploys",
+     "person": "Jonas Weber",
+     "state": "merged",
+     "start": "2026-11-10T02:27:11Z",
+     "end": "2026-11-10T09:49:11Z"
+    },
+    {
+     "ref": "#459",
+     "title": "Skip unchanged packages in deploys",
+     "person": "Jonas Weber",
+     "state": "closed",
+     "start": "2026-11-10T02:49:11Z",
+     "end": "2026-11-10T09:49:11Z"
+    }
+   ],
+   "sharedFiles": [
+    "src/deploy/index.ts",
+    "src/deploy/worker.ts",
+    "src/deploy/config.ts"
+   ],
+   "note": null,
    "evidence": null
   }
  ],
  "detection": {
-  "linkable": 4,
-  "labelled": 8,
-  "detectors": [
-   {
-    "name": "ranker",
-    "points": [
-     {
-      "perHundred": 1,
-      "alerts": 10,
-      "hits": 1
-     },
-     {
-      "perHundred": 5,
-      "alerts": 50,
-      "hits": 2
-     },
-     {
-      "perHundred": 20,
-      "alerts": 200,
-      "hits": 2
-     },
-     {
-      "perHundred": null,
-      "alerts": 400,
-      "hits": 3
-     }
-    ]
-   },
-   {
-    "name": "concurrent",
-    "points": [
-     {
-      "perHundred": 1,
-      "alerts": 10,
-      "hits": 0
-     },
-     {
-      "perHundred": 5,
-      "alerts": 50,
-      "hits": 0
-     },
-     {
-      "perHundred": 20,
-      "alerts": 200,
-      "hits": 1
-     },
-     {
-      "perHundred": null,
-      "alerts": 400,
-      "hits": 2
-     }
-    ]
-   }
-  ]
+  "found": 24,
+  "scored": 30,
+  "alertsPerHundred": 5,
+  "judged": null
  }
 }

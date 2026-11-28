@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OverlapData } from "../operator2/OverlapData";
-import { parseOverlapFile } from "./contract";
+import { masked, parseOverlapFile, timeToAct } from "./contract";
 import { allowed, readLocal } from "./local-data";
 import sample from "./sample.json";
 
@@ -54,14 +54,42 @@ it("drops fields the views don't show and refuses a malformed file", () => {
   expect(() => parseOverlapFile({ ...sample, incidents: [{ ...sample.incidents[0], sides: [] }] })).toThrow(/two sides/);
 });
 
-it("the committed sample is synthetic, and every view renders it", async () => {
+it("the committed sample is synthetic, and the page replays, filters and tabulates it", async () => {
   expect(sample.synthetic).toBe(true);
-  render(<OverlapData source="sample" />);
-  expect(await screen.findByText("Synthetic sample", { selector: "b" })).toBeTruthy();
-  for (const [view, text] of [["Pairs", "Ana Silva & Leo Martin"], ["Rework", "northstar/app"], ["Timeline", "webhooks"], ["Detection", "ranker"]] as const) {
-    fireEvent.click(screen.getByRole("button", { name: view }));
-    expect(screen.getAllByText(text).length).toBeGreaterThan(0);
-  }
+  const { container } = render(<OverlapData source="sample" />);
+  expect(await screen.findByText("Sample data")).toBeTruthy();
+  expect(container.querySelectorAll(".cx-arc")).toHaveLength(30);
+  expect(screen.getByText(/The team and its numbers are invented/)).toBeTruthy();
+  fireEvent.click(container.querySelector('.cx-arc:not([data-flagged])')!);
+  expect(screen.getByText("The replay gave no warning")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Leo Martin, / }));
+  expect(container.querySelectorAll(".cx-arc").length).toBeLessThan(30);
+  fireEvent.click(screen.getByRole("button", { name: "Table" }));
+  expect(container.querySelectorAll("tbody tr").length).toBeGreaterThan(0);
+});
+
+it("masks who, what and where, and keeps the shape and times", () => {
+  const file = parseOverlapFile({ ...sample, incidents: sample.incidents.map((i) => ({ ...i, note: "private note", evidence: "private quote" })) });
+  const text = JSON.stringify(masked(file));
+  for (const i of file.incidents) for (const secret of [i.repo, i.id + '"', ...(i.sharedFiles ?? []), ...i.sides.flatMap((s) => [s.person, s.title, s.ref + '"'])]) expect(text).not.toContain(secret);
+  expect(text).not.toContain("private");
+  expect(masked(file).incidents.map((i) => i.harmAt)).toEqual(file.incidents.map((i) => i.harmAt));
+});
+
+it("asks for names only when told to", async () => {
+  const seen: string[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string) => (seen.push(url), Promise.resolve(new Response(JSON.stringify({ ...sample, synthetic: false }))))));
+  render(<OverlapData source="real" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Show names" }));
+  await screen.findByRole("button", { name: "Hide names" });
+  await vi.waitFor(() => expect(seen).toEqual(["/__local/overlaps.json", "/__local/overlaps.json?names=1"]));
+});
+
+it("counts only warnings that came before the cost as time to act", () => {
+  const i = parseOverlapFile(sample).incidents[0]!;
+  expect(timeToAct({ ...i, flaggedAt: null })).toBeNull();
+  expect(timeToAct({ ...i, flaggedAt: i.harmAt })).toBeNull();
+  expect(timeToAct({ ...i, flaggedAt: "2026-01-01T00:00:00Z", harmAt: "2026-01-01T01:00:00Z" })).toBe(3_600_000);
 });
 
 it("says so when there is no local file, and never falls back to the sample", async () => {

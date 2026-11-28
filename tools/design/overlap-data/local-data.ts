@@ -4,7 +4,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Plugin } from "vite";
-import { parseOverlapFile } from "./contract";
+import { masked, parseOverlapFile } from "./contract";
 
 export const ROUTE = "/__local/overlaps.json";
 const LOOPBACK = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
@@ -37,7 +37,9 @@ export function localOverlapData(repository: string): Plugin {
         const file = process.env.OVERLAP_DATA_FILE;
         if (!file) return send(404, { error: "no_local_data" });
         try {
-          send(200, readLocal(file, repository));
+          // Names only when the page asks for them
+          const data = readLocal(file, repository);
+          send(200, /[?&]names=1(&|$)/.test(request.url ?? "") ? data : masked(data));
         } catch (error) {
           console.error(error instanceof Error ? error.message : "overlap data could not be read");
           send(422, { error: "local_data_refused" });
