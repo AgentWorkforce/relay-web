@@ -280,7 +280,7 @@ export function OverlapData({ source }: { source: Source }) {
         <dl className="cx-kpis">
           <div><dt>Known collisions the replay caught</dt><dd>{detection.found}<small> of {detection.scored}</small></dd></div>
           {act !== null && <div><dt>Typical time left to act</dt><dd>{span(act)}</dd></div>}
-          {detection.judged && <div><dt>Warnings an AI judge confirmed</dt><dd>{Math.round((detection.judged.real / Math.max(1, detection.judged.alerts)) * 100)}%<small> of {detection.judged.alerts}</small></dd></div>}
+          {detection.judged && <div><dt>Warnings confirmed by reading both sessions</dt><dd>{detection.judged.real}<small> of {detection.judged.alerts}</small></dd></div>}
         </dl>
       </header>
       <div className="cx-bar">
