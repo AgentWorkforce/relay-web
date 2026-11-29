@@ -73,7 +73,7 @@ this React workbench does not implement or replace native screens.
 | Domain | Where to look | Limits to design for |
 | --- | --- | --- |
 | Recorded session identity, attribution and nullable token counts | `src/sessions/data.ts`, `src/sessions/api.ts` | Keep `sessionId` and `source` together; project, people, model and machine metadata can be missing |
-| Recorded short summary | `src/sessions/model-summary.tsx` | Ready, empty, unsupported and failed are different; compare generation time with latest session activity |
+| Recorded short summary | `src/sessions/model-summary.tsx` | Ready, empty, unsupported and failed are different; compare generation time with latest session activity. The brief `title` beside it can be null or absent, can outlive the summary and has no generation time |
 | Organization usage and people | `src/admin/contracts.ts`, Control `docs/usage.md` | Owner-only; feature-gated; truncated people counts are lower bounds; missing is not zero |
 | Transcript/tool evidence | `src/sessions/api.ts`, `src/sessions/SessionView.tsx` | Evidence of recorded actions does not prove deployment or project completion |
 | Machine fleet | Control `docs/fleet.md` | Owner/admin-only; last report and token session status are not proof of current agent presence |
