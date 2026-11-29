@@ -100,6 +100,11 @@ export const catalog: CatalogEntry[] = [
         meaning:
           "Recorded classification with its own timestamp, not a verified completion milestone.",
       },
+      {
+        name: "title",
+        meaning:
+          "The latest recorded brief title, or null. It can accompany an empty summary, can predate recent activity and has no generation time. Older Control omits it (the partial scenario).",
+      },
     ],
     example: (id) =>
       read(`${sessions}/design-session-1/summary?source=codex&kind=short`, id),

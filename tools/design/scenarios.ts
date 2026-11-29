@@ -164,7 +164,10 @@ export function dataset(id: ScenarioId) {
         content: work.result,
       },
     ];
-    return { row, summary, events };
+    // The recorded brief title outlives the summary: stale sessions keep it
+    // with an empty summary. Partial stands in for a Control without titles.
+    const briefTitle = id === "partial" ? null : work.title;
+    return { row, summary, briefTitle, events };
   });
 }
 

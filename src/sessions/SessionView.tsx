@@ -363,9 +363,12 @@ export function SessionView({
   }
 
   const catalog = data?.catalog?.catalog ?? null;
+  const briefTitle = modelSummary.error ? null : (modelSummary.data?.title ?? null);
   const title =
     promptLabel(catalog?.title, 160) ??
     promptLabel(replay.find((row) => row.taskTitle)?.taskTitle, 160) ??
+    // The recorded brief title beats a truncated first prompt or a bare id.
+    briefTitle ??
     cells
       .filter((cell) => cell.kind === "user")
       .map((cell) => promptLabel(cell.kind === "user" ? cell.text : null, 160))
@@ -608,7 +611,10 @@ export function SessionView({
               <h2 className="text-xs font-medium text-muted-foreground">
                 Session overview
               </h2>
-              <SessionModelSummary summary={modelSummary.error ? { status: "unavailable" } : modelSummary.data} />
+              <SessionModelSummary
+                summary={modelSummary.error ? { status: "unavailable" } : modelSummary.data?.summary}
+                title={briefTitle === title ? null : briefTitle}
+              />
               {overviewList}
               {data.catalog?.parents.length || data.catalog?.children.length ? (
                 <section className="subagents" aria-label="Related sessions">

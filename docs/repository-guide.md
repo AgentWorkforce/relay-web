@@ -169,6 +169,12 @@ The summary loads independently of the transcript and overview. Missing History
 support renders no summary block; an empty stored result says “No summary yet”.
 A failed read cannot delay the transcript or invent a summary. This requires
 the companion relaycontrol summary route; existing login and cookies are reused.
+The same response's `title` (relaycontrol #386) is the session's latest recorded
+brief title, or `null`; an older relaycontrol omits it, which reads as `null`.
+It names the session heading when there is no catalog or task title, ahead of
+the first prompt, and otherwise appears above the summary text when it differs
+from the heading. It can accompany “No summary yet”, may predate the latest
+activity and carries no generation time, so it is never shown as fresh.
 
 ## Factory sessions
 

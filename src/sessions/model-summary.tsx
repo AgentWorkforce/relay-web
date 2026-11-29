@@ -27,17 +27,30 @@ const summarySchema = z.discriminatedUnion("status", [
 ]);
 export type SessionModelSummaryView = z.infer<typeof summarySchema>;
 
+// Control #386 adds the session's cached, model-written brief title beside the
+// summary. It is the latest stored title whatever its freshness: it can come
+// with an empty summary, may predate recent activity and has no generation
+// time. A Control without it omits the field; both read as `null`.
+const readSchema = z.object({
+  summary: summarySchema,
+  title: z
+    .string()
+    .nullish()
+    .transform((title) => title?.trim() || null),
+});
+export type SessionModelSummaryRead = z.infer<typeof readSchema>;
+
 export async function sessionModelSummary(
   workspace: string,
   session: { sessionId: string; source: string },
   signal: AbortSignal,
-): Promise<SessionModelSummaryView> {
+): Promise<SessionModelSummaryRead> {
   const query = new URLSearchParams({ source: session.source, kind: "short" });
   const response = await read(
     `/v1/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session.sessionId)}/summary?${query}`,
     signal,
   );
-  return z.object({ summary: summarySchema }).parse(response).summary;
+  return readSchema.parse(response);
 }
 
 const labels = {
@@ -49,8 +62,11 @@ const labels = {
 
 export function SessionModelSummary({
   summary,
+  title = null,
 }: {
   summary: SessionModelSummaryView | { status: "unavailable" } | undefined;
+  /** The recorded brief title, when the page heading does not already show it. */
+  title?: string | null;
 }) {
   if (!summary || summary.status === "unsupported") return null;
   const stateLabel =
@@ -60,6 +76,9 @@ export function SessionModelSummary({
   return (
     <section aria-label="Session summary" className="flex flex-col gap-1.5">
       <h3 className="text-xs font-medium text-muted-foreground">Summary</h3>
+      {title && summary.status !== "unavailable" && (
+        <p className="text-sm font-medium leading-snug">{title}</p>
+      )}
       {summary.status === "ready" ? (
         <>
           <p className="whitespace-pre-wrap text-sm leading-relaxed">
