@@ -1,0 +1,206 @@
+/* Overlaps list – version 1: the bottom line report. Every rule scoped under .ov1 */
+.ov1 {
+  --ov1-open: var(--ar-blue);
+  --ov1-done: var(--v2-green, #3fb950);
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+
+/* ---------- Groups, Linear-style: a filled header bar with a count ---------- */
+.ov1 .ov1-groups {
+  display: grid;
+  gap: 16px;
+}
+.ov1 .ov1-group {
+  display: grid;
+  gap: 4px;
+}
+.ov1 .ov1-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.15px;
+  text-align: left;
+  cursor: pointer;
+}
+.ov1 .ov1-group__head:hover {
+  background: var(--v2-hover);
+}
+.ov1 .ov1-group__head:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.ov1 .ov1-group__chev {
+  color: var(--ar-faint);
+  transition: transform 120ms ease;
+}
+.ov1 .ov1-group__head[aria-expanded="true"] .ov1-group__chev {
+  transform: rotate(90deg);
+}
+.ov1 .ov1-group__count {
+  color: var(--ar-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Rows: one line each ---------- */
+.ov1 .ov1-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ov1 .ov1-row {
+  display: grid;
+  /* Status · title · people · time – people and time in fixed columns, so they line up row to row */
+  grid-template-columns: 16px minmax(0, 1fr) 32px 64px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: -0.15px;
+  text-align: left;
+  cursor: pointer;
+}
+.ov1 .ov1-row:hover {
+  background: var(--v2-hover);
+}
+.ov1 .ov1-row:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+.ov1 .ov1-row__title {
+  overflow: hidden;
+  color: var(--ar-ink);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov1 .ov1-row__side {
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Status icon: open hollow, running pulse, resolved check ---------- */
+.ov1 .ov1-status {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.ov1 .ov1-status[data-state="open"] {
+  color: var(--ov1-open);
+}
+.ov1 .ov1-status[data-state="resolved"] {
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ov1-done) 18%, transparent);
+  color: var(--ov1-done);
+}
+.ov1 .ov1-status[data-state="running"] {
+  position: relative;
+}
+.ov1 .ov1-status[data-state="running"]::before,
+.ov1 .ov1-status[data-state="running"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--ov1-open);
+}
+.ov1 .ov1-status[data-state="running"]::after {
+  inset: 1px;
+  background: none;
+  border: 2px solid var(--ov1-open);
+  opacity: 0.35;
+  animation: ov1-pulse 1.8s ease-in-out infinite;
+}
+@keyframes ov1-pulse {
+  0%,
+  100% {
+    transform: scale(0.8);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 0.15;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov1 .ov1-status[data-state="running"]::after {
+    animation: none;
+  }
+}
+
+/* ---------- People: two small overlapping initials ---------- */
+.ov1 .ov1-people {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+}
+.ov1 .ov1-person + .ov1-person {
+  margin-left: -4px;
+}
+.ov1 .ov1-person {
+  display: flex;
+}
+
+/* ---------- Empty, and the quiet line for dismissed ones ---------- */
+.ov1 .ov1-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 64px 24px;
+  color: var(--ar-muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+.ov1 .ov1-empty svg {
+  margin-bottom: 6px;
+  padding: 10px;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--v2-fill);
+}
+.ov1 .ov1-empty b {
+  color: var(--ar-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ov1 .ov1-quiet {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--ar-faint);
+  font-size: 12px;
+  line-height: 16px;
+}

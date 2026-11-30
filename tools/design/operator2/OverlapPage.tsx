@@ -1,144 +1,97 @@
-// One overlap on its own page – linkable, no tabs. What happened and what would help first, then the
-// facts, both sides (each with its result), what both touched, and what each side recorded – so the
-// operator can judge it and get the two people talking.
-import { ArrowLeft, FileText, GitBranch, Lightbulb, ListTodo } from "lucide-react";
+// One overlap on its own page – a short report, not a to-do (Khaliq, 26 Nov: "more of a report… less
+// actionable", the bottom line is "is it resolved or not", "why it was flagged is useful"). Agent Relay
+// resolves overlaps itself, so there's nothing to click here but the two sessions.
+//
+// Every fact appears once: the title and what happened on top, then the outcome (resolved or not – the
+// sentence says how and by whom), why it was flagged, and the two sessions (who, which session, which
+// task, when – each opens its session). Left out on purpose: kind and category labels, confidence,
+// talked-or-not, tokens and cost, a suggestion, the list of files (the reason already names the file).
+import { ArrowRight, CircleCheck, CircleDot } from "lucide-react";
 import { fixtureClock } from "../scenarios";
-import { ago, formatTokens, type Overview } from "../operator/model";
-import { CategoryTag, KindLabel } from "../operator/OverlapPanel";
-import { HARNESS_LABELS, HarnessLogo, Initials } from "../operator/WeekPanel";
+import { ago, type Overview } from "../operator/model";
+import { Initials } from "../operator/WeekPanel";
 import type { Go } from "./App";
-import { formatUSD } from "./cost";
-import { Talked, twiceUSD } from "./OverlapsPage";
-
-const ARTIFACT_ICONS = { file: FileText, branch: GitBranch, task: ListTodo } as const;
+import { PageHead } from "./PageHead";
+import { reasonOf, resolutionOf, tasksOfOverlap } from "./overlaps2";
+import { SessionLink } from "./SessionLink";
 
 export function OverlapPage({ data, id, go }: { data: Overview; id: string; go: Go }) {
   const o = data.overlaps.find((x) => x.id === id);
-  const back = (
-    <button type="button" data-slot="v2-back" className="v2-back" onClick={() => go({ page: "overlaps" })}>
-      <ArrowLeft size={14} aria-hidden="true" /> Overlaps
-    </button>
-  );
   if (!o)
     return (
-      <div className="o2-empty">
-        <h2>This overlap isn't in the current period</h2>
-        <p>{back}</p>
+      <div className="v2-empty">
+        <b>This overlap isn't in the current period</b>
+        <button type="button" data-slot="v2-link" className="v2-link" onClick={() => go({ page: "overlaps" })}>
+          Back to overlaps
+        </button>
       </div>
     );
-  const task = o.initiative ? data.initiatives.find((i) => i.name === o.initiative) : undefined;
+  const r = resolutionOf(o);
+  const tasks = tasksOfOverlap(data, o);
+  // The task each side worked in – only shown when the two differ, otherwise it's said once under the sessions
+  const taskOf = (sid: string) => data.initiatives.find((t) => t.sessions.some((s) => s.id === sid));
+  const oneTask = tasks.length === 1 ? tasks[0] : null;
 
   return (
-    <>
-      <header className="v2-page-head">
-        <CategoryTag category={o.category} />
-        <div className="v2-page-head__title">
-          <h2>{o.title}</h2>
-        </div>
-        <p className="v2-page-head__goal">{o.explanation}</p>
-      </header>
+    <div className="v2-ovd">
+      <PageHead title={o.title} sub={o.explanation} />
 
-      {o.suggestion && (
-        <p className="v2-callout" data-tone="idea">
-          <Lightbulb size={16} aria-hidden="true" />
-          <span>
-            <b>What would help</b> {o.suggestion}
-          </span>
-        </p>
-      )}
-
-      <dl className="v2-facts">
+      {/* The bottom line */}
+      <section className="v2-ovd__outcome" data-resolved={r.resolved} aria-label="Outcome">
+        {r.resolved ? <CircleCheck size={16} aria-hidden="true" /> : <CircleDot size={16} aria-hidden="true" />}
         <div>
-          <dt>Kind</dt>
-          <dd>
-            <KindLabel item={o} />
-          </dd>
+          <span className="v2-ovd__state">{r.resolved ? `Resolved ${ago(r.at!, fixtureClock).toLowerCase()}` : "Still open"}</span>
+          <p>{r.how.replace(/\.$/, "")}.</p>
         </div>
-        <div>
-          <dt>Task</dt>
-          <dd>
-            {task ? (
-              <button type="button" data-slot="v2-link" className="v2-link" onClick={() => go({ page: "task", id: task.id })}>
-                {task.name}
+      </section>
+
+      <section className="v2-section" aria-label="Why it was flagged">
+        <h3 className="v2-h">
+          Why it was flagged <span className="v2-ovd__when">{ago(o.detectedAt, fixtureClock)}</span>
+        </h3>
+        <p className="v2-ovd__text">{inline(reasonOf(o))}</p>
+      </section>
+
+      <section className="v2-section" aria-label="Sessions">
+        <h3 className="v2-h">
+          Sessions
+          {oneTask && (
+            <>
+              {" "}
+              <span className="v2-ovd__when">in</span>{" "}
+              <button type="button" data-slot="v2-link" className="v2-link" onClick={() => go({ page: "task", id: oneTask.id })}>
+                {oneTask.name}
               </button>
-            ) : (
-              (o.initiative ?? "None")
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Talked?</dt>
-          <dd>
-            <Talked o={o} />
-          </dd>
-        </div>
-        <div>
-          <dt>Spent twice</dt>
-          <dd>{o.duplicateTokens === null ? "Nothing" : `~${formatTokens(o.duplicateTokens)} · ${formatUSD(twiceUSD(o))} est.`}</dd>
-        </div>
-        <div>
-          <dt>Detected</dt>
-          <dd>
-            {ago(o.detectedAt, fixtureClock)} · {o.confidence} confidence
-          </dd>
-        </div>
-      </dl>
-
-      <section className="v2-section" aria-label="Both sides">
-        <h3 className="v2-h">Both sides</h3>
-        <div className="v2-sides">
-          {o.sides.map((s) => (
-            <article key={s.id} className="v2-side">
-              <span className="v2-inline">
-                {s.person && <Initials name={s.person.name} />}
-                <b>{s.person?.name ?? "Unknown"}</b>
-                <span className="o2-muted">
-                  · <HarnessLogo source={s.source} /> {HARNESS_LABELS[s.source] ?? s.source}
-                </span>
-              </span>
-              <span className="v2-side__title">{s.title}</span>
-              <p className="v2-side__text">{s.summary ?? s.result}</p>
-              <span className="o2-muted">{ago(s.lastTs, fixtureClock)}</span>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="v2-section" aria-label="What both touched">
-        <h3 className="v2-h">What both touched</h3>
-        <ul className="v2-artifacts">
-          {o.artifacts.map((a) => {
-            const Icon = ARTIFACT_ICONS[a.type];
+            </>
+          )}
+        </h3>
+        <ul className="v2-ovd__sides">
+          {o.sides.map((s) => {
+            const task = oneTask ? null : taskOf(s.id);
             return (
-              <li key={a.value}>
-                <Icon size={14} aria-hidden="true" />
-                <span className={a.type === "task" ? undefined : "v2-mono"}>{a.value}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      <section className="v2-section" aria-label="What each side recorded">
-        <h3 className="v2-h">What each side recorded</h3>
-        <ul className="v2-quotes">
-          {o.evidence.map((e) => {
-            const side = o.sides.find((s) => s.id === e.sessionId);
-            return (
-              <li key={e.sessionId}>
-                {side?.person && <Initials name={side.person.name} />}
-                <span>
-                  <span className="v2-quote">“{e.text}”</span>
-                  <span className="o2-muted">
-                    {side?.person?.name.split(" ")[0]}'s {side?.agent} · {ago(e.ts, fixtureClock)}
+              <li key={s.id}>
+                <SessionLink id={s.id} go={go} slot="v2-row" className="v2-ovd__side" title="Open the session">
+                  <span title={s.person?.name}>{s.person && <Initials name={s.person.name} />}</span>
+                  <span className="v2-ovd__side-main">
+                    <span className="v2-ovd__side-title">{s.title}</span>
+                    <span className="v2-ovd__side-meta">
+                      {s.person?.name ?? "Unknown"}
+                      {task && <> · {task.name}</>}
+                    </span>
                   </span>
-                </span>
+                  {s.status === "active" ? <span className="v2-live">Running</span> : <span className="v2-ovd__when">{ago(s.lastTs, fixtureClock)}</span>}
+                  <ArrowRight size={14} aria-hidden="true" className="v2-ovd__go" />
+                </SessionLink>
               </li>
             );
           })}
         </ul>
-        <p className="v2-foot">A shared file or task is a lead, not proof of wasted work – the two sides above are what the judgement rests on.</p>
       </section>
-    </>
+    </div>
   );
+}
+
+/** `code` in a sentence */
+function inline(text: string) {
+  return text.split(/(`[^`]+`)/).map((part, i) => (part.startsWith("`") ? <code key={i} className="v2-mono">{part.slice(1, -1)}</code> : part));
 }

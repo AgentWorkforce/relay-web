@@ -34,10 +34,12 @@ const FOLLOW_UPS = ["follow-up fixes", "tests", "edge cases", "cleanup", "review
 
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-/** What each kind of work turns into, and what its artifact is called */
-function kindOf(title: string): { kind: ArtifactKind; name: (t: string) => string } {
-  if (/^document|docs?\b/i.test(title)) return { kind: "doc", name: (t) => t.replace(/^document\s+/i, "").replace(/^./, (c) => c.toUpperCase()) + " guide" };
-  if (/^review\b/i.test(title)) return { kind: "review", name: (t) => t.replace(/^review\s+/i, "").replace(/^./, (c) => c.toUpperCase()) + " review" };
+/**
+ * Every result is a pull request: Khaliq (26 Nov) – Claude artifacts are private to the person who ran
+ * the session, and other sources (docs, reports) need integrations we're not building yet. So documentation
+ * and reviews ship as PRs too, and there are no plans.
+ */
+function kindOf(_title: string): { kind: ArtifactKind; name: (t: string) => string } {
   return { kind: "pr", name: (t) => t };
 }
 
@@ -57,8 +59,7 @@ function build(task: Initiative): Artifact[] {
       const first = chunk[0]!;
       const last = chunk.at(-1)!;
       const h = hash(first.id);
-      // Longer work starts with a plan, written as a Claude artifact
-      const k: ArtifactKind = kind === "pr" && index === 0 && sessions.length >= 4 ? "claude" : kind;
+      const k: ArtifactKind = kind;
       const pr = k === "pr";
       const state: ArtifactState =
         k === "claude"
@@ -75,8 +76,8 @@ function build(task: Initiative): Artifact[] {
         title:
           k === "claude"
             ? `Plan: ${title.charAt(0).toLowerCase()}${title.slice(1)}`
-            : pr && index > 1
-              ? `${title}: ${FOLLOW_UPS[(index - 2) % FOLLOW_UPS.length]}`
+            : pr && index > 0
+              ? `${title}: ${FOLLOW_UPS[(index - 1) % FOLLOW_UPS.length]}`
               : name(title),
         state,
         sessions: chunk,
@@ -92,8 +93,6 @@ function build(task: Initiative): Artifact[] {
       if (s.status === "active" && !chunk.length) return;
       chunk.push(s);
       if (single) return;
-      // The plan is one session on its own
-      if (index === 0 && sessions.length >= 4) return close();
       // One to three sessions per PR; a finished session ships it
       const size = 1 + (hash(chunk[0]!.id) % 3);
       if (chunk.length >= size || s.status === "finished") close();

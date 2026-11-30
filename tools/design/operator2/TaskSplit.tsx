@@ -5,49 +5,49 @@
 //   Sessions – every session with its result (PR merged / open, working, no result), opening in place
 //   Cost     – cost over time (click a bar for its sessions), and by model or by person
 // No activity feed: it repeated the sessions as events, and the operator wants the bottom line, not a stream.
-import { useEffect, useRef, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowLeft,
+  Clock,
   ArrowRight,
+  Check,
+  Hourglass,
   ArrowUpRight,
   ChevronDown,
-  CircleDot,
-  CirclePause,
   PackageCheck,
-  Clock,
   Coins,
-  Flag,
   FolderOpen,
   GitMerge,
-  Lightbulb,
-  ListChecks,
-  MessagesSquare,
-  TriangleAlert,
-  Cpu,
+  GitPullRequest,
+  GitCompareArrows,
 } from "lucide-react";
 import { fixtureClock } from "../scenarios";
-import { ago, type Initiative, type Overview, type SessionItem } from "../operator/model";
-import { CategoryTag } from "../operator/OverlapPanel";
+import { ago, type Initiative, type Overview } from "../operator/model";
 import { Initials } from "../operator/WeekPanel";
 import type { Go } from "./App";
-import { costOf, costOfAll, formatUSD, modelOf } from "./cost";
-import { actionOf, artifactCounts, artifactOf, artifactsOf, KIND_LABEL, outcomeOf, shippedOf, shortName, STATE_LABEL, type Artifact } from "./outcomes";
-import { SessionLink } from "./SessionLink";
-import { OutcomesBar } from "./OutcomesBar";
+import { resolutionOf, tasksOfOverlap } from "./overlaps2";
+import { OverlapStory } from "./OverlapDetailV2";
+import { artifactsOf, STATE_LABEL, type Artifact } from "./outcomes";
 import { ArtifactIcon, SessionItemRow } from "./TaskPage";
 import { CostTab } from "./CostTab";
-import { useUrlChoice, useUrlValue } from "./urlState";
-import { Health, healthOf, overlapsOf } from "./TasksPage";
+import { useUrlChoice } from "./urlState";
+import { PANEL, useTaskPanel } from "./TaskPanel";
+// The same icon the sidebar uses to fold and unfold
+import { SidebarLeftIcon } from "../../../src/shell/shell-icons";
+import { PanelResizer } from "./PanelResizer";
+import { healthOf, overlapsOf } from "./TasksPage";
 
-type Tab = "results" | "sessions" | "cost";
+type Tab = "results" | "sessions" | "cost" | "overlaps";
 const TABS: { id: Tab; label: string }[] = [
-  { id: "results", label: "Results" },
+  { id: "results", label: "Pull requests" },
   { id: "sessions", label: "Sessions" },
   { id: "cost", label: "Cost" },
+  { id: "overlaps", label: "Overlaps" },
 ];
 
 
 /* ---------- Left column ---------- */
+
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -58,28 +58,54 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Summary({ data, task, go }: { data: Overview; task: Initiative; go: Go }) {
-  const overlaps = overlapsOf(data, task);
-  const models = new Set(task.sessions.map((s) => modelOf(s).name)).size;
-  const helps = data.improvements.filter((i) => i.sessions.some((sid) => task.sessions.some((s) => s.id === sid)));
+/** What's done: the first part of the progress line ("Routing implemented; staging pending" → "Routing implemented.") */
+const doneOf = (progress: string) => {
+  const first = progress.split(/;|, but /)[0]!.trim();
+  return first.charAt(0).toUpperCase() + first.slice(1).replace(/\.?$/, ".");
+};
+
+/**
+ * What the work is waiting on, said as a state rather than an order: "Choose a staging hostname …" becomes
+ * "Someone to choose a staging hostname …"; "Waiting on X" / "Blocked on X" / "Needs X" lose their lead-in.
+ */
+function waitingOn(blocker: string) {
+  const text = blocker.trim().replace(/\.?$/, ".");
+  const stripped = text.replace(/^(waiting (on|for)|blocked on|needs)\s+/i, "");
+  if (stripped !== text) return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+  if (/^(choose|pick|decide|approve|provide|set|grant|review|merge|confirm|agree)\b/i.test(text))
+    return `Someone to ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  return text;
+}
+
+/**
+ * The task panel, said directly (27 Nov): Health and Status as one row; "Where it
+ * stands" leads with the blocker as the only box, then progress and next as plain lines; no tips. Sessions
+ * and Models are gone (they're in their tabs), pull requests read "15 merged · 7 open". Overlaps
+ * live in their own tab.
+ */
+function Summary({ data, task, onFold }: { data: Overview; task: Initiative; onFold: () => void }) {
+  const health = healthOf(data, task);
+  const prs = artifactsOf(task);
+  const merged = prs.filter((a) => a.state === "merged").length;
+  const waiting = prs.filter((a) => a.state === "open").length;
   return (
     <aside className="v2s-left" aria-label="About this task">
+      <button type="button" data-slot="v2s-fold" className="ui-as-icon-btn v2s-fold" aria-label="Collapse task panel" title="Collapse task panel" onClick={onFold}>
+        <SidebarLeftIcon size={16} aria-hidden="true" />
+      </button>
       <div className="v2s-intro">
         <span className="v2s-icon" aria-hidden="true">
           <FolderOpen size={24} />
         </span>
-        <span className="v2s-kicker">Task</span>
         <h2 className="v2s-title">{task.name}</h2>
         {task.goal && <p className="v2s-goal">{task.goal}</p>}
       </div>
 
       <dl className="v2s-props">
-        <Prop label="Health">
-          <Health value={healthOf(data, task)} />
-        </Prop>
         <Prop label="Status">
-          <span className="v2-inline">
-            <ListChecks size={14} aria-hidden="true" /> {task.status}
+          <span className="o2-health" data-health={health}>
+            <span className="o2-health__dot" aria-hidden="true" />
+            {task.status}
           </span>
         </Prop>
         <Prop label="People">
@@ -100,64 +126,49 @@ function Summary({ data, task, go }: { data: Overview; task: Initiative; go: Go 
             <Clock size={14} aria-hidden="true" /> {task.lastTs ? ago(task.lastTs, fixtureClock) : "–"}
           </span>
         </Prop>
+        <Prop label="Pull requests">
+          {prs.length ? (
+            <span className="v2-inline">
+              <GitMerge size={14} aria-hidden="true" /> {merged} merged · {waiting} open
+            </span>
+          ) : (
+            <span className="o2-muted">None yet</span>
+          )}
+        </Prop>
       </dl>
 
+      {/* Where it stands as a sequence, top to bottom: what's done, what it's waiting on, what comes then.
+          Only "Waiting on" is highlighted – it's what an operator may need to act on. */}
       <div className="v2s-block">
         <span className="v2s-label">Where it stands</span>
-        <p className="v2s-text">{task.progress.replace(/\.?$/, ".")}</p>
-        {task.blocker && (
-          <p className="v2-callout" data-tone="risk">
-            <TriangleAlert size={16} aria-hidden="true" />
-            <span>
-              <b>Blocked</b> {task.blocker}
+        <ol className="v2s-steps">
+          <li className="v2s-step" data-kind="done">
+            <span className="v2s-step__label">Done</span>
+            <span className="v2s-step__value">
+              <Check size={14} aria-hidden="true" />
+              <span>{doneOf(task.progress)}</span>
             </span>
-          </p>
-        )}
-        <p className="v2-callout">
-          <Flag size={16} aria-hidden="true" />
-          <span>
-            <b>Next</b> {task.nextStep}
-          </span>
-        </p>
-        {helps.map((i) => (
-          <p key={i.id} className="v2-callout" data-tone="idea">
-            <Lightbulb size={16} aria-hidden="true" />
-            <span>
-              <b>{i.suggestion}</b> {i.observation}
-            </span>
-          </p>
-        ))}
+          </li>
+          {task.blocker && (
+            <li className="v2s-step" data-kind="waiting">
+              <span className="v2s-step__label">Waiting on</span>
+              <span className="v2s-step__value">
+                <Hourglass size={14} aria-hidden="true" />
+                <span>{waitingOn(task.blocker)}</span>
+              </span>
+            </li>
+          )}
+          {task.nextStep && (
+            <li className="v2s-step" data-kind="then">
+              <span className="v2s-step__label">Then</span>
+              <span className="v2s-step__value">
+                <ArrowRight size={14} aria-hidden="true" />
+                <span>{task.nextStep.replace(/\.?$/, ".")}</span>
+              </span>
+            </li>
+          )}
+        </ol>
       </div>
-
-      <dl className="v2s-props">
-        <Prop label="Sessions">
-          <span className="v2-inline">
-            <MessagesSquare size={14} aria-hidden="true" /> {task.sessions.length}
-          </span>
-        </Prop>
-        <Prop label="Shipped">
-          <span className="v2-inline">
-            <GitMerge size={14} aria-hidden="true" /> {shippedOf(task).shipped} of {shippedOf(task).of}
-          </span>
-        </Prop>
-        <Prop label="Models">
-          <span className="v2-inline">
-            <Cpu size={14} aria-hidden="true" /> {models}
-          </span>
-        </Prop>
-        {overlaps.length > 0 && (
-          <Prop label="Overlaps">
-            <span className="v2s-stack">
-              {overlaps.map((o) => (
-                <button key={o.id} type="button" data-slot="v2-link" className="v2s-overlap" onClick={() => go({ page: "overlap", id: o.id })}>
-                  <CategoryTag category={o.category} />
-                  <span>{o.title}</span>
-                </button>
-              ))}
-            </span>
-          </Prop>
-        )}
-      </dl>
 
     </aside>
   );
@@ -171,8 +182,9 @@ function Sessions({ task, go }: { task: Initiative; go: Go }) {
     return r || Date.parse(b.lastTs) - Date.parse(a.lastTs);
   });
   if (!sessions.length) return <p className="v2-none">No sessions in this period.</p>;
+  // One section, so the header row sits right above the list (not a section gap away)
   return (
-    <>
+    <section className="v2-section" aria-label="Sessions">
       <div className="v2-section__head">
         <span className="o2-muted">{sessions.length} sessions</span>
         <span className="v2-cols" aria-hidden="true">
@@ -185,170 +197,192 @@ function Sessions({ task, go }: { task: Initiative; go: Go }) {
           <SessionItemRow key={s.id} s={s} go={go} />
         ))}
       </ul>
-    </>
+    </section>
   );
 }
 
 /** What the task produced: the split by result, then every artifact – today the pull requests – each
  *  opening the session that made it. Khaliq: "what did the prompts generate and what happened from them". */
-/** A session under "Still running" or "No result": what it is, who ran it, when */
-function ResultRow({ s, go }: { s: SessionItem; go: Go }) {
-  const outcome = outcomeOf(s);
-  const a = artifactOf(s);
-  return (
-    <li>
-      <SessionLink id={s.id} go={go} slot="v2-result" className="v2-result" title="Open the session">
-        <span className="v2-result__icon" data-state={outcome} aria-hidden="true">
-          {outcome === "running" ? <CircleDot size={16} /> : <CirclePause size={16} />}
-        </span>
-        <span className="v2-result__main">
-          <span className="v2-result__title">{s.title}</span>
-          <span className="v2-result__meta">
-            {s.person && (
-              <span className="v2-inline">
-                <Initials name={s.person.name} /> {s.person.name}
-              </span>
-            )}
-            {a && outcome === "running" && <span>working on {a.kind === "pr" ? `PR #${a.number}` : a.title}</span>}
-            {a && a.state === "closed" && <span>{shortName(a)} closed</span>}
-            <span>{ago(s.lastTs, fixtureClock)}</span>
-          </span>
-        </span>
-        <span className="v2-state" data-outcome={outcome}>
-          {outcome === "running" ? "Running" : "No result"}
-        </span>
-        <ArrowRight size={14} aria-hidden="true" className="v2-result__go" />
-      </SessionLink>
-    </li>
-  );
-}
+
+/** The PR's page on GitHub – sample data, so the address is made up from the number */
+const prUrl = (a: Artifact) => `https://github.com/northstar/app/pull/${a.number}`;
 
 /**
- * One thing the task produced. The row says what it is, whether it's out, who worked on it, how many
- * sessions it took (more than one means rework: review rounds, fixes) and what those cost. It opens in
- * place to the sessions behind it – each with what it did to the artifact – and, for a PR, to the PR.
+ * One pull request: a plain link to it on GitHub – there's nothing to unfold under a PR (Khaliq, 26 Nov:
+ * "just link to the pull request directly"). Number and title, who worked on it, what it cost, when, its state.
  */
-function ArtifactRow({ a, go, open, onToggle }: { a: Artifact; go: Go; open: boolean; onToggle: () => void }) {
-  // Opened from a link: bring it into view
-  const ref = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (open) ref.current?.scrollIntoView({ block: "center" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+function PrRow({ a }: { a: Artifact }) {
   const Icon = ArtifactIcon(a);
   const people = [...new Map(a.sessions.filter((s) => s.person).map((s) => [s.person!.id, s.person!])).values()];
   const last = a.sessions.at(-1)!;
   return (
-    <li ref={ref} className="v2-art" data-open={open || undefined}>
-      <button type="button" data-slot="v2-art" className="v2-result v2-art__head" aria-expanded={open} onClick={onToggle}>
+    <li>
+      <a href={prUrl(a)} target="_blank" rel="noreferrer" data-slot="v2-result" className="v2-result v2-pr" title={`Open pull request #${a.number} on GitHub`}>
         <span className="v2-result__icon" data-state={a.state} aria-hidden="true">
           <Icon size={16} />
         </span>
         <span className="v2-result__main">
           <span className="v2-result__title">
-            {a.kind === "pr" && <span className="o2-num v2-result__n">#{a.number}</span>} {a.title}
+            <span className="o2-num v2-result__n">#{a.number}</span> {a.title}
           </span>
-          <span className="v2-result__meta">
-            <span>{KIND_LABEL[a.kind]}</span>
-            <span className="v2-inline v2-art__people">
-              {people.map((p) => (
-                <Initials key={p.id} name={p.name} />
-              ))}
-              {people.length === 1 && people[0]!.name}
-            </span>
-            <span>{a.sessions.length === 1 ? "1 session" : `${a.sessions.length} sessions`}</span>
-            <span className="o2-num">{formatUSD(costOfAll(a.sessions))}</span>
-            <span>{ago(last.lastTs, fixtureClock)}</span>
+          {/* Who worked on it: initials only, the name on hover – the same however many people */}
+          <span className="v2-pr__people">
+            {people.map((p) => (
+              <span key={p.id} className="v2-pr__person" title={p.name}>
+                <Initials name={p.name} />
+              </span>
+            ))}
           </span>
         </span>
+        <span className="v2-pr__time o2-muted">{ago(last.lastTs, fixtureClock)}</span>
         <span className="v2-state" data-art={a.state}>
           {STATE_LABEL[a.state]}
         </span>
-        <ChevronDown size={14} aria-hidden="true" className="v2-art__chev" />
-      </button>
-      {open && (
-        <div className="v2-art__body">
-          <ol className="v2-art__sessions">
-            {a.sessions.map((s) => (
-              <li key={s.id}>
-                <SessionLink id={s.id} go={go} slot="v2-link" className="v2-art__session">
-                  {s.person ? <Initials name={s.person.name} /> : <span className="v2-feed__dot" />}
-                  <span className="v2-art__what">
-                    {s.person?.name ?? "Someone"} {actionOf(a, s)}
-                  </span>
-                  <span className="o2-muted">{ago(s.lastTs, fixtureClock)}</span>
-                  <span className="o2-num o2-muted">{formatUSD(costOf(s))}</span>
-                  <ArrowRight size={14} aria-hidden="true" className="v2-result__go" />
-                </SessionLink>
-              </li>
-            ))}
-          </ol>
-          {a.kind === "pr" && (
-            <a href={`https://github.com/northstar/edge-service/pull/${a.number}`} target="_blank" rel="noreferrer" data-slot="v2-link" className="v2-link v2-session__open">
-              Open pull request #{a.number} on GitHub <ArrowUpRight size={14} aria-hidden="true" />
-            </a>
-          )}
-        </div>
-      )}
+        <ArrowUpRight size={14} aria-hidden="true" className="v2-result__go" />
+      </a>
     </li>
   );
 }
 
-/** What the task produced: the split by result, then every artifact, then what's still running and what
- *  ended without a result. */
-export function Results({ task, go }: { task: Initiative; go: Go }) {
+/**
+ * What the task produced – pull requests, as a bottom line first: how many, how many merged. The list is
+ * folded away; an operator rarely opens a PR ("I care that it's either done or not done"). Then what's
+ * still running and what ended without a result.
+ */
+export function Results({
+  task,
+  merged: withMerged = true,
+  foldable = false,
+}: {
+  task: Initiative;
+  go?: Go;
+  /** Leave out the merged count where the page already shows it */
+  merged?: boolean;
+  /** Fold the list away – on the one-column page, where it would push everything else down */
+  foldable?: boolean;
+}) {
+  const [showAll, setShowAll] = useState(!foldable);
   if (!task.sessions.length) return <p className="v2-none">Nothing yet – results show up here once agents work on it.</p>;
-  // The bar counts artifacts – the same things the list under it shows
-  const counts = artifactCounts(task);
-  // One artifact open at a time, kept in the link
-  const [openId, setOpenId] = useUrlValue("artifact");
-  const newest = (a: SessionItem, b: SessionItem) => Date.parse(b.lastTs) - Date.parse(a.lastTs);
-  const made = artifactsOf(task);
-  const running = task.sessions.filter((s) => outcomeOf(s) === "running").sort(newest);
-  const none = task.sessions.filter((s) => outcomeOf(s) === "none").sort(newest);
-  const part = (label: string, list: SessionItem[]) =>
-    list.length > 0 && (
-      <section className="v2-section" aria-label={label}>
-        <h3 className="v2-h">
-          {label} <span className="v2-h__total">{list.length}</span>
-        </h3>
-        <ul className="v2-results">
-          {list.map((s) => (
-            <ResultRow key={s.id} s={s} go={go} />
-          ))}
-        </ul>
-      </section>
-    );
+  // Open first – that's what isn't done yet – then merged, closed last; newest first within each
+  const rank = { open: 0, draft: 0, merged: 1, published: 1, closed: 2 } as const;
+  const prs = [...artifactsOf(task)].sort(
+    (a, b) => rank[a.state] - rank[b.state] || Date.parse(b.sessions.at(-1)!.lastTs) - Date.parse(a.sessions.at(-1)!.lastTs),
+  );
+  const merged = prs.filter((a) => a.state === "merged").length;
+  const open = prs.filter((a) => a.state === "open").length;
+  const closed = prs.filter((a) => a.state === "closed").length;
   return (
     <>
-      <section className="v2-section" aria-label="What came out of it">
-        <h3 className="v2-h">What came out of it</h3>
-        <OutcomesBar counts={counts} />
-      </section>
-      <section className="v2-section" aria-label="Artifacts">
-        <h3 className="v2-h">
-          Artifacts <span className="v2-h__total">{made.length}</span>
-        </h3>
-        {made.length ? (
-          <ul className="v2-results">
-            {made.map((a) => (
-              <ArtifactRow key={a.id} a={a} go={go} open={openId === a.id} onToggle={() => setOpenId(openId === a.id ? null : a.id)} />
-            ))}
-          </ul>
+      <section className="v2-section" aria-label="Pull requests">
+        {/* In layout v2 the tab already says "Pull requests" */}
+        {foldable && <h3 className="v2-h">Pull requests</h3>}
+        {prs.length ? (
+          <>
+            {/* The bottom line in one row – only on the one-column page, where it folds the list; in the
+                tab the sorted list says it (open on top) and "Merged" sits in the task panel */}
+            {foldable && (
+            <div className="v2-prsum">
+              <span className="v2-prsum__count">
+                <b className="o2-num">{prs.length}</b> {prs.length === 1 ? "pull request" : "pull requests"}
+              </span>
+              {withMerged && (
+                <span className="v2-prsum__part" data-art="merged">
+                  <GitMerge size={14} aria-hidden="true" /> <b className="o2-num">{merged}</b> merged
+                </span>
+              )}
+              <span className="v2-prsum__part" data-art="open">
+                <GitPullRequest size={14} aria-hidden="true" /> <b className="o2-num">{open}</b> open
+              </span>
+              {closed > 0 && (
+                <span className="v2-prsum__part" data-art="closed">
+                  <b className="o2-num">{closed}</b> closed
+                </span>
+              )}
+              {foldable && (
+                <button type="button" data-slot="v2-link" className="v2-link v2-prsum__toggle" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                  {showAll ? "Hide" : `Show all ${prs.length}`}
+                  <ChevronDown size={14} aria-hidden="true" className="v2-prsum__chev" />
+                </button>
+              )}
+            </div>
+            )}
+            {/* A header row like the Sessions tab's: the count on the left, the column names over their columns */}
+            {!foldable && (
+              <div className="v2-prhead" aria-hidden="true">
+                <span className="o2-muted v2-prhead__count">
+                  {prs.length} {prs.length === 1 ? "pull request" : "pull requests"}
+                </span>
+                <span className="v2-prhead__col">Last activity</span>
+                <span className="v2-prhead__col">State</span>
+                <span />
+              </div>
+            )}
+            {showAll && (
+              <ul className="v2-results">
+                {prs.map((a) => (
+                  <PrRow key={a.id} a={a} />
+                ))}
+              </ul>
+            )}
+          </>
         ) : (
-          <p className="v2-none">Nothing produced yet.</p>
+          <p className="v2-none">No pull request yet.</p>
         )}
       </section>
-      {part("Still running", running)}
-      {part("No result", none)}
     </>
+  );
+}
+
+/* ---------- Overlaps: each one told as its timeline ---------- */
+
+/**
+ * The task's overlaps, open ones first, then the newest – each as the timeline from the overlap's own page
+ * (version 2). The title opens that page; the other task is named only when the overlap reaches into one.
+ */
+function OverlapsTab({ data, task, go }: { data: Overview; task: Initiative; go: Go }) {
+  const list = overlapsOf(data, task).sort(
+    (a, b) => Number(resolutionOf(a).resolved) - Number(resolutionOf(b).resolved) || Date.parse(b.detectedAt) - Date.parse(a.detectedAt),
+  );
+  if (!list.length)
+    return (
+      <div className="v2-empty">
+        <GitCompareArrows size={20} aria-hidden="true" />
+        <b>No overlaps</b>
+        <span>Nobody else's agents ran into this task's work in this period.</span>
+      </div>
+    );
+  return (
+    <div className="od2 v2s-overlaps">
+      {list.map((o) => {
+        const other = tasksOfOverlap(data, o).find((t) => t.id !== task.id);
+        return (
+          <section key={o.id} className="v2s-overlap" aria-label={o.title}>
+            <h3 className="v2-h v2s-overlap__head">
+              <button type="button" data-slot="v2-link" className="v2s-overlap__title" onClick={() => go({ page: "overlap", id: o.id })}>
+                {o.title}
+              </button>
+              {other && (
+                <span className="v2s-overlap__with">
+                  with{" "}
+                  <button type="button" data-slot="v2-link" className="v2-link" onClick={() => go({ page: "task", id: other.id })}>
+                    {other.name}
+                  </button>
+                </span>
+              )}
+            </h3>
+            <OverlapStory o={o} go={go} />
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
 /* ---------- The page ---------- */
 
 export function TaskSplit({ data, id, go }: { data: Overview; id: string; go: Go }) {
-  const [tab, setTab] = useUrlChoice<Tab>("tab", ["results", "sessions", "cost"], "results");
+  const panel = useTaskPanel();
+  const [tab, setTab] = useUrlChoice<Tab>("tab", ["results", "sessions", "cost", "overlaps"], "results");
   const task = data.initiatives.find((i) => i.id === id);
   if (!task)
     return (
@@ -362,20 +396,49 @@ export function TaskSplit({ data, id, go }: { data: Overview; id: string; go: Go
       </div>
     );
   return (
-    <div className="v2s">
-      <Summary data={data} task={task} go={go} />
+    <div
+      className="v2s"
+      data-folded={!panel.open || undefined}
+      data-narrow={panel.narrow || undefined}
+      style={{ "--v2s-w": `${panel.width}px` } as CSSProperties}
+    >
+      {/* Always there, so folding and unfolding can move smoothly rather than snap */}
+      <Summary data={data} task={task} onFold={() => panel.setOpen(false)} />
+      {panel.open && !panel.narrow && <PanelResizer value={panel.width} min={PANEL.min} max={PANEL.max} initial={PANEL.default} onChange={panel.setWidth} />}
+      {panel.narrow && <button type="button" className="v2s-scrim" tabIndex={-1} aria-hidden={!panel.open} aria-label="Close task panel" onClick={() => panel.setOpen(false)} />}
+      <button
+        type="button"
+        data-slot="v2s-unfold"
+        className="ui-as-icon-btn v2s-unfold"
+        aria-label="Show task panel"
+        title="Show task panel"
+        tabIndex={panel.open ? -1 : 0}
+        aria-hidden={panel.open}
+        onClick={() => panel.setOpen(true)}
+      >
+        <SidebarLeftIcon size={16} aria-hidden="true" />
+      </button>
       <section className="v2s-right" aria-label="Details">
         <div className="v2s-tabs" role="tablist" aria-label="Show">
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" data-slot="v2s-tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
               {t.id === "results" && <PackageCheck size={14} aria-hidden="true" />}
               {t.id === "cost" && <Coins size={14} aria-hidden="true" />}
+              {t.id === "overlaps" && <GitCompareArrows size={14} aria-hidden="true" />}
               {t.label}
             </button>
           ))}
         </div>
         <div className="v2s-pane">
-          {tab === "results" ? <Results task={task} go={go} /> : tab === "sessions" ? <Sessions task={task} go={go} /> : <CostTab task={task} days={data.period.days} go={go} />}
+          {tab === "results" ? (
+            <Results task={task} go={go} merged={false} />
+          ) : tab === "sessions" ? (
+            <Sessions task={task} go={go} />
+          ) : tab === "cost" ? (
+            <CostTab task={task} days={data.period.days} go={go} />
+          ) : (
+            <OverlapsTab data={data} task={task} go={go} />
+          )}
         </div>
       </section>
     </div>

@@ -178,9 +178,21 @@ function many(data: Overview): Overview {
         .filter((_, i) => i < data.overlaps.length || seeded(i * 41) < 0.26)
         .map((t, k) => {
           const o = data.overlaps[k % data.overlaps.length]!;
-          const sides = [t.sessions[0]!, t.sessions[1] ?? t.sessions[0]!] as [SessionItem, SessionItem];
+          // One person running into their own work stays one person in the copy – the sentence only names
+          // them, and it ends up as a tip on the task like the original, not as an overlap between people
+          const self = !!o.sides[0].person && o.sides[0].person.id === o.sides[1].person?.id;
+          const head = t.sessions[0]!;
+          const second = self ? t.sessions.slice(1).find((x) => x.person?.id === head.person?.id) : t.sessions[1];
+          const sides = [head, second ?? head] as [SessionItem, SessionItem];
+          // A copy moves to other people – the sentence names the new ones, not the original pair
+          const copy = k >= data.overlaps.length;
+          const firstOf = (x: SessionItem) => x.person?.name.split(" ")[0] ?? "";
+          const rename = (text: string) =>
+            o.sides.reduce((out, side, j) => (firstOf(side) ? out.split(firstOf(side)).join(`\u0000${j}`) : out), text).replace(/\u0000(\d)/g, (_, j: string) => firstOf(sides[Number(j)]!) || "Someone");
           return {
             ...o,
+            explanation: copy ? rename(o.explanation) : o.explanation,
+            suggestion: copy && o.suggestion ? rename(o.suggestion) : o.suggestion,
             id: k < data.overlaps.length ? o.id : `${o.id}-m${k}`,
             initiative: k < data.overlaps.length ? o.initiative : t.name,
             sides: k < data.overlaps.length ? o.sides : sides,

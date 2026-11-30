@@ -12,13 +12,18 @@ import { setThemePreference, themePreference } from "../../../src/shell/theme";
 import type { ScenarioId } from "../scenarios";
 import { overview, PERIODS, periodFrom, type Overview, type Period } from "../operator/model";
 import { TasksPage } from "./TasksPage";
-import { TaskPage } from "./TaskPage";
-import { OverlapsPage } from "./OverlapsPage";
+import { OverlapsV1 } from "./OverlapsV1";
+import { OverlapsV2 } from "./OverlapsV2";
+import { OverlapsV3 } from "./OverlapsV3";
 import { OverlapPage } from "./OverlapPage";
+import { OverlapDetailV2 } from "./OverlapDetailV2";
+import { OverlapDetailV3 } from "./OverlapDetailV3";
+import { OverlapDetailV4 } from "./OverlapDetailV4";
 import { densityFrom, emptyTask, withDensity, type Density } from "./data";
 import { DataSwitch } from "./DataSwitch";
 import { registerArtifacts } from "./outcomes";
 import { VIEW_PARAMS } from "./urlState";
+import { useMarks, withOverlapRules, resolutionOf } from "./overlaps2";
 import { TaskSplit } from "./TaskSplit";
 import { SessionPage } from "./SessionPage";
 import { SessionChat } from "./SessionChat";
@@ -97,27 +102,6 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
   };
   const [refreshed, setRefreshed] = useState(() => Date.now());
   const refresh = useCallback(() => setRefreshed(Date.now()), []);
-  // The task page's layout: 1 = one column, 2 = summary left and tabs right (?layout=1|2, remembered)
-  const [taskLayout, setTaskLayoutState] = useState<number>(() => {
-    const fromUrl = Number(new URLSearchParams(location.search).get("layout"));
-    if (fromUrl === 1 || fromUrl === 2) return fromUrl;
-    try {
-      return Number(localStorage.getItem("agent-relay.workbench.task-layout")) === 2 ? 2 : 1;
-    } catch {
-      return 1;
-    }
-  });
-  const setTaskLayout = (next: number) => {
-    setTaskLayoutState(next);
-    try {
-      localStorage.setItem("agent-relay.workbench.task-layout", String(next));
-    } catch {
-      // Storage blocked – the URL still has it
-    }
-    const url = new URL(location.href);
-    url.searchParams.set("layout", String(next));
-    history.replaceState(null, "", url);
-  };
   // The session page's layout: 1 = facts left and tabs right, 2 = the conversation as a chat (?slayout=1|2, remembered)
   const [sessionLayout, setSessionLayoutState] = useState<number>(() => {
     const fromUrl = Number(new URLSearchParams(location.search).get("slayout"));
@@ -139,6 +123,50 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
     url.searchParams.set("slayout", String(next));
     history.replaceState(null, "", url);
   };
+  // The overlaps list's version: 1 = bottom line, 2 = report by day, 3 = list with details (?olayout=1…3, remembered)
+  const [overlapLayout, setOverlapLayoutState] = useState<number>(() => {
+    const fromUrl = Number(new URLSearchParams(location.search).get("olayout"));
+    if (fromUrl >= 1 && fromUrl <= 3) return fromUrl;
+    try {
+      const saved = Number(localStorage.getItem("agent-relay.workbench.overlap-layout"));
+      return saved >= 1 && saved <= 3 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const setOverlapLayout = (next: number) => {
+    setOverlapLayoutState(next);
+    try {
+      localStorage.setItem("agent-relay.workbench.overlap-layout", String(next));
+    } catch {
+      // Storage blocked – the URL still has it
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("olayout", String(next));
+    history.replaceState(null, "", url);
+  };
+  // One overlap's page: 1 = the short report, 2–4 = explorations (?dlayout=1…4, remembered)
+  const [detailLayout, setDetailLayoutState] = useState<number>(() => {
+    const fromUrl = Number(new URLSearchParams(location.search).get("dlayout"));
+    if (fromUrl >= 1 && fromUrl <= 4) return fromUrl;
+    try {
+      const saved = Number(localStorage.getItem("agent-relay.workbench.overlap-detail-layout"));
+      return saved >= 1 && saved <= 4 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const setDetailLayout = (next: number) => {
+    setDetailLayoutState(next);
+    try {
+      localStorage.setItem("agent-relay.workbench.overlap-detail-layout", String(next));
+    } catch {
+      // Storage blocked – the URL still has it
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("dlayout", String(next));
+    history.replaceState(null, "", url);
+  };
   // None / a few / many entries – the review switch at the bottom centre (?data=…, remembered)
   const [density, setDensityState] = useState<Density>(densityFrom);
   const setDensity = (next: Density) => {
@@ -154,14 +182,17 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
   };
   // "None" on a task's page keeps the task and empties it, so its empty states show; elsewhere it empties the lists
   const taskId = route.page === "task" ? route.id : null;
-  const data: Overview = useMemo(() => {
+  const base: Overview = useMemo(() => {
     const base = overview(scenario, period);
     // Every task's artifacts are worked out once per data change, so all pages agree on them
     return registerArtifacts(density === "none" && taskId && base.initiatives.some((i) => i.id === taskId) ? emptyTask(base, taskId) : withDensity(base, density));
   }, [scenario, period, refreshed, density, taskId]);
+  // Overlaps in v2: one between tasks added, one-person ones turned into tips, the operator's marks applied
+  const marks = useMarks();
+  const { data, dismissed } = useMemo(() => withOverlapRules(base, marks), [base, marks]);
   const [, setTheme] = useState(themePreference);
 
-  const openOverlaps = data.overlaps.filter((o) => o.category !== "coordinated").length;
+  const openOverlaps = data.overlaps.filter((o) => !resolutionOf(o).resolved).length;
   const nav: ShellNavItem[] = [
     { label: "Tasks", icon: ListTodo },
     { label: "Overlaps", icon: GitCompareArrows, count: openOverlaps },
@@ -212,10 +243,18 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
         <p>Once agents record work, this page shows what the team is moving forward.</p>
       </div>
     );
-  else if (route.page === "task") page = taskLayout === 2 ? <TaskSplit data={data} id={route.id} go={go} /> : <TaskPage data={data} id={route.id} go={go} />;
+  else if (route.page === "task") page = <TaskSplit data={data} id={route.id} go={go} />;
   else if (route.page === "session") page = sessionLayout === 2 ? <SessionChat data={data} id={route.id} /> : <SessionPage data={data} id={route.id} go={go} />;
-  else if (route.page === "overlaps") page = <OverlapsPage data={data} go={go} />;
-  else if (route.page === "overlap") page = <OverlapPage data={data} id={route.id} go={go} />;
+  else if (route.page === "overlaps") page =
+      overlapLayout === 2 ? <OverlapsV2 data={data} dismissed={dismissed} go={go} />
+      : overlapLayout === 3 ? <OverlapsV3 data={data} dismissed={dismissed} go={go} />
+      : <OverlapsV1 data={data} dismissed={dismissed} go={go} />;
+  else if (route.page === "overlap")
+    page =
+      detailLayout === 2 ? <OverlapDetailV2 data={data} id={route.id} go={go} />
+      : detailLayout === 3 ? <OverlapDetailV3 data={data} id={route.id} go={go} />
+      : detailLayout === 4 ? <OverlapDetailV4 data={data} id={route.id} go={go} />
+      : <OverlapPage data={data} id={route.id} go={go} />;
   else page = <TasksPage data={data} go={go} />;
 
   return (
@@ -274,14 +313,19 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
           ),
         }}
       >
-        <main className={`o2 v2 flat-shell__content${(route.page === "task" && taskLayout === 2) || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`}>{page}</main>
+        <main className={`o2 v2 flat-shell__content${route.page === "task" || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`}>{page}</main>
       </AppShellFlat>
-      <DataSwitch value={density} onChange={setDensity} layout={
-          route.page === "task"
-            ? { count: 2, value: taskLayout, onChange: setTaskLayout }
-            : route.page === "session"
+      <DataSwitch
+        value={density}
+        onChange={setDensity}
+        layout={
+          route.page === "session"
               ? { count: 2, value: sessionLayout, onChange: setSessionLayout }
-              : undefined
+              : route.page === "overlaps"
+                ? { count: 3, value: overlapLayout, onChange: setOverlapLayout }
+                : route.page === "overlap"
+                  ? { count: 4, value: detailLayout, onChange: setDetailLayout }
+                  : undefined
         } />
     </div>
   );

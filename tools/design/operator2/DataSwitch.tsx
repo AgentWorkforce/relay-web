@@ -15,11 +15,14 @@ export function DataSwitch({
   value,
   onChange,
   layout,
+  variant,
 }: {
   value: Density;
   onChange: (d: Density) => void;
   /** This page's layouts, when it has more than one */
   layout?: { count: number; value: number; onChange: (v: number) => void };
+  /** A further variant to compare on this page, with its own label (e.g. the task panel's versions) */
+  variant?: { label: string; count: number; value: number; onChange: (v: number) => void };
 }) {
   const [center, setCenter] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -44,6 +47,16 @@ export function DataSwitch({
         <nav className="data-switch" aria-label="This page's layout">
           {Array.from({ length: layout.count }, (_, i) => i + 1).map((v) => (
             <button key={v} type="button" data-slot="data-switch" aria-pressed={layout.value === v} title={`Layout ${v} of this page`} onClick={() => layout.onChange(v)}>
+              v{v}
+            </button>
+          ))}
+        </nav>
+      )}
+      {variant && variant.count > 1 && (
+        <nav className="data-switch" aria-label={`${variant.label} version`}>
+          <span className="data-switch__label">{variant.label}</span>
+          {Array.from({ length: variant.count }, (_, i) => i + 1).map((v) => (
+            <button key={v} type="button" data-slot="data-switch" aria-pressed={variant.value === v} title={`${variant.label} version ${v}`} onClick={() => variant.onChange(v)}>
               v{v}
             </button>
           ))}

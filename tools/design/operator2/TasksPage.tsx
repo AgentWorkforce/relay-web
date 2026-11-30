@@ -6,7 +6,7 @@
 // One health signal per task: it is at risk when it is blocked, or when two agents on it touched the same
 // work without talking (an overlap the operator should act on). The status line says which.
 import { useState } from "react";
-import { ArrowDown, FolderOpen, Layers, ListTodo } from "lucide-react";
+import { ArrowDown, FolderOpen, ListTodo } from "lucide-react";
 import { fixtureClock } from "../scenarios";
 import { ago, type Initiative, type Overview, type SessionItem } from "../operator/model";
 import type { Overlap } from "../operator/overlaps";
@@ -14,6 +14,7 @@ import type { Go } from "./App";
 import { costOfAll, formatUSD } from "./cost";
 import { PageHead } from "./PageHead";
 import { shippedOf } from "./outcomes";
+import { peopleOf } from "./overlaps2";
 
 type Sort = "updated" | "cost";
 type Task = { id: string; name: string; item: Initiative | null; sessions: SessionItem[]; lastTs: string | null };
@@ -55,7 +56,7 @@ const sentence = (text: string) => `${text.charAt(0).toLowerCase()}${text.slice(
 export function statusOf(data: Overview, task: Initiative): { text: string; risk: boolean } {
   if (task.blocker) return { text: `Blocked: ${sentence(task.blocker)}`, risk: true };
   const blind = blindOverlapsOf(data, task);
-  if (blind.length) return { text: `Overlap: ${sentence(blind[0]!.title)} – the agents didn't talk`, risk: false };
+  if (blind.length) return { text: `Overlap: ${sentence(blind[0]!.title)} – ${peopleOf(blind[0]!)} didn't talk`, risk: false };
   return { text: task.update.replace(/\.$/, ""), risk: false };
 }
 
@@ -65,58 +66,15 @@ function tasksOf(data: Overview): Task[] {
   return data.projects.map((p) => ({ id: p.name, name: p.name, item: null, sessions: p.sessions, lastTs: p.sessions.map((s) => s.lastTs).sort().at(-1) ?? null }));
 }
 
-/** The table's first row: all tasks together, in the same columns */
-function Summary({ data, rows }: { data: Overview; rows: Task[] }) {
-  const all = rows.flatMap((t) => t.sessions);
-  const atRisk = rows.filter((t) => t.item && healthOf(data, t.item) === "at-risk").length;
-  const look = rows.filter((t) => t.item && healthOf(data, t.item) === "look").length;
-  const done = rows.reduce((a, t) => (t.item ? a + shippedOf(t.item).shipped : a), 0);
-  const made = rows.reduce((a, t) => (t.item ? a + shippedOf(t.item).of : a), 0);
-  const noun = data.initiatives.length ? "task" : "project";
-  const latest = rows.map((t) => t.lastTs ?? "").sort().at(-1) || null;
-  return (
-    <div className="v2-table__row v2-table__row--summary" role="row">
-      <span className="v2-task" role="cell">
-        <Layers size={16} aria-hidden="true" className="v2-task__icon" />
-        <span className="v2-task__text">
-          <span className="v2-task__name">
-            All {rows.length} {rows.length === 1 ? noun : `${noun}s`}
-          </span>
-        </span>
-      </span>
-      <span role="cell" className="o2-muted">
-        {atRisk || look ? (
-          <span className="v2-health-sum">
-            {atRisk > 0 && (
-              <span className="o2-health" data-health="at-risk">
-                <span className="o2-health__dot" aria-hidden="true" />
-                {atRisk} at risk
-              </span>
-            )}
-            {look > 0 && (
-              <span className="o2-health" data-health="look">
-                <span className="o2-health__dot" aria-hidden="true" />
-                {look} to look at
-              </span>
-            )}
-          </span>
-        ) : data.initiatives.length ? (
-          "All on track"
-        ) : (
-          "–"
-        )}
-      </span>
-      <span role="cell" className="v2-num o2-num o2-muted">
-        {made ? `${done} of ${made}` : "–"}
-      </span>
-      <span role="cell" className="v2-num o2-muted">
-        {ago(latest, fixtureClock)}
-      </span>
-      <span role="cell" className="v2-num o2-num">
-        {formatUSD(costOfAll(all))}
-      </span>
-    </div>
-  );
+/** All tasks together, said in the column heads – no row of its own: how many, their health, what shipped, the cost */
+function totalsOf(data: Overview, rows: Task[]) {
+  return {
+    atRisk: rows.filter((t) => t.item && healthOf(data, t.item) === "at-risk").length,
+    look: rows.filter((t) => t.item && healthOf(data, t.item) === "look").length,
+    done: rows.reduce((a, t) => (t.item ? a + shippedOf(t.item).shipped : a), 0),
+    made: rows.reduce((a, t) => (t.item ? a + shippedOf(t.item).of : a), 0),
+    cost: costOfAll(rows.flatMap((t) => t.sessions)),
+  };
 }
 
 export function TasksPage({ data, go }: { data: Overview; go: Go }) {
@@ -124,6 +82,7 @@ export function TasksPage({ data, go }: { data: Overview; go: Go }) {
   const rows = tasksOf(data).sort((a, b) =>
     sort === "cost" ? (costOfAll(b.sessions) ?? 0) - (costOfAll(a.sessions) ?? 0) : Date.parse(b.lastTs ?? "0") - Date.parse(a.lastTs ?? "0"),
   );
+  const totals = totalsOf(data, rows);
   const head = (id: Sort, label: string) => (
     <button type="button" data-slot="v2-sort" className="v2-sort" aria-pressed={sort === id} onClick={() => setSort(id)}>
       {label}
@@ -138,20 +97,39 @@ export function TasksPage({ data, go }: { data: Overview; go: Go }) {
         <div className="v2-table v2-tasks" role="table">
           {rows.length > 0 && (
             <div className="v2-table__head" role="row">
-              <span role="columnheader">Task</span>
-              <span role="columnheader">Health</span>
+              <span role="columnheader">
+                Task <span className="v2-th__total o2-num">{rows.length}</span>
+              </span>
+              <span role="columnheader">
+                Health
+                {data.initiatives.length > 0 && (totals.atRisk > 0 || totals.look > 0) && (
+                  <span className="v2-th__total v2-th__health" title={[totals.atRisk && `${totals.atRisk} at risk`, totals.look && `${totals.look} to look at`].filter(Boolean).join(" · ")}>
+                    {totals.atRisk > 0 && (
+                      <span className="o2-health" data-health="at-risk">
+                        <span className="o2-health__dot" aria-hidden="true" />
+                        <span className="o2-num">{totals.atRisk}</span>
+                      </span>
+                    )}
+                    {totals.look > 0 && (
+                      <span className="o2-health" data-health="look">
+                        <span className="o2-health__dot" aria-hidden="true" />
+                        <span className="o2-num">{totals.look}</span>
+                      </span>
+                    )}
+                  </span>
+                )}
+              </span>
               <span role="columnheader" className="v2-num" title="Pull requests, documents and reviews that are out – plans not counted">
-                Shipped
+                Shipped {totals.made > 0 && <span className="v2-th__total o2-num">{totals.done}/{totals.made}</span>}
               </span>
               <span role="columnheader" className="v2-num">
                 {head("updated", "Last activity")}
               </span>
               <span role="columnheader" className="v2-num">
-                {head("cost", "Cost est.")}
+                {head("cost", "Cost est.")} <span className="v2-th__total o2-num">{formatUSD(totals.cost)}</span>
               </span>
             </div>
           )}
-          {rows.length > 0 && <Summary data={data} rows={rows} />}
           {rows.length === 0 && (
             <div className="v2-empty" role="row">
               <ListTodo size={20} aria-hidden="true" />

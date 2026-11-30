@@ -1,0 +1,111 @@
+/* One overlap – version 2, "the story". Every rule scoped under .od2 */
+.od2 {
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+.od2 .od2__task {
+  font-size: inherit;
+}
+
+/* The timeline */
+.od2__story {
+  display: grid;
+  gap: 4px;
+  max-width: 760px;
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+.od2__step {
+  position: relative;
+}
+/* The thread between two markers: from under this marker to the top of the next one */
+.od2__step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 35px;
+  bottom: -11px;
+  left: 20px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--v2-line);
+  pointer-events: none;
+}
+.od2__row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.od2__row--link:hover {
+  background: var(--v2-hover);
+}
+.od2__mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--ar-muted);
+}
+.od2__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.od2__line {
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.od2__line--strong {
+  font-weight: 500;
+}
+.od2__who {
+  color: var(--ar-muted);
+}
+.od2__meta {
+  color: var(--ar-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.od2__meta .v2-mono {
+  color: var(--ar-ink);
+}
+.od2__when {
+  color: var(--ar-muted);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The outcome – the bottom line, the only coloured step */
+.od2__step--outcome .od2__row {
+  background: color-mix(in srgb, var(--v2-amber) 10%, transparent);
+}
+.od2__step--outcome .od2__mark {
+  color: var(--v2-amber);
+}
+.od2__step--outcome[data-resolved="true"] .od2__row {
+  background: color-mix(in srgb, var(--v2-green) 10%, transparent);
+}
+.od2__step--outcome[data-resolved="true"] .od2__mark {
+  color: var(--v2-green);
+}
+
+@media (max-width: 560px) {
+  .od2__row {
+    grid-template-columns: 18px minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .od2__when {
+    grid-column: 2;
+  }
+}

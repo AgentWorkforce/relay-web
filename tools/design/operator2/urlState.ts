@@ -5,7 +5,7 @@
 import { useState } from "react";
 
 /** The view parameters – dropped when moving to another page, so they don't leak into it */
-export const VIEW_PARAMS = ["tab", "artifact", "day", "by"] as const;
+export const VIEW_PARAMS = ["tab", "by"] as const;
 type ViewParam = (typeof VIEW_PARAMS)[number];
 
 const read = (key: ViewParam) => new URLSearchParams(location.search).get(key);

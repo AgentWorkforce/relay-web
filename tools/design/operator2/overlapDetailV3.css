@@ -1,0 +1,229 @@
+/* One overlap – version 3: narrative left, properties right. Every rule scoped under .od3 */
+.od3 {
+  container-type: inline-size;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+.od3__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  align-items: start;
+  gap: 48px;
+}
+
+.od3__main {
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+}
+
+.od3__label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+/* The bottom line: the most prominent sentence on the page */
+.od3__outcome {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.od3__outcome p {
+  margin: 0;
+  max-width: 640px;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.od3__block p {
+  margin: 0;
+  max-width: 640px;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+.od3__block .v2-mono {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--v2-fill);
+}
+
+/* Properties – a sibling of the task page's panel: small labels, calm values */
+.od3__props {
+  min-width: 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.od3__props dl {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+.od3__prop {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.od3__prop dt {
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.od3__prop dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.od3__stack {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.od3__stack:has(.od3__link) {
+  gap: 2px;
+  margin-block: -2px;
+}
+.od3__inline,
+.od3__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.od3__inline .o-initials {
+  margin-inline: 1px;
+}
+.od3__status {
+  gap: 6px;
+  font-weight: 500;
+}
+.od3__status svg {
+  flex: none;
+  margin-inline: 3px 2px;
+  color: var(--v2-amber);
+}
+.od3__status[data-resolved="true"] svg {
+  color: var(--v2-green);
+}
+.od3__muted {
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+
+/* Task and session links: a compact row that fills on hover */
+.od3__link {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -8px;
+  padding: 2px 8px 2px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.od3__link:hover {
+  background: var(--v2-hover);
+}
+.od3__link:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+.od3__link svg {
+  color: var(--ar-muted);
+}
+/* Titles wrap rather than cut off – the icon stays on the first line */
+.od3__link {
+  align-items: start;
+}
+.od3__link svg {
+  margin-top: 3px;
+}
+.od3__link > span:not(.od3__running) {
+  overflow-wrap: anywhere;
+}
+.od3__running {
+  width: 6px;
+  height: 6px;
+  margin: 7px 2px 0 0;
+  border-radius: 50%;
+  background: var(--v2-amber);
+}
+
+/* Narrow: the properties go under the story */
+@container (max-width: 720px) {
+  .od3__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .od3__props dl {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 20px 24px;
+  }
+}
+
+/* The outcome card: status on top, the sentence under it */
+.od3 .od3__outcome .od3__status {
+  margin-bottom: 6px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.od3 .od3__outcome .od3__status svg {
+  margin-inline: 0;
+}
+
+/* Who: one row per person – name, and the session they ran; the row opens the session */
+.od3 .od3__who {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--ar-ink);
+  text-decoration: none;
+}
+.od3 .od3__who:hover {
+  background: var(--v2-hover);
+}
+.od3 .od3__who .o-initials {
+  margin-top: 1px;
+}
+.od3 .od3__who-main {
+  display: grid;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.od3 .od3__who-main .od3__muted {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* The outcome reads like "Why it was flagged" – only its title carries the colour and the icon */
+.od3 .od3__state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--v2-amber);
+}
+.od3 .od3__state[data-resolved="true"] {
+  color: var(--v2-green);
+}

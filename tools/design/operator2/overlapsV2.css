@@ -1,0 +1,150 @@
+/* Overlaps list – version 2: a report, read top to bottom. Every rule scoped under .ov2 */
+.ov2 {
+  --ov2-open: var(--v2-amber, #e8a200);
+  --ov2-done: var(--v2-green, #3fb950);
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+
+/* A day (or "Open") – a small muted label over its entries */
+.ov2 .ov2-group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ov2 .ov2-day {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 4px;
+  padding: 0 12px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.ov2 .ov2-group--open .ov2-day {
+  color: var(--ar-ink);
+}
+.ov2 .ov2-day .o2-num {
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+.ov2 .ov2-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The pinned open ones sit on a quiet fill, so they read as a block apart from the log */
+.ov2 .ov2-group--open .ov2-list {
+  margin: 0 -4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+
+/* One entry: mark · what collided / how it ended · who and when */
+.ov2 .ov2-entry {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ar-ink);
+  font: inherit;
+  letter-spacing: -0.15px;
+  text-align: left;
+  cursor: pointer;
+}
+.ov2 .ov2-entry:hover {
+  background: var(--v2-hover);
+}
+.ov2 .ov2-entry:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+
+.ov2 .ov2-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ov2-done) 18%, transparent);
+  color: var(--ov2-done);
+}
+.ov2 .ov2-entry[data-open] .ov2-mark {
+  background: color-mix(in srgb, var(--ov2-open) 16%, transparent);
+}
+.ov2 .ov2-mark__ring {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ov2-open);
+}
+
+.ov2 .ov2-entry__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ov2 .ov2-entry__title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov2 .ov2-entry__how {
+  color: var(--ar-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.ov2 .ov2-entry__side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 20px;
+}
+.ov2 .ov2-people {
+  display: flex;
+}
+.ov2 .ov2-person + .ov2-person {
+  margin-left: -4px;
+}
+.ov2 .ov2-person {
+  display: flex;
+}
+.ov2 .ov2-time {
+  min-width: 76px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ov2 .ov2-dismissed {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+@media (max-width: 560px) {
+  .ov2 .ov2-people {
+    display: none;
+  }
+}
