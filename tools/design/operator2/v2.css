@@ -3544,3 +3544,61 @@ a.v2-session__head {
     grid-template-columns: minmax(0, 1fr) 112px 96px 80px 96px;
   }
 }
+
+/* A small tooltip above an element: data-tip holds the text; shows on hover and keyboard focus */
+.v2-tip {
+  position: relative;
+  cursor: default;
+}
+.v2-tip:hover::after,
+.v2-tip:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 10;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--aui-surface, #111a27);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 8px 24px rgb(0 0 0 / 0.35);
+  color: var(--ar-ink);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: -0.15px;
+  text-transform: none;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.v2-tip:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Task page, Overlaps tab: each overlap is one card-like link to its page */
+.v2s-overlaps .v2s-overlap {
+  gap: 4px;
+  margin: 0 -12px;
+  padding: 12px 12px 4px;
+  border-radius: 12px;
+  outline: none;
+}
+.v2s-overlaps .v2s-overlap:hover {
+  background: var(--v2-hover);
+}
+.v2s-overlaps .v2s-overlap:hover span:last-child {
+  text-decoration: none;
+}
+.v2s-overlaps .v2s-overlap:focus-visible {
+  box-shadow: 0 0 0 2px var(--ar-blue);
+}
+.v2s-overlaps .v2s-overlap__title:hover {
+  text-decoration: none;
+}
+.v2s-overlaps .v2s-overlap__with {
+  color: var(--ar-muted);
+}

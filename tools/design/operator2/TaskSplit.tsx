@@ -337,7 +337,8 @@ export function Results({
 
 /**
  * The task's overlaps, open ones first, then the newest – each as the timeline from the overlap's own page
- * (version 2). The title opens that page; the other task is named only when the overlap reaches into one.
+ * (version 2). Each overlap is one link to its page; the other task is named only when the overlap reaches
+ * into one ("Also in Billing integration").
  */
 function OverlapsTab({ data, task, go }: { data: Overview; task: Initiative; go: Go }) {
   const list = overlapsOf(data, task).sort(
@@ -355,23 +356,23 @@ function OverlapsTab({ data, task, go }: { data: Overview; task: Initiative; go:
     <div className="od2 v2s-overlaps">
       {list.map((o) => {
         const other = tasksOfOverlap(data, o).find((t) => t.id !== task.id);
+        // The whole overlap is one link to its page – nothing inside it is clickable on its own
         return (
-          <section key={o.id} className="v2s-overlap" aria-label={o.title}>
-            <h3 className="v2-h v2s-overlap__head">
-              <button type="button" data-slot="v2-link" className="v2s-overlap__title" onClick={() => go({ page: "overlap", id: o.id })}>
-                {o.title}
-              </button>
-              {other && (
-                <span className="v2s-overlap__with">
-                  with{" "}
-                  <button type="button" data-slot="v2-link" className="v2-link" onClick={() => go({ page: "task", id: other.id })}>
-                    {other.name}
-                  </button>
-                </span>
-              )}
-            </h3>
-            <OverlapStory o={o} go={go} />
-          </section>
+          <div
+            key={o.id}
+            role="link"
+            tabIndex={0}
+            className="v2s-overlap"
+            aria-label={`Open the overlap: ${o.title}`}
+            onClick={() => go({ page: "overlap", id: o.id })}
+            onKeyDown={(e) => e.key === "Enter" && go({ page: "overlap", id: o.id })}
+          >
+            <span className="v2-h v2s-overlap__head">
+              <span className="v2s-overlap__title">{o.title}</span>
+              {other && <span className="v2s-overlap__with">Also in {other.name}</span>}
+            </span>
+            <OverlapStory o={o} go={go} links={false} />
+          </div>
         );
       })}
     </div>

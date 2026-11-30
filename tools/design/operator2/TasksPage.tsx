@@ -103,15 +103,15 @@ export function TasksPage({ data, go }: { data: Overview; go: Go }) {
               <span role="columnheader">
                 Health
                 {data.initiatives.length > 0 && (totals.atRisk > 0 || totals.look > 0) && (
-                  <span className="v2-th__total v2-th__health" title={[totals.atRisk && `${totals.atRisk} at risk`, totals.look && `${totals.look} to look at`].filter(Boolean).join(" · ")}>
+                  <span className="v2-th__total v2-th__health">
                     {totals.atRisk > 0 && (
-                      <span className="o2-health" data-health="at-risk">
+                      <span className="o2-health v2-tip" data-health="at-risk" tabIndex={0} data-tip={`At risk: ${totals.atRisk} ${totals.atRisk === 1 ? "task is" : "tasks are"} blocked`} aria-label={`${totals.atRisk} at risk`}>
                         <span className="o2-health__dot" aria-hidden="true" />
                         <span className="o2-num">{totals.atRisk}</span>
                       </span>
                     )}
                     {totals.look > 0 && (
-                      <span className="o2-health" data-health="look">
+                      <span className="o2-health v2-tip" data-health="look" tabIndex={0} data-tip={`Needs a look: ${totals.look} ${totals.look === 1 ? "task has" : "tasks have"} an overlap`} aria-label={`${totals.look} need a look`}>
                         <span className="o2-health__dot" aria-hidden="true" />
                         <span className="o2-num">{totals.look}</span>
                       </span>

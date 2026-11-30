@@ -71,7 +71,7 @@ export function OverlapDetailV2({
 }
 
 /** The overlap as a timeline, oldest first – also used in a task's Overlaps tab */
-export function OverlapStory({ o, go }: { o: Overlap; go: Go }) {
+export function OverlapStory({ o, go, links = true }: { o: Overlap; go: Go; links?: boolean }) {
   const r = resolutionOf(o);
   const live = isLive(o);
   // The steps before the outcome, oldest first – the flag can come before the second agent started
@@ -121,13 +121,7 @@ export function OverlapStory({ o, go }: { o: Overlap; go: Go }) {
           const name = s.person?.name ?? "Someone";
           return (
             <li key={s.id} className="od2__step">
-              <SessionLink
-                id={s.id}
-                go={go}
-                slot="v2-row"
-                className="od2__row od2__row--link"
-                title="Open the session"
-              >
+              <StepLink links={links} id={s.id} go={go}>
                 <span className="od2__mark" title={name}>
                   {s.person ? (
                     <Initials name={s.person.name} />
@@ -153,7 +147,7 @@ export function OverlapStory({ o, go }: { o: Overlap; go: Go }) {
                 >
                   {stamp(s.firstTs)}
                 </time>
-              </SessionLink>
+              </StepLink>
             </li>
           );
         })}
@@ -188,6 +182,16 @@ export function OverlapStory({ o, go }: { o: Overlap; go: Go }) {
           </div>
         </li>
       </ol>
+  );
+}
+
+/** A session step: a link to the session on the overlap's page; plain where the whole story is one link */
+function StepLink({ links, id, go, children }: { links: boolean; id: string; go: Go; children: ReactNode }) {
+  if (!links) return <div className="od2__row">{children}</div>;
+  return (
+    <SessionLink id={id} go={go} slot="v2-row" className="od2__row od2__row--link" title="Open the session">
+      {children}
+    </SessionLink>
   );
 }
 
