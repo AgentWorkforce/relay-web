@@ -118,6 +118,7 @@ export function Dashboard() {
       {workspace && !workspaceMismatch && route.view === "session" && (
         <Suspense fallback={<SessionsSkeleton label="Loading session…" />}>
           <SessionView
+            accountId={account?.user.id ?? null}
             workspaceId={workspace.id}
             sessionId={route.sessionId}
             source={route.source}

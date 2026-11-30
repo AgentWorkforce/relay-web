@@ -170,6 +170,23 @@ support renders no summary block; an empty stored result says “No summary yet�
 A failed read cannot delay the transcript or invent a summary. This requires
 the companion relaycontrol summary route; existing login and cookies are reused.
 
+The session view observes a validated empty summary with read-only GETs about
+two seconds after each completed read, for at most 30 total requests and 60
+seconds from admission of that account/workspace/session/source/manual-attempt
+scope. Ready, unsupported, any failed read (including quota or authorization
+errors), and a 15-second request timeout stop observation. There is only one
+request in flight per observer; scope changes and the deadline abort it, and
+late results are discarded. Hidden pages abort/pause without renewing either
+budget; returning can check only inside the original window. The validated
+Dashboard account scopes these reads; shell display context is not authority.
+This does not add detection of cookie changes outside the current app context.
+
+An empty read does not disclose the worker's terminal, quota, or retry state,
+so the UI cannot distinguish those hidden states from generation still in
+progress. Observation never triggers generation and is not proof of a summary
+becoming visible within 60 seconds of native session creation. The view window
+begins later, and a hidden page or collapsed Details panel may not show it.
+
 ## Factory sessions
 
 Settings → Connections accepts your Factory API key when Control advertises

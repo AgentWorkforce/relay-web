@@ -58,7 +58,8 @@ import { SessionDecisionTree } from "./visualizations/decision-tree";
 import { ToggleGroup, ToggleGroupItem } from "./visualizations/view-toggle";
 import { ChartGantt, Network } from "lucide-react";
 
-import { SessionModelSummary, sessionModelSummary } from "./model-summary";
+import { SessionModelSummary } from "./model-summary";
+import { useSessionSummary } from "./use-session-summary";
 import { analytics } from "../analytics";
 import { useShellAccount } from "../shell/shell";
 
@@ -83,6 +84,7 @@ const text = (value: unknown) =>
     : null;
 
 export function SessionView({
+  accountId = null,
   workspaceId,
   sessionId,
   source,
@@ -90,6 +92,8 @@ export function SessionView({
   from = null,
   onSignedOut,
 }: {
+  /** Validated Dashboard identity; missing identity disables summary reads. */
+  accountId?: string | null;
   workspaceId: string;
   sessionId: string;
   source: string;
@@ -124,9 +128,7 @@ export function SessionView({
   const visitedPairs = useMemo(() => ({ key, values: new Set<string>() }), [key]);
 
   // Optional summaries must not hold the transcript or existing overview back.
-  // useLoad aborts old workspace/session reads and never displays their result.
-  const modelSummary = useLoad(source ? JSON.stringify([workspaceId, sessionId, source, attempt]) : null,
-    (signal) => sessionModelSummary(workspaceId, { sessionId, source }, signal));
+  const modelSummary = useSessionSummary({ accountId, workspaceId, sessionId, source, attempt });
   useEffect(() => () => moreRequest.current?.abort(), [key]);
   const loaded = useLoad<Loaded>(key, async (signal) => {
     const session = { sessionId, source };
