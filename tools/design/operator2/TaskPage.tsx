@@ -12,7 +12,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { formatTokens, type SessionItem } from "../operator/model";
-import { Initials } from "../operator/WeekPanel";
+import { PersonAgent } from "./Avatar";
+import { HarnessLogo } from "../operator/WeekPanel";
 import type { Go } from "./App";
 import { costOf, formatUSD } from "./cost";
 import { artifactOf, outcomeOf, shortName, STATE_LABEL, type Artifact } from "./outcomes";
@@ -50,7 +51,7 @@ export function SessionItemRow({ s, go }: { s: SessionItem; go: Go }) {
   return (
     <li className="v2-session">
       <SessionLink id={s.id} go={go} slot="v2-session" className="v2-session__head" title="Open the session">
-        <span className="v2-session__who">{s.person && <Initials name={s.person.name} />}</span>
+        <span className="v2-session__who">{s.person ? <PersonAgent name={s.person.name} source={s.source} /> : <HarnessLogo source={s.source} />}</span>
         <span className="v2-session__main">
           <span className="v2-session__title">{s.title}</span>
           <span className="v2-session__summary">{s.summary ?? "No summary yet"}</span>

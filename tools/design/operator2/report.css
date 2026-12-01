@@ -1,0 +1,1044 @@
+/* The prospect report – every rule under .rp. Same scale as the rest of v2: 12/13/14/16/18/24, 400/500,
+   radii 6/8/12, fills over strokes. */
+.rp {
+  display: grid;
+  gap: 48px;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+.rp .v2-section {
+  gap: 16px;
+}
+.rp-note {
+  color: var(--ar-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ---------- The period in five numbers ---------- */
+.rp-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.rp-stat {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.rp-stat dt {
+  justify-self: start;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.rp-stat dd {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+  text-align: left;
+}
+
+/* ---------- What got done: a marked placeholder ---------- */
+.rp-pending {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border: 1px dashed var(--v2-line);
+  border-radius: 12px;
+  color: var(--ar-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.rp-pending b {
+  color: var(--ar-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ---------- Agent time per day ---------- */
+.rp-days {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+  height: 200px;
+}
+.rp-day {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 20px minmax(0, 1fr) 20px;
+  gap: 6px;
+  justify-items: center;
+  transition: opacity 120ms ease;
+}
+.rp-day[data-dim] {
+  opacity: 0.45;
+}
+.rp-day__value {
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+.rp-day__track {
+  display: flex;
+  align-items: flex-end;
+  width: min(100%, 64px);
+  border-radius: 8px;
+  background: var(--v2-fill);
+}
+.rp-day__bar {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 8px;
+  background: var(--ar-blue);
+}
+.rp-day__label {
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+.rp-tip {
+  position: absolute;
+  bottom: calc(100% - 12px);
+  left: 50%;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--aui-surface, #111a27);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 8px 24px rgb(0 0 0 / 0.35);
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 16px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.rp-tip b {
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+
+/* ---------- Sessions ---------- */
+.rp-table {
+  display: grid;
+}
+.rp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px 72px 80px 80px;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.rp-row--head {
+  min-height: 32px;
+  border-bottom: 1px solid var(--v2-line);
+  border-radius: 0;
+  color: var(--ar-faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rp-group {
+  padding: 16px 12px 4px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rp-num {
+  text-align: right;
+}
+.rp-session {
+  display: grid;
+  min-width: 0;
+  color: var(--ar-ink);
+  line-height: 20px;
+}
+.rp-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 10px;
+  color: var(--ar-ink);
+}
+.rp-time > .o2-num {
+  text-align: right;
+}
+.rp-time__track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--v2-fill);
+}
+.rp-time__track > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--ar-blue);
+}
+
+@media (max-width: 900px) {
+  .rp-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rp-row {
+    grid-template-columns: minmax(0, 1fr) 120px 64px 72px;
+  }
+  .rp-row > :nth-child(4) {
+    display: none;
+  }
+}
+
+/* Hourly bars: 24 of them – tighter gaps, labels may run wider than their bar */
+.rp-days[data-unit="hour"] {
+  gap: 4px;
+}
+.rp-day__label {
+  min-width: 0;
+  overflow: visible;
+  white-space: nowrap;
+}
+.rp-tip[data-side="left"] {
+  left: auto;
+  right: 50%;
+  transform: none;
+}
+
+/* ---------- When in the day: one row of 24 bars ---------- */
+.rp-clock {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 4px;
+  height: 120px;
+}
+.rp-clock__hour {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 20px;
+  gap: 6px;
+  min-width: 0;
+}
+.rp-clock__track {
+  display: flex;
+  align-items: flex-end;
+  border-radius: 6px;
+  background: var(--v2-fill);
+}
+.rp-clock__bar {
+  width: 100%;
+  border-radius: 6px;
+  background: var(--ar-blue);
+}
+.rp-clock__label {
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* ================= Version 2 ================= */
+
+/* The five numbers as tabs over one chart (n8n, Mintlify, Gumloop) */
+.rp2-trend {
+  display: grid;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.rp2-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-bottom: 1px solid var(--v2-line);
+}
+.rp2-tab {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rp2-tab:first-child {
+  border-top-left-radius: 12px;
+}
+.rp2-tab:last-child {
+  border-top-right-radius: 12px;
+}
+.rp2-tab:hover {
+  background: var(--v2-hover);
+}
+.rp2-tab[aria-selected="true"] {
+  border-bottom-color: var(--ar-blue);
+}
+.rp2-tab__label {
+  justify-self: start;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.rp2-tab[aria-selected="true"] .rp2-tab__label {
+  color: var(--ar-ink);
+}
+.rp2-tab__value {
+  color: var(--ar-ink);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+  text-align: left;
+}
+.rp2-chart {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 24px 16px 16px;
+}
+.rp2-chart svg {
+  display: block;
+  width: 100%;
+  height: 200px;
+  overflow: visible;
+}
+.rp2-grid {
+  stroke: var(--v2-line);
+  stroke-dasharray: 4 4;
+}
+.rp2-line {
+  fill: none;
+  stroke: var(--ar-blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.rp2-cursor {
+  stroke: var(--ar-muted);
+  stroke-width: 1;
+}
+.rp2-hits {
+  position: absolute;
+  inset: 24px 16px 44px;
+  display: grid;
+}
+.rp2-hits > span {
+  position: relative;
+}
+.rp2-tip {
+  bottom: auto;
+  top: 0;
+}
+.rp2-axis {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+.rp2-axis > span {
+  min-width: 0;
+  white-space: nowrap;
+}
+.rp2-axis > span:last-child {
+  text-align: right;
+  direction: rtl;
+}
+
+/* Busy times: weekday × hour (Quo) */
+.rp2-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.rp2-legend > span {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--ar-blue);
+}
+.rp2-busy {
+  display: grid;
+  grid-template-columns: 40px repeat(24, minmax(0, 1fr));
+  gap: 3px;
+}
+.rp2-busy__row {
+  display: contents;
+}
+.rp2-busy__h {
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.rp2-busy__d {
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 22px;
+}
+.rp2-busy__cell {
+  height: 22px;
+  border-radius: 4px;
+  background: var(--v2-fill);
+}
+.rp2-busy__cell[data-on] {
+  background: var(--ar-blue);
+}
+
+/* Breakdowns with a share bar (Gumloop) */
+.rp2-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.rp2-card {
+  gap: 0;
+  padding: 8px 16px 12px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.rp2-break {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 72px 64px;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.rp2-break--head {
+  min-height: 36px;
+  border-bottom: 1px solid var(--v2-line);
+  color: var(--ar-faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rp2-break--head > :first-child {
+  color: var(--ar-ink);
+  font-size: 14px;
+}
+.rp2-break__name {
+  min-width: 0;
+  color: var(--ar-ink);
+}
+.rp2-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  color: var(--ar-muted);
+  font-size: 13px;
+  text-align: right;
+}
+.rp2-share__track {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--v2-line);
+}
+.rp2-share__track > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--ar-blue);
+}
+.rp2-more {
+  justify-self: start;
+  margin-left: 12px;
+}
+
+@media (max-width: 900px) {
+  .rp2-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .rp2-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rp2-break__name {
+  display: grid;
+  line-height: 20px;
+}
+.rp2-break__name .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.rp2-break {
+  min-height: 52px;
+}
+
+/* ================= Timeline (after affectUI Agent Lanes) ================= */
+.tl-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.tl-stats .rp-stat .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.tl-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.tl-legend > span {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.tl-legend__open {
+  background: color-mix(in srgb, var(--ar-blue) 22%, transparent);
+}
+.tl-legend__work {
+  margin-left: 8px;
+  background: var(--ar-blue);
+}
+.tl-grid {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  column-gap: 16px;
+}
+.tl-axis {
+  position: relative;
+  height: 20px;
+  margin-bottom: 4px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+.tl-axis > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.tl-axis > span[data-edge="start"] {
+  transform: none;
+}
+.tl-axis > span[data-edge="end"] {
+  transform: translateX(-100%);
+}
+.tl-day,
+.tl-quiet {
+  display: contents;
+}
+.tl-label {
+  display: grid;
+  align-content: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--v2-line);
+  color: var(--ar-ink);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.tl-label .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.tl-track {
+  position: relative;
+  box-sizing: content-box;
+  min-height: 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--v2-line);
+  /* a faint line every three hours */
+  background-image: linear-gradient(to right, var(--v2-line) 1px, transparent 1px);
+  background-size: 12.5% 100%;
+}
+.tl-quiet__line {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-top: 1px solid var(--v2-line);
+  color: var(--ar-faint);
+  font-size: 12px;
+  line-height: 20px;
+}
+.tl-quiet .tl-label {
+  color: var(--ar-muted);
+}
+.tl-bar {
+  position: absolute;
+  height: 20px;
+  min-width: 4px;
+  margin-top: 12px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ar-blue) 22%, transparent);
+  outline: none;
+  cursor: default;
+}
+.tl-bar:hover,
+.tl-bar:focus-visible {
+  background: color-mix(in srgb, var(--ar-blue) 36%, transparent);
+  z-index: 4;
+}
+.tl-work {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--ar-blue);
+}
+.tl-tip {
+  bottom: calc(100% + 8px);
+  left: 0;
+  transform: none;
+}
+.tl-tip[data-side="left"] {
+  left: auto;
+  right: 0;
+}
+@media (max-width: 900px) {
+  .tl-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tl-grid {
+    grid-template-columns: 80px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .tl-axis > span[data-minor] {
+    display: none;
+  }
+}
+.tl-stats[data-count="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ================= Timeline v2: pick a day, one session per row ================= */
+/* The header's day picker: arrows to step through the days with sessions, a calendar between them */
+.tl2-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tl2-picker .v2-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.tl2-lanes {
+  display: grid;
+}
+.tl2-row {
+  display: grid;
+  grid-template-columns: 160px 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.tl2-body > .tl2-row:hover {
+  background: var(--v2-hover);
+}
+.tl2-row--head {
+  min-height: 32px;
+  border-bottom: 1px solid var(--v2-line);
+  border-radius: 0;
+  color: var(--ar-faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+.tl2-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ar-ink);
+  white-space: nowrap;
+}
+.tl2-name .rp-note {
+  font-size: 12px;
+}
+.tl2-axis {
+  position: relative;
+  height: 32px;
+  color: var(--ar-muted);
+  font-weight: 400;
+  line-height: 32px;
+}
+.tl2-axis > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.tl2-axis > span[data-edge="start"] {
+  transform: none;
+}
+.tl2-axis > span[data-edge="end"] {
+  transform: translateX(-100%);
+}
+.tl2-body {
+  position: relative;
+  padding: 4px 0;
+}
+.tl2-guides {
+  position: absolute;
+  inset: 0 12px 0 calc(12px + 160px + 16px + 56px + 16px);
+  pointer-events: none;
+}
+.tl2-guides > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--v2-line);
+}
+.tl2-track {
+  position: relative;
+  height: 20px;
+}
+.tl2-bar {
+  top: 0;
+  margin-top: 0;
+}
+.tl2-row--head + .tl2-body {
+  margin-top: 0;
+}
+.tl2 .v2-section {
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .tl2-row {
+    grid-template-columns: 88px 40px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .tl2-name .rp-note {
+    display: none;
+  }
+  .tl2-guides {
+    inset: 0 12px 0 calc(12px + 88px + 8px + 40px + 8px);
+  }
+}
+.tl2-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tl2-name .rp-note {
+  margin-left: 8px;
+}
+@media (max-width: 900px) {
+  .tl2-axis > span[data-minor] {
+    display: none;
+  }
+}
+
+/* The session hover card: a head, then one fact per line – icon, label, value */
+.tl-tip {
+  gap: 6px;
+  min-width: 220px;
+  padding: 10px 12px;
+}
+.tl-tip__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--v2-line);
+}
+.tl-tip__head b {
+  font-size: 13px;
+}
+.tl-tip__row {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  line-height: 16px;
+}
+.tl-tip__row > svg {
+  color: var(--ar-faint, var(--ar-muted));
+}
+.tl-tip__row > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ================= Cost ================= */
+.cp-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cp-stats .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.cp-saved dd {
+  color: #34d399;
+}
+.cp-chart .ui-kpic,
+.cp-chart > * {
+  width: 100%;
+  max-width: none;
+}
+.cp-kinds {
+  display: grid;
+  border-radius: 12px;
+  background: var(--v2-fill);
+  padding: 4px 16px;
+}
+.cp-kind {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 120px minmax(80px, 200px) 72px;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  font-size: 14px;
+}
+.cp-kind + .cp-kind {
+  border-top: 1px solid var(--v2-line);
+}
+.cp-kind__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.cp-kind__name,
+.cp-kind__tokens {
+  display: grid;
+  min-width: 0;
+  color: var(--ar-ink);
+  line-height: 20px;
+}
+.cp-kind__tokens {
+  text-align: right;
+}
+.cp-kind .rp-note {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-kind__bar {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--v2-line);
+}
+.cp-kind__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+}
+.cp-kind__cost {
+  color: var(--ar-ink);
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cp-row {
+  grid-template-columns: minmax(0, 1fr) 96px 88px 88px 80px;
+}
+@media (max-width: 900px) {
+  .cp-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cp-kind {
+    grid-template-columns: 10px minmax(0, 1fr) 64px;
+  }
+  .cp-kind__tokens,
+  .cp-kind__bar {
+    display: none;
+  }
+  .cp-row {
+    grid-template-columns: minmax(0, 1fr) 72px 72px;
+  }
+  .cp-row > :nth-child(3),
+  .cp-row > :nth-child(4) {
+    display: none;
+  }
+}
+
+/* ================= Report, cleaner (2 Dec) =================
+   The active number is a quiet raised tile – no underline; the rest read as muted until picked. */
+.rp2 {
+  gap: 40px;
+}
+.rp2-trend {
+  gap: 4px;
+  padding: 6px;
+}
+.rp2-tabs {
+  gap: 4px;
+  border-bottom: 0;
+}
+.rp2-tab {
+  gap: 4px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 8px;
+  transition: background-color 160ms ease;
+}
+.rp2-tab:first-child,
+.rp2-tab:last-child {
+  border-radius: 8px;
+}
+.rp2-tab:hover {
+  background: var(--v2-hover);
+}
+.rp2-tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--ar-ink) 7%, transparent);
+}
+.rp2-tab__value {
+  color: var(--ar-muted);
+  transition: color 160ms ease;
+}
+.rp2-tab[aria-selected="true"] .rp2-tab__value,
+.rp2-tab:hover .rp2-tab__value {
+  color: var(--ar-ink);
+}
+.rp2-chart {
+  padding: 24px 18px 14px;
+}
+.rp2-grid {
+  stroke-dasharray: none;
+  opacity: 0.6;
+}
+/* "What got done" until the summaries are in: one quiet line, no dashed box */
+.rp2-soon {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+  color: var(--ar-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.rp2 .v2-section {
+  gap: 12px;
+}
+
+/* ---------- Report: the added summaries ---------- */
+.rp2-glance {
+  margin: -16px 0 0;
+  color: var(--ar-ink);
+  font-size: 16px;
+  line-height: 26px;
+}
+.rp2-glance b,
+.rp2-line b {
+  font-weight: 500;
+}
+.rp2-line {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+.rp2-line b {
+  color: var(--ar-ink);
+}
+.rp2-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.rp2-trio > div {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.rp2-trio dt {
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rp2-trio dd {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.rp2-trio .rp2-good {
+  color: #34d399;
+}
+@media (max-width: 900px) {
+  .rp2-trio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Report tiles (2 Dec) ---------- */
+.rp2-trio > div {
+  align-content: start;
+}
+.rp2-sub {
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+/* The report's subtitle carries the period in one sentence – its key parts a touch brighter, not bold */
+.rp2 .v2-head__sub b {
+  color: var(--ar-ink);
+  font-weight: 400;
+}
+
+/* ---------- Size of the work ---------- */
+.rp2-size {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.rp2-size__bar {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  margin-bottom: 8px;
+}
+.rp2-size__bar > span {
+  border-radius: 4px;
+}
+.rp2-size__row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 100px 56px;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  font-size: 14px;
+}
+.rp2-size__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.rp2-size__name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ar-ink);
+}
+.rp2-size__name .rp-note {
+  font-size: 12px;
+}
+.rp2-size__n {
+  color: var(--ar-muted);
+  font-size: 13px;
+  text-align: right;
+}
+.rp2-size__share {
+  color: var(--ar-ink);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

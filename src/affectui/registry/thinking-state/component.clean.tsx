@@ -42,6 +42,8 @@ export type ThinkingStateProps = {
   collapseOnDone?: boolean;
   onDone?: (seconds: number) => void;
   className?: string;
+  /** Agent Relay: a mark of your own in place of the 3×3 pixels – it can read [data-done] on the root to settle */
+  mark?: ReactNode;
 };
 
 const CHIP_MS = 160;
@@ -54,6 +56,7 @@ export function ThinkingState({
   collapseOnDone = false,
   onDone,
   className,
+  mark,
 }: ThinkingStateProps) {
   // Gaps, steps without a list of sources and labels that aren't text are tidied once, so nothing crashes
   const list = useMemo(() => tidy(steps), [steps]);
@@ -110,10 +113,11 @@ export function ThinkingState({
 
       <button type="button" className="ui-thinkc__head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {/* A 3×3 pixel mark: the squares twinkle while it thinks and settle once it's done */}
-        <span className="ui-thinkc__mark" aria-hidden="true">
-          {Array.from({ length: 9 }, (_, i) => (
-            <i key={i} style={{ animationDelay: `${PIXEL_DELAYS[i]}ms` }} />
-          ))}
+        <span className="ui-thinkc__mark" data-own={mark ? "" : undefined} aria-hidden="true">
+          {mark ??
+            Array.from({ length: 9 }, (_, i) => (
+              <i key={i} style={{ animationDelay: `${PIXEL_DELAYS[i]}ms` }} />
+            ))}
         </span>
         <span className="ui-thinkc__title" key={done ? "done" : "busy"}>
           {done ? (
@@ -372,6 +376,11 @@ const css = /* css */ `
   place-content: center;
   width: 16px;
   height: 16px;
+}
+.ui-thinkc__mark[data-own] {
+  display: grid;
+  place-items: center;
+  width: 20px;
 }
 .ui-thinkc__mark i {
   border-radius: 0.75px;

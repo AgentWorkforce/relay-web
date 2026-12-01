@@ -3602,3 +3602,72 @@ a.v2-session__head {
 .v2s-overlaps .v2s-overlap__with {
   color: var(--ar-muted);
 }
+
+/* People as faces (2 Dec): a stock portrait over the initials badge, same size wherever the badge is */
+.v2 .v2-face,
+.v2-face {
+  position: relative;
+  overflow: hidden;
+}
+.v2-face > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* A person with their agent's harness as a corner badge (2 Dec) */
+.v2-who {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+.v2-who__harness {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel, #0f1b29);
+  padding: 1px;
+}
+.v2-who__harness .o-logo {
+  width: 12px;
+  height: 12px;
+}
+.v2-who__harness .o-logo__img {
+  width: 10px;
+  height: 10px;
+}
+/* The harnesses a task's sessions ran in, small after its name */
+.v2-harnesses {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: -2px;
+}
+.v2-harnesses .o-logo {
+  width: 16px;
+  height: 16px;
+}
+/* The chat: who speaks, above each turn */
+.v2c-msg__who {
+  font-size: 13px;
+  font-weight: 500;
+}
+.v2c-msg__who--user {
+  justify-self: end;
+  color: var(--ar-muted);
+}
+.v2c-msg__who .o-initials {
+  width: 20px;
+  height: 20px;
+}
+/* A face needs a little more room than initials did to read as a person */
+.v2-who .o-initials {
+  width: 22px;
+  height: 22px;
+}

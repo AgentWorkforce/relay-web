@@ -1,14 +1,14 @@
 // The workbench's generation switch, bottom left: v1 is the prototype as Khaliq reviewed it on
-// 25 Nov 2026 and stays frozen; v2 is the iteration on his feedback, where every change goes from now on.
-// `?gen=1|2` in a link picks one and is remembered; without either, v2 opens.
+// 25 Nov 2026 and stays frozen; v2 is the iteration on his feedback; v3 adds the prospect report (1 Dec).
+// `?gen=1|2|3` in a link picks one and is remembered; without any, v2 opens.
 import { useLayoutEffect, useState } from "react";
 
 const KEY = "agent-relay.workbench.gen";
-export type Gen = "1" | "2";
+export type Gen = "1" | "2" | "3";
 
 export function currentGen(): Gen {
   const fromUrl = new URLSearchParams(location.search).get("gen");
-  if (fromUrl === "1" || fromUrl === "2") {
+  if (fromUrl === "1" || fromUrl === "2" || fromUrl === "3") {
     try {
       localStorage.setItem(KEY, fromUrl);
     } catch {
@@ -18,7 +18,7 @@ export function currentGen(): Gen {
   }
   try {
     const kept = localStorage.getItem(KEY);
-    if (kept === "1" || kept === "2") return kept;
+    if (kept === "1" || kept === "2" || kept === "3") return kept;
   } catch {
     // Storage blocked – fall back to the newest
   }
@@ -33,7 +33,7 @@ function switchTo(gen: Gen) {
   url.searchParams.delete("v");
   url.searchParams.delete("id");
   // v2 lives in the operator area only
-  if (gen === "2") url.pathname = url.pathname.replace(/^\/dashboard\//, "/operator/");
+  if (gen !== "1") url.pathname = url.pathname.replace(/^\/dashboard\//, "/operator/");
   location.href = url.href;
 }
 
@@ -57,9 +57,9 @@ export function GenSwitch({ gen }: { gen: Gen }) {
     };
   }, []);
   return (
-    <nav className="gen-switch" aria-label="Design round" style={{ left, bottom: gen === "2" ? 60 : 16 }}>
-      {(["1", "2"] as const).map((g) => (
-        <button key={g} type="button" data-slot="gen-switch" aria-pressed={gen === g} title={g === "1" ? "The whole design as reviewed on 25 Nov" : "The whole design, current iteration"} onClick={() => gen !== g && switchTo(g)}>
+    <nav className="gen-switch" aria-label="Design round" style={{ left, bottom: gen !== "1" ? 60 : 16 }}>
+      {(["1", "2", "3"] as const).map((g) => (
+        <button key={g} type="button" data-slot="gen-switch" aria-pressed={gen === g} title={g === "1" ? "The whole design as reviewed on 25 Nov" : g === "2" ? "The whole design as of 30 Nov" : "Round 2 plus the prospect report"} onClick={() => gen !== g && switchTo(g)}>
           Round {g}
         </button>
       ))}

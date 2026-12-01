@@ -6,7 +6,8 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ChevronRight, FileText, FilePen, ImageIcon, Search, SquareTerminal, TextQuote } from "lucide-react";
 import type { Overview, SessionItem } from "../operator/model";
-import { HARNESS_LABELS } from "../operator/WeekPanel";
+import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
+import { Initials } from "./Avatar";
 import { actionOf, artifactOf } from "./outcomes";
 import { transcriptOf, type Attachment, type Step } from "./transcripts";
 
@@ -146,6 +147,11 @@ export function SessionChat({ data, id }: { data: Overview; id: string }) {
         {turns.map((t, i) =>
           t.role === "user" ? (
             <li key={i} className="v2c-msg v2c-msg--user">
+              {s.person && (
+                <span className="v2c-msg__who v2c-msg__who--user">
+                  {s.person.name} <Initials name={s.person.name} />
+                </span>
+              )}
               {t.attachments && t.attachments.length > 0 && (
                 <div className="v2c-attachments">
                   {t.attachments.map((a, k) => (
@@ -157,6 +163,11 @@ export function SessionChat({ data, id }: { data: Overview; id: string }) {
             </li>
           ) : (
             <li key={i} className="v2c-msg v2c-msg--agent">
+              {turns[i - 1]?.role !== "agent" && (
+                <span className="v2c-msg__who">
+                  <HarnessLogo source={s.source} /> {agent}
+                </span>
+              )}
               <Activity steps={t.steps ?? []} extra={i === lastAgent && pr ? actionOf(pr, s) : undefined} />
               <Prose text={t.text} />
             </li>

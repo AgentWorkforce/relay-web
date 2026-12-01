@@ -16,6 +16,7 @@ export function DataSwitch({
   onChange,
   layout,
   variant,
+  hideDensity,
 }: {
   value: Density;
   onChange: (d: Density) => void;
@@ -23,6 +24,8 @@ export function DataSwitch({
   layout?: { count: number; value: number; onChange: (v: number) => void };
   /** A further variant to compare on this page, with its own label (e.g. the task panel's versions) */
   variant?: { label: string; count: number; value: number; onChange: (v: number) => void };
+  /** Pages that don't read the scenario (the report) show only their layout switch */
+  hideDensity?: boolean;
 }) {
   const [center, setCenter] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -62,6 +65,7 @@ export function DataSwitch({
           ))}
         </nav>
       )}
+      {!hideDensity && (
       <nav className="data-switch" aria-label="How many entries">
         {OPTIONS.map((o) => (
           <button key={o.id} type="button" data-slot="data-switch" aria-pressed={value === o.id} onClick={() => onChange(o.id)}>
@@ -69,6 +73,7 @@ export function DataSwitch({
           </button>
         ))}
       </nav>
+      )}
     </div>
   );
 }

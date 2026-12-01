@@ -5,7 +5,7 @@ import { Check, GitCompareArrows } from "lucide-react";
 import { fixtureClock } from "../scenarios";
 import type { Overview } from "../operator/model";
 import type { Overlap } from "../operator/overlaps";
-import { Initials } from "../operator/WeekPanel";
+import { Initials } from "./Avatar";
 import type { Go } from "./App";
 import { PageHead } from "./PageHead";
 import { reasonOf, resolutionOf, type Resolution } from "./overlaps2";

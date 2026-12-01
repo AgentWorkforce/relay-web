@@ -13,6 +13,7 @@ import type { Overlap } from "../operator/overlaps";
 import type { Go } from "./App";
 import { costOfAll, formatUSD } from "./cost";
 import { PageHead } from "./PageHead";
+import { Harnesses } from "./Avatar";
 import { shippedOf } from "./outcomes";
 import { peopleOf } from "./overlaps2";
 
@@ -144,7 +145,10 @@ export function TasksPage({ data, go }: { data: Overview; go: Go }) {
                 <span className="v2-task" role="cell">
                   <FolderOpen size={16} aria-hidden="true" className="v2-task__icon" />
                   <span className="v2-task__text">
-                    <span className="v2-task__name">{t.name}</span>
+                    <span className="v2-task__name">
+                      {t.name}
+                      <Harnesses sources={t.sessions.map((x) => x.source)} />
+                    </span>
                     <span className="v2-task__line" data-blocked={status.risk ? "" : undefined}>
                       {status.text}
                     </span>

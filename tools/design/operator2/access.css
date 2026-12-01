@@ -1,0 +1,613 @@
+/* Access – who can use what. Same scale as v2: 12/13/14/16/18/24, 400/500, radii 6/8/12. */
+.ac {
+  display: grid;
+  gap: 40px;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+.ac .v2-section {
+  gap: 16px;
+}
+.ac-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ac-stats .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.ac-stats dd[data-warn] {
+  color: #f59e0b;
+}
+
+/* Worth a look */
+.ac-flags {
+  display: grid;
+  gap: 8px;
+}
+.ac-flag {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #f59e0b 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #f59e0b 22%, transparent);
+}
+.ac-flag__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #f59e0b;
+}
+.ac-flag__text {
+  display: grid;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.ac-flag__text b {
+  font-weight: 500;
+}
+.ac-flag__text .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* The three levels: filled = on its own, half = asks first, faint ring = no access */
+.ac-mark {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.ac-mark[data-level="own"] {
+  background: var(--ar-blue);
+}
+.ac-mark[data-level="ask"] {
+  background: linear-gradient(90deg, #f59e0b 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1.5px #f59e0b;
+}
+.ac-mark[data-level="none"] {
+  width: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--v2-line);
+}
+td[data-sensitive] .ac-mark[data-level="own"] {
+  background: #f59e0b;
+}
+.ac-pill {
+  padding: 0 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #f59e0b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.ac-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.ac-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The matrix */
+.ac-scroll {
+  overflow-x: auto;
+  border-radius: 12px;
+  background: var(--v2-fill);
+}
+.ac-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.ac-matrix th,
+.ac-matrix td {
+  padding: 0 8px;
+  border-bottom: 1px solid var(--v2-line);
+}
+.ac-matrix tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.ac-matrix thead th {
+  height: 64px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.ac-matrix thead th[data-sensitive] {
+  color: #f59e0b;
+}
+.ac-tool {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.ac-agent-h {
+  padding-left: 16px !important;
+  text-align: left;
+}
+.ac-matrix tbody tr:hover {
+  background: var(--v2-hover);
+}
+.ac-matrix td {
+  position: relative;
+  height: 52px;
+  text-align: center;
+  outline: none;
+}
+.ac-matrix td:hover,
+.ac-matrix td:focus-visible {
+  background: var(--v2-hover);
+}
+.ac-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 200px;
+  height: 52px;
+  padding-left: 16px !important;
+  font-weight: 400;
+  text-align: left;
+}
+.ac-agent__name {
+  display: grid;
+  color: var(--ar-ink);
+  line-height: 20px;
+}
+.ac-agent__name .rp-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.ac-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--v2-line);
+  color: var(--ar-ink);
+  font-size: 10px;
+  font-weight: 500;
+}
+.ac-tip {
+  bottom: calc(100% - 4px);
+  min-width: 180px;
+  text-align: left;
+}
+@media (max-width: 900px) {
+  .ac-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac-legend {
+    display: none;
+  }
+}
+
+/* ================= Access v2: people and their agents on the left, one agent's tools on the right ================= */
+.ac2 {
+  gap: 24px;
+}
+/* a quiet note, not a warning box: the fill stays, no edge, orange words */
+.ac2-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 8%, transparent);
+  color: #f59e0b;
+  font-size: 13px;
+  line-height: 20px;
+}
+.ac2-split {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.ac2-people {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 12px;
+}
+.ac2-person {
+  display: grid;
+  gap: 2px;
+}
+.ac2-person__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 8px;
+  color: var(--ar-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.ac2-face {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+/* the agents hang off their person on a thin line */
+.ac2-tree {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  margin-left: 19px;
+  padding-left: 12px;
+  border-left: 1px solid var(--v2-line);
+}
+.ac2-agent {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.ac2-agent:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.ac2-agent[aria-current] {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+}
+.ac2-harness {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.ac2-harness img {
+  width: 16px;
+  height: 16px;
+}
+.ac2-agent__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac2-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.ac2-detail {
+  display: grid;
+  gap: 20px;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+  animation: ac2-in 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes ac2-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.ac2-detail__name {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.ac2-tools {
+  display: grid;
+}
+.ac2-tools__title {
+  padding-bottom: 4px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.ac2-tools[data-sensitive] .ac2-tools__title {
+  color: #f59e0b;
+}
+.ac2-tool {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 96px 96px;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+.ac2-tool + .ac2-tool {
+  border-top: 1px solid var(--v2-line);
+}
+.ac2-tool__icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.ac2-tool__icon svg {
+  width: 16px;
+  height: 16px;
+}
+.ac2-tool[data-level="none"] .ac2-tool__icon,
+.ac2-tool[data-level="none"] .ac2-tool__name {
+  opacity: 0.4;
+}
+.ac2-tool__name {
+  min-width: 0;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.ac2-tool__uses {
+  color: var(--ar-muted);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ac2-level {
+  justify-self: end;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.ac2-level[data-level="own"] {
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  color: var(--ar-blue);
+}
+.ac2-level[data-level="own"][data-sensitive] {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #f59e0b;
+}
+.ac2-level[data-level="ask"] {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.ac2-level[data-level="none"] {
+  color: var(--ar-muted);
+}
+/* v1's matrix head: a brand mark in place of the icon */
+.ac-logo {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.ac-logo svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 900px) {
+  .ac2-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac2-people {
+    position: static;
+  }
+  .ac2-tool {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+  .ac2-tool__uses {
+    display: none;
+  }
+}
+
+/* Rows open their details */
+button.ac2-tool {
+  width: 100%;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  justify-content: stretch;
+}
+.ac2-tools {
+  margin: 0 -8px;
+}
+.ac2-tools__title {
+  padding-left: 8px;
+}
+button.ac2-tool:hover,
+button.ac2-tool:focus-visible {
+  background: var(--v2-hover);
+  outline: none;
+}
+button.ac2-tool + button.ac2-tool {
+  border-top: 1px solid var(--v2-line);
+  border-radius: 0;
+}
+button.ac2-tool:hover,
+button.ac2-tool:hover + button.ac2-tool {
+  border-top-color: transparent;
+}
+button.ac2-tool:hover {
+  border-radius: 8px;
+}
+
+/* The details dialog: small, centred, three things at most */
+.ac2-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 0.45);
+  animation: ac2-fade 160ms ease;
+}
+@keyframes ac2-fade {
+  from {
+    opacity: 0;
+  }
+}
+.ac2-dialog__card {
+  display: grid;
+  gap: 20px;
+  width: min(100%, 420px);
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--aui-surface, #182231);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 24px 64px rgb(0 0 0 / 0.4);
+  letter-spacing: -0.15px;
+  animation: ac2-pop 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes ac2-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.ac2-dialog__head {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.ac2-dialog__title {
+  display: grid;
+  color: var(--ar-ink);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.ac2-dialog__title .rp-note {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.ac2-facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.ac2-facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.ac2-facts dt {
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+.ac2-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.ac2-facts .ac2-face {
+  width: 20px;
+  height: 20px;
+}
+.ac2-recent {
+  display: grid;
+  gap: 2px;
+  padding-top: 16px;
+  border-top: 1px solid var(--v2-line);
+}
+.ac2-recent .ac2-tools__title {
+  padding: 0 0 6px;
+  color: var(--ar-muted);
+}
+.ac2-recent__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 28px;
+}
+.ac2-recent__row .rp-note {
+  flex: none;
+  font-size: 12px;
+}
+
+/* Roomier dialog: wider, more air inside and between its parts */
+.ac2-dialog__card {
+  gap: 28px;
+  width: min(100%, 520px);
+  padding: 28px 32px 32px;
+  border-radius: 16px;
+}
+.ac2-dialog__head {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.ac2-dialog__head .ac2-tool__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.ac2-dialog__head .ac2-tool__icon svg {
+  width: 18px;
+  height: 18px;
+}
+.ac2-dialog__title {
+  font-size: 18px;
+  line-height: 24px;
+}
+.ac2-facts {
+  gap: 16px;
+}
+.ac2-facts > div {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+.ac2-recent {
+  gap: 4px;
+  padding-top: 24px;
+}
+.ac2-recent .ac2-tools__title {
+  padding-bottom: 8px;
+}
+.ac2-recent__row {
+  line-height: 32px;
+}

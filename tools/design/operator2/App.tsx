@@ -3,7 +3,7 @@
 // no design versions, no second rail. Every page has its own URL, so a task or an overlap can be
 // linked to directly (?page=task&id=…), and the browser's back button works.
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { CalendarDays, ChevronDown, ChevronRight, GitCompareArrows, ListTodo, RefreshCw } from "lucide-react";
+import { CalendarDays, ChartGantt, Coins, ShieldCheck, Waypoints, ChevronDown, ChevronRight, FileText, GitCompareArrows, ListTodo, RefreshCw } from "lucide-react";
 import { AppShellFlat } from "../../../src/affectui/screens/app-shell-flat/component";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import type { MenuItem, ShellNavItem } from "../../../src/affectui/screens/app-shell/component";
@@ -12,6 +12,16 @@ import { setThemePreference, themePreference } from "../../../src/shell/theme";
 import type { ScenarioId } from "../scenarios";
 import { overview, PERIODS, periodFrom, type Overview, type Period } from "../operator/model";
 import { TasksPage } from "./TasksPage";
+import { ReportV2 } from "./ReportV2";
+import { TimelinePage } from "./TimelinePage";
+import { AskPage } from "./AskPage";
+import { CostPage } from "./CostPage";
+import { AccessPage } from "./AccessPage";
+import { AccessV2 } from "./AccessV2";
+import { TeamPage, TeamsNav } from "./TeamPage";
+import { scopeToTeam, teamsOf } from "./teams";
+import { faceOf } from "./brands";
+import { DayPicker, TimelineV2, dayFrom } from "./TimelineV2";
 import { OverlapsV1 } from "./OverlapsV1";
 import { OverlapsV2 } from "./OverlapsV2";
 import { OverlapsV3 } from "./OverlapsV3";
@@ -28,7 +38,7 @@ import { TaskSplit } from "./TaskSplit";
 import { SessionPage } from "./SessionPage";
 import { SessionChat } from "./SessionChat";
 
-export type Route = { page: "tasks" } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string };
+export type Route = { page: "tasks"; team?: string } | { page: "teamhome"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps"; team?: string } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask" } | { page: "cost" } | { page: "access" };
 export type Go = (to: Route) => void;
 
 function routeFrom(search: string): Route {
@@ -40,16 +50,31 @@ function routeFrom(search: string): Route {
     case "session":
       return id ? { page: "session", id } : { page: "tasks" };
     case "overlaps":
-      return { page: "overlaps" };
+      return p.get("team") ? { page: "overlaps", team: p.get("team")! } : { page: "overlaps" };
+    case "teamhome":
+      return id ? { page: "teamhome", id } : { page: "tasks" };
+    case "report":
+      return { page: "report" };
+    case "timeline":
+      return { page: "timeline" };
+    case "ask":
+      return { page: "ask" };
+    case "cost":
+      return { page: "cost" };
+    case "access":
+      return { page: "access" };
     case "overlap":
       return id ? { page: "overlap", id } : { page: "overlaps" };
     default:
-      return { page: "tasks" };
+      return p.get("team") ? { page: "tasks", team: p.get("team")! } : { page: "tasks" };
   }
 }
 function urlOf(to: Route) {
   const url = new URL(location.href);
   url.searchParams.set("page", to.page);
+  // A team narrows the tasks and overlaps lists; any other page drops it
+  if ("team" in to && to.team) url.searchParams.set("team", to.team);
+  else url.searchParams.delete("team");
   if ("id" in to) url.searchParams.set("id", to.id);
   else url.searchParams.delete("id");
   url.searchParams.delete("v");
@@ -80,8 +105,14 @@ function Freshness({ at, onRefresh }: { at: number; onRefresh: () => void }) {
   );
 }
 
-export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
-  const [route, setRoute] = useState<Route>(() => routeFrom(location.search));
+/** round 3 adds the prospect report on top of round 2; everything else is shared */
+export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; round?: 2 | 3 }) {
+  const [route, setRoute] = useState<Route>(() => {
+    const r = routeFrom(location.search);
+    // Round 3 opens on the chat
+    if (round >= 3 && !new URLSearchParams(location.search).get("page")) return { page: "ask" };
+    return (r.page === "report" || r.page === "timeline" || r.page === "ask" || r.page === "cost" || r.page === "access" || r.page === "teamhome" || ("team" in r && r.team)) && round < 3 ? { page: "tasks" } : r;
+  });
   useEffect(() => {
     const back = () => setRoute(routeFrom(location.search));
     addEventListener("popstate", back);
@@ -167,6 +198,56 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
     url.searchParams.set("dlayout", String(next));
     history.replaceState(null, "", url);
   };
+  // The timeline's version: 1 = a row per day, 2 = pick a day, one session per row (?tlayout=1|2, remembered)
+  const [timelineLayout, setTimelineLayoutState] = useState<number>(() => {
+    const fromUrl = Number(new URLSearchParams(location.search).get("tlayout"));
+    if (fromUrl === 1 || fromUrl === 2) return fromUrl;
+    try {
+      return Number(localStorage.getItem("agent-relay.workbench.timeline-layout")) === 1 ? 1 : 2;
+    } catch {
+      return 2;
+    }
+  });
+  const setTimelineLayout = (next: number) => {
+    setTimelineLayoutState(next);
+    try {
+      localStorage.setItem("agent-relay.workbench.timeline-layout", String(next));
+    } catch {
+      /* private mode */
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("tlayout", String(next));
+    history.replaceState(null, "", url);
+  };
+  // The timeline's day (v2), kept in the URL (?day=YYYY-MM-DD) so a day can be linked to
+  const [timelineDay, setTimelineDayState] = useState<string | null>(() => dayFrom(new URLSearchParams(location.search).get("day")));
+  const setTimelineDay = (key: string) => {
+    setTimelineDayState(key);
+    const url = new URL(location.href);
+    url.searchParams.set("day", key);
+    history.replaceState(null, "", url);
+  };
+  // The access page's version: 1 = the matrix, 2 = one agent at a time (?alayout=1|2, remembered)
+  const [accessLayout, setAccessLayoutState] = useState<number>(() => {
+    const fromUrl = Number(new URLSearchParams(location.search).get("alayout"));
+    if (fromUrl === 1 || fromUrl === 2) return fromUrl;
+    try {
+      return Number(localStorage.getItem("agent-relay.workbench.access-layout")) === 1 ? 1 : 2;
+    } catch {
+      return 2;
+    }
+  });
+  const setAccessLayout = (next: number) => {
+    setAccessLayoutState(next);
+    try {
+      localStorage.setItem("agent-relay.workbench.access-layout", String(next));
+    } catch {
+      /* private mode */
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("alayout", String(next));
+    history.replaceState(null, "", url);
+  };
   // None / a few / many entries – the review switch at the bottom centre (?data=…, remembered)
   const [density, setDensityState] = useState<Density>(densityFrom);
   const setDensity = (next: Density) => {
@@ -192,10 +273,17 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
   const { data, dismissed } = useMemo(() => withOverlapRules(base, marks), [base, marks]);
   const [, setTheme] = useState(themePreference);
 
+  // Round 3: "Your teams" – sample teams from the scenario's people; a team narrows tasks and overlaps
+  const teams = round >= 3 ? teamsOf(data) : [];
+  const teamOf = (id: string | undefined) => (id ? teams.find((t) => t.id === id) : undefined);
+  const team = route.page === "teamhome" ? teamOf(route.id) : "team" in route ? teamOf(route.team) : undefined;
+  const view = team && route.page !== "teamhome" ? scopeToTeam(data, team) : data;
   const openOverlaps = data.overlaps.filter((o) => !resolutionOf(o).resolved).length;
   const nav: ShellNavItem[] = [
+    ...(round >= 3 ? [{ label: "Orchestrator", icon: Waypoints }] : []),
     { label: "Tasks", icon: ListTodo },
     { label: "Overlaps", icon: GitCompareArrows, count: openOverlaps },
+    ...(round >= 3 ? [{ label: "Report", icon: FileText }, { label: "Timeline", icon: ChartGantt }, { label: "Cost", icon: Coins }, { label: "Access", icon: ShieldCheck }] : []),
   ];
   const accountItems: MenuItem[] = [
     {
@@ -212,11 +300,20 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
       })),
     },
   ];
-  const active = route.page === "overlaps" || route.page === "overlap" ? "Overlaps" : "Tasks";
+  const active = team ? "" : route.page === "ask" ? "Orchestrator" : route.page === "report" ? "Report" : route.page === "timeline" ? "Timeline" : route.page === "cost" ? "Cost" : route.page === "access" ? "Access" : route.page === "overlaps" || route.page === "overlap" ? "Overlaps" : "Tasks";
   // Where you are, as in Interfere's header: the section, then each page on the way here – each step back
   // a click away, so the pages themselves need no back button
   const crumbs: { label: string; to?: Route }[] = [];
-  if (route.page === "overlaps" || route.page === "overlap") {
+  if (team) {
+    crumbs.push({ label: team.name, to: { page: "teamhome", id: team.id } });
+    if (route.page === "tasks") crumbs.push({ label: "Tasks" });
+    if (route.page === "overlaps") crumbs.push({ label: "Overlaps" });
+  } else if (route.page === "ask") crumbs.push({ label: "Orchestrator" });
+  else if (route.page === "report") crumbs.push({ label: "Report" });
+  else if (route.page === "timeline") crumbs.push({ label: "Timeline" });
+  else if (route.page === "cost") crumbs.push({ label: "Cost" });
+  else if (route.page === "access") crumbs.push({ label: "Access" });
+  else if (route.page === "overlaps" || route.page === "overlap") {
     crumbs.push({ label: "Overlaps", to: { page: "overlaps" } });
     const o = route.page === "overlap" ? data.overlaps.find((x) => x.id === route.id) : null;
     if (o) crumbs.push({ label: o.title });
@@ -236,41 +333,54 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
   crumbs[crumbs.length - 1] = { label: crumbs.at(-1)!.label };
 
   let page: ReactNode;
-  if (data.analysis === "empty")
+  // The report reads its own export, not the scenario – only the period picker applies to it
+  if (route.page === "ask") page = <AskPage data={data} go={go} />;
+  else if (route.page === "report") page = <ReportV2 period={period} go={go} />;
+  else if (route.page === "cost") page = <CostPage period={period} />;
+  else if (route.page === "timeline") page = timelineLayout === 2 ? <TimelineV2 day={timelineDay} /> : <TimelinePage period={period} />;
+  else if (data.analysis === "empty")
     page = (
       <div className="o2-empty">
         <h2>No recorded work yet</h2>
         <p>Once agents record work, this page shows what the team is moving forward.</p>
       </div>
     );
+  else if (route.page === "access") page = accessLayout === 2 ? <AccessV2 data={data} /> : <AccessPage data={data} />;
   else if (route.page === "task") page = <TaskSplit data={data} id={route.id} go={go} />;
   else if (route.page === "session") page = sessionLayout === 2 ? <SessionChat data={data} id={route.id} /> : <SessionPage data={data} id={route.id} go={go} />;
+  else if (route.page === "teamhome") page = team ? <TeamPage data={data} team={team} teams={teams} go={go} /> : <TasksPage data={data} go={go} />;
   else if (route.page === "overlaps") page =
-      overlapLayout === 2 ? <OverlapsV2 data={data} dismissed={dismissed} go={go} />
-      : overlapLayout === 3 ? <OverlapsV3 data={data} dismissed={dismissed} go={go} />
-      : <OverlapsV1 data={data} dismissed={dismissed} go={go} />;
+      overlapLayout === 2 ? <OverlapsV2 data={view} dismissed={dismissed} go={go} />
+      : overlapLayout === 3 ? <OverlapsV3 data={view} dismissed={dismissed} go={go} />
+      : <OverlapsV1 data={view} dismissed={dismissed} go={go} />;
   else if (route.page === "overlap")
     page =
       detailLayout === 2 ? <OverlapDetailV2 data={data} id={route.id} go={go} />
       : detailLayout === 3 ? <OverlapDetailV3 data={data} id={route.id} go={go} />
       : detailLayout === 4 ? <OverlapDetailV4 data={data} id={route.id} go={go} />
       : <OverlapPage data={data} id={route.id} go={go} />;
-  else page = <TasksPage data={data} go={go} />;
+  else page = <TasksPage data={view} go={go} />;
 
   return (
     <div className="v2-frame flat-shell">
       <AppShellFlat
         active={active}
         onNavigate={(label) => {
+          if (label === "Orchestrator") return go({ page: "ask" });
           if (label === "Tasks") return go({ page: "tasks" });
-          if (label === "Overlaps") go({ page: "overlaps" });
+          if (label === "Overlaps") return go({ page: "overlaps" });
+          if (label === "Report") return go({ page: "report" });
+          if (label === "Timeline") return go({ page: "timeline" });
+          if (label === "Cost") return go({ page: "cost" });
+          if (label === "Access") go({ page: "access" });
         }}
         workspace={data.org}
         workspaceMeta={data.workspace}
-        user={{ name: "Ana Silva", email: "ana@example.test" }}
+        user={{ name: "Ana Silva", email: "ana@example.test", avatar: faceOf("Ana Silva") }}
         nav={nav}
         // Only the two pages – no list of tasks (it doesn't scale) and none of the shell's sample groups
-        groups={[]}
+        groups={teams.length ? undefined : []}
+        sidebarContent={teams.length ? <TeamsNav teams={teams} route={route} go={go} /> : undefined}
         projects={[]}
         sideCards={false}
         accountItems={accountItems}
@@ -297,7 +407,12 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
           ),
           actions: (
             <span className="o-head-actions">
-              <Freshness at={refreshed} onRefresh={refresh} />
+              {/* The report reads a finished export – nothing to refresh; its period still applies */}
+              {route.page !== "report" && route.page !== "timeline" && route.page !== "ask" && route.page !== "cost" && <Freshness at={refreshed} onRefresh={refresh} />}
+              {/* The timeline (v2) reads one day at a time: its picker is a day, not a period */}
+              {route.page === "ask" ? null : route.page === "timeline" && timelineLayout === 2 && timelineDay ? (
+                <DayPicker day={timelineDay} onChange={setTimelineDay} />
+              ) : (
               <DropdownMenu
                 align="end"
                 items={PERIODS.map((p) => ({ label: p.label, checked: p.id === period.id, onSelect: () => setPeriod(p) }))}
@@ -309,17 +424,24 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
                   </button>
                 )}
               />
+              )}
             </span>
           ),
         }}
       >
         <main className={`o2 v2 flat-shell__content${route.page === "task" || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`}>{page}</main>
       </AppShellFlat>
+      {(
       <DataSwitch
         value={density}
         onChange={setDensity}
+        hideDensity={route.page === "report" || route.page === "timeline" || route.page === "cost"}
         layout={
-          route.page === "session"
+          route.page === "timeline"
+              ? { count: 2, value: timelineLayout, onChange: setTimelineLayout }
+              : route.page === "access"
+                ? { count: 2, value: accessLayout, onChange: setAccessLayout }
+            : route.page === "session"
               ? { count: 2, value: sessionLayout, onChange: setSessionLayout }
               : route.page === "overlaps"
                 ? { count: 3, value: overlapLayout, onChange: setOverlapLayout }
@@ -327,6 +449,7 @@ export function OperatorApp2({ scenario }: { scenario: ScenarioId }) {
                   ? { count: 4, value: detailLayout, onChange: setDetailLayout }
                   : undefined
         } />
+      )}
     </div>
   );
 }

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { fixtureClock } from "../scenarios";
 import { ago, type Initiative, type Overview } from "../operator/model";
-import { Initials } from "../operator/WeekPanel";
+import { Initials, PersonAgent } from "./Avatar";
 import type { Go } from "./App";
 import { resolutionOf, tasksOfOverlap } from "./overlaps2";
 import { OverlapStory } from "./OverlapDetailV2";
@@ -228,8 +228,8 @@ function PrRow({ a }: { a: Artifact }) {
           {/* Who worked on it: initials only, the name on hover – the same however many people */}
           <span className="v2-pr__people">
             {people.map((p) => (
-              <span key={p.id} className="v2-pr__person" title={p.name}>
-                <Initials name={p.name} />
+              <span key={p.id} className="v2-pr__person">
+                <PersonAgent name={p.name} source={a.sessions.find((s) => s.person?.id === p.id)!.source} />
               </span>
             ))}
           </span>
