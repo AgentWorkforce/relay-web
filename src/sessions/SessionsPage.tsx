@@ -1,3 +1,4 @@
+import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
 import { sessionVisualizationsEnabled } from "../app-path";
 // Sessions list, transcript search, and team activity, following the hosted
 // dashboard: free text goes to RelayHistory; `harness:`, `project:`, `is:`,
@@ -520,6 +521,7 @@ function SessionList({
     key: string;
     rows: SessionRow[];
     nextCursor: string | null;
+    incomplete?: ReadCoverage;
   } | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreFailure, setMoreFailure] = useState<{
@@ -573,6 +575,7 @@ function SessionList({
     key: string | null;
     rows: SessionRow[];
     nextCursor: string | null;
+    incomplete?: ReadCoverage;
   } | null>(null);
   // A load-more failure belongs to the request it was raised for.
   const moreError = moreFailure?.key === key ? moreFailure.error : null;
@@ -653,6 +656,10 @@ function SessionList({
     : Date.parse(new Date().toISOString());
   const busy = page.loading || moreBusy;
   const error = page.error ?? moreError;
+  const incomplete = mergeReadCoverage(
+    page.data?.incomplete, extra?.incomplete,
+    ...(narrowed && !base.stale ? [base.data?.incomplete, baseExtra?.incomplete] : []),
+  );
 
   async function loadMoreFacets() {
     if (!narrowed || !baseCursor || facetBusy === baseKey) return;
@@ -674,6 +681,7 @@ function SessionList({
           ...facets.items,
         ],
         nextCursor: facets.nextCursor,
+        incomplete: mergeReadCoverage(base.data?.incomplete, current?.key === requestKey ? current.incomplete : undefined, facets.incomplete),
       }));
     } catch {
       if (currentBaseKey.current === requestKey) setFacetFailure(requestKey);
@@ -700,6 +708,7 @@ function SessionList({
         key,
         rows: [...(extra?.rows ?? []), ...next.items],
         nextCursor: next.nextCursor,
+        incomplete: mergeReadCoverage(page.data?.incomplete, extra?.incomplete, next.incomplete),
       });
     } catch (reason) {
       setMoreFailure({ key, error: reason as Error });
@@ -885,6 +894,12 @@ function SessionList({
               )}
             </>
           )}
+        </div>
+      )}
+      {incomplete && !error && (
+        <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <p>Some session history is unavailable. Results and filter options may be incomplete.</p>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setReload(value => value + 1)}>Retry results</Button>
         </div>
       )}
       {/* The skeleton is for the first load only; later loads keep the list. */}
@@ -1132,7 +1147,9 @@ function SessionList({
                     colSpan={8}
                     className="px-5 py-12 text-center text-muted-foreground"
                   >
-                    {liveQuery.trim() || rows.length ? (
+                    {incomplete ? (
+                      <p>No results in the available session history. Other sessions may be missing.</p>
+                    ) : liveQuery.trim() || rows.length ? (
                       // A search or filter found nothing; it is not a first run.
                       <div className="flex flex-col items-center gap-3">
                         <p>
@@ -1165,7 +1182,7 @@ function SessionList({
         {!error && (!busy || displayed.length > 0) && (
           <span>
             {displayed.length} {displayed.length === 1 ? "session" : "sessions"}
-            {cursor ? " loaded · Filters apply to loaded sessions" : ""}
+            {cursor ? " loaded · Filters apply to loaded sessions" : incomplete ? " loaded" : ""}
           </span>
         )}
         {cursor && (

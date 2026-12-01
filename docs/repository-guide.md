@@ -145,6 +145,23 @@ API key is not displayed as proof of those capabilities. Full parity and live
 acceptance are prerequisites for retiring Cloud; see Control's
 `docs/remote-agent-parity.md`.
 
+### Incomplete session results
+
+Session lists and their text/agent filters retain the backend's optional
+`incomplete: {reason: "session_partial" | "session_partial_unbounded"}` coverage
+indicator. Control and direct-reader paths accept only those reasons and redact
+excluded session IDs/counts; malformed or conflicting body/header indicators fail
+rather than appear complete. A malformed direct indicator cannot trigger a fallback
+that hides it. Responses without an indicator keep their existing shape.
+
+The list shows a partial-results notice, counts loaded sessions, and offers **Retry
+results** without changing the query. An empty partial page says that other sessions
+may be missing. Any partial list or facet page keeps the result set partial across
+cursor pages until a fresh retry. The opt-in work graph follows the same coverage
+rule, and source-less session discovery cannot claim exhaustive absence from a
+partial list. These indicators do not fix project-filter backend support or prove
+that all history is searchable.
+
 ### Session visualizations
 
 `DASHBOARD_SESSION_READ_API_ENABLED=true` (default false) reads list, search, activity, turns and events directly from the session read API, using the access token Control hands the page at `POST /cloud/api/v1/workspaces/:id/session-read/session`. The refresh token stays server side. A first page that the read API can't serve falls back to the existing `/cloud/api` path; timing, output and catalog always use it. The read API must allow the dashboard origin in CORS and expose `X-Relayhistory-Workspace-Id`. In this mode people's names come from Control's `GET /cloud/api/v1/workspaces/:id/sessions/members`; that needs relay-control 0.5.8 or later, and an older version shows no names.

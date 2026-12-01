@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SessionsPage } from "./SessionsPage";
+
+const empty = { items: [], members: [], nextCursor: null, error: false };
+const row = { sessionId: "visible-session", source: "codex", title: "needle visible work",
+  firstTs: "2026-11-10T10:00:00Z", lastTs: "2026-11-10T11:00:00Z", userIds: [], machineIds: [], eventCount: 1 };
+const notice = "Some session history is unavailable. Results and filter options may be incomplete.";
+const partial = { reason: "session_partial", sessions: ["excluded-private-session"], count: 999 };
+function route(list: (url: URL) => Response | Promise<Response>) {
+  const calls: URL[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+    const url = new URL(String(input), "https://example.test");
+    if (url.pathname.endsWith("/sessions/activity")) return Response.json({ days: [] });
+    if (url.pathname.endsWith("/sessions/output")) return Response.json({ output: null, unsupported: true });
+    if (url.pathname.endsWith("/session-agent-names")) return Response.json({ names: [] });
+    if (url.pathname.endsWith("/sessions")) { calls.push(url); return list(url); }
+    return Response.json({}, { status: 404 });
+  }));
+  return calls;
+}
+const show = (query = "needle", workspaceId = "fake-workspace") =>
+  <SessionsPage workspaceId={workspaceId} initialQuery={query} tab="sessions" onSignedOut={() => undefined} />;
+beforeEach(() => { window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionReadApi: false }; window.history.replaceState(null, "", "/"); });
+afterEach(() => { vi.unstubAllGlobals(); delete window.__AGENT_RELAY_DASHBOARD_CONFIG__; });
+
+it("shows an understandable notice with loaded rows and retry keeps the active query", async () => {
+  let incomplete = true;
+  const calls = route(() => Response.json({ ...empty, items: [row], ...(incomplete ? { incomplete: partial } : {}) }));
+  render(show());
+  expect(await screen.findByText(notice)).toBeVisible();
+  expect(screen.getByRole("link", { name: /needle visible work/ })).toBeVisible();
+  expect(screen.getByText("1 session loaded")).toBeVisible();
+  expect(document.body.textContent).not.toMatch(/session_partial|excluded-private-session|999/);
+  incomplete = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry results" }));
+  await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
+  expect(calls.every(url => url.searchParams.get("q") === "needle")).toBe(true);
+  expect(screen.getByText("1 session")).toBeVisible();
+});
+
+it.each(["", "needle", "@builder"])("empty partial results for %j do not claim a missing session or first run", async query => {
+  route(() => Response.json({ ...empty, incomplete: { ...partial, reason: "session_partial_unbounded" } }));
+  render(show(query));
+  expect(await screen.findByText(notice)).toBeVisible();
+  expect(screen.getByText("No results in the available session history. Other sessions may be missing.")).toBeVisible();
+  expect(screen.queryByText(/No sessions yet|No sessions match|No sessions found/)).not.toBeInTheDocument();
+  expect(screen.getByText("0 sessions loaded")).toBeVisible();
+});
+
+it.each([true, false])("partial metadata remains across subsequent complete/empty cursor pages (firstPartial=%s)", async firstPartial => {
+  route(url => Response.json(url.searchParams.has("cursor")
+    ? { ...empty, ...(firstPartial ? {} : { incomplete: partial }) }
+    : { ...empty, items: [row], nextCursor: "next", ...(firstPartial ? { incomplete: partial } : {}) }));
+  render(show());
+  await screen.findByRole("link", { name: /needle visible work/ });
+  fireEvent.click(screen.getByRole("button", { name: "Older sessions" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Older sessions" })).not.toBeInTheDocument());
+  expect(screen.getByText(notice)).toBeVisible(); expect(screen.getByText("1 session loaded")).toBeVisible();
+});
+
+it("marks partial facet history even when the narrowed visible list is complete", async () => {
+  route(url => Response.json({ ...empty, items: [row], ...(url.searchParams.has("source") ? {} : { incomplete: partial }) }));
+  render(show("harness:codex"));
+  expect(await screen.findByText(notice)).toBeVisible(); expect(screen.getByRole("link", { name: /needle visible work/ })).toBeVisible();
+});
+
+it("a late partial cursor page cannot mark another workspace's complete results partial", async () => {
+  let finish: ((response: Response) => void) | undefined;
+  route(url => url.searchParams.has("cursor") ? new Promise<Response>(resolve => { finish = resolve; })
+    : Response.json({ ...empty, items: [row], ...(url.pathname.includes("fake-workspace") ? { nextCursor: "next" } : {}) }));
+  const view = render(show()); await screen.findByRole("link", { name: /needle visible work/ });
+  fireEvent.click(screen.getByRole("button", { name: "Older sessions" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  view.rerender(show("needle", "other-workspace"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Older sessions" })).not.toBeInTheDocument());
+  await act(async () => finish!(Response.json({ ...empty, incomplete: partial })));
+  expect(screen.queryByText(notice)).not.toBeInTheDocument();
+});
+
+it("a refused search remains an error with no zero-result or partial-success claim", async () => {
+  route(() => Response.json({ error: "unsupported_by_backend", reason: "param_project" }, { status: 501 }));
+  render(show("needle"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load your sessions");
+  expect(screen.queryByText(notice)).not.toBeInTheDocument(); expect(screen.queryByText("0 sessions loaded")).not.toBeInTheDocument();
+});
+
+
+it("malformed coverage shows a safe read error without claiming a complete empty search", async () => {
+  route(() => Response.json({ ...empty, incomplete: { reason: "excluded-private-session" } }));
+  render(show());
+  expect(await screen.findByRole("alert")).toHaveTextContent("Session results are temporarily unavailable");
+  expect(document.body.textContent).not.toContain("excluded-private-session");
+  expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  expect(screen.queryByText(/No sessions yet|No sessions match|0 sessions/)).not.toBeInTheDocument();
+});

@@ -1,3 +1,4 @@
+import { readCoverageSchema, type ReadCoverage } from "../api/read-coverage";
 // Session reads against the control plane (`/cloud/api/v1/workspaces/:id/sessions…`).
 // The control plane scopes every read to the signed-in workspace.
 import { z } from "zod";
@@ -28,6 +29,7 @@ const cursor = z
   .transform((value) => value ?? null);
 
 const listSchema = z.object({
+  incomplete: readCoverageSchema.optional(),
   items: z.array(
     record.refine(
       (row) =>
@@ -41,6 +43,7 @@ const listSchema = z.object({
 });
 
 export type SessionPage = {
+  incomplete?: ReadCoverage;
   items: SessionRow[];
   members: Member[];
   nextCursor: string | null;
@@ -168,6 +171,7 @@ async function listDirect(
     members: people,
     nextCursor: toDirectCursor(body.nextCursor),
     now: new Date().toISOString(),
+    ...(body.incomplete ? { incomplete: readCoverageSchema.parse(body.incomplete) } : {}),
   };
 }
 
@@ -222,6 +226,7 @@ async function listViaControlOnce(
         }),
       ),
       signal,
+      { coverage: true },
     ).catch((failure: unknown) => {
       if (!(filters.agent && failure instanceof ReadError)) throw failure;
       let message: string | undefined;
@@ -242,6 +247,7 @@ async function listViaControlOnce(
     members: page.members,
     nextCursor: page.nextCursor,
     now: page.now ?? null,
+    ...(page.incomplete ? { incomplete: page.incomplete } : {}),
   };
 }
 
@@ -666,7 +672,8 @@ export async function findSessionSources(
   }
   // Every candidate was checked. Discovery failures only matter when nothing
   // matched: they may have hidden the session's (custom) source.
-  const complete = failures.length === 0;
+  const discoveryIncomplete = page.status === "fulfilled" && page.value.incomplete !== undefined;
+  const complete = failures.length === 0 && !discoveryIncomplete;
   const matches = [...found]
     .map(([source, lastTs]) => ({ source, lastTs }))
     .sort((left, right) =>
@@ -676,5 +683,6 @@ export async function findSessionSources(
   const signedOut = reasons.find((reason) => reason instanceof SignedOut);
   if (signedOut) throw signedOut;
   if (!matches.length && reasons.length) throw reasons[0];
+  if (!matches.length && discoveryIncomplete) throw new HistoryUnavailable();
   return { matches, complete };
 }
