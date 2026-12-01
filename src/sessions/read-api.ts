@@ -1,3 +1,4 @@
+import { normalizeReadCoverage, ReadCoverageError } from "../api/read-coverage";
 // Optional direct reads from the session read API (default off; set
 // DASHBOARD_SESSION_READ_API_ENABLED=true). Control stays the only sign-in: the
 // page swaps its session cookie for a short-lived access token at
@@ -196,7 +197,7 @@ export async function readApiGet(
     const body: unknown = await response.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new ReadApiUnavailable("read_invalid");
-    return body as Record<string, unknown>;
+    return normalizeReadCoverage(body, response.headers.get("X-Sessions-Read-Incomplete")) as Record<string, unknown>;
   }
   throw new ReadApiUnavailable("read_401");
 }
@@ -215,7 +216,7 @@ export async function viaReadApi<T>(
   try {
     return await direct();
   } catch (error) {
-    if (next || signal.aborted) throw error;
+    if (next || signal.aborted || error instanceof ReadCoverageError) throw error;
     return control();
   }
 }

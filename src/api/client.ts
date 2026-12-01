@@ -1,3 +1,4 @@
+import { normalizeReadCoverage } from "./read-coverage";
 import { accountSchema, sessionsSchema } from "./contracts";
 export class SignedOut extends Error {}
 /** A refused read; `code` is the server's reason, for callers that explain it. */
@@ -10,7 +11,7 @@ export class ReadError extends Error {
     super(message);
   }
 }
-export async function read(path: string, signal: AbortSignal) {
+export async function read(path: string, signal: AbortSignal, options: { coverage?: true } = {}) {
   const response = await fetch(`/cloud/api${path}`, {
     signal,
     credentials: "same-origin",
@@ -28,7 +29,8 @@ export async function read(path: string, signal: AbortSignal) {
       response.status,
     );
   }
-  return response.json();
+  const body = await response.json();
+  return options.coverage ? normalizeReadCoverage(body, response.headers.get("X-Sessions-Read-Incomplete")) : body;
 }
 export async function getAccount(signal: AbortSignal) {
   const body = await read("/auth/session?renew=0", signal);
@@ -46,6 +48,7 @@ export async function getSessions(
     await read(
       `/v1/workspaces/${encodeURIComponent(workspace)}/sessions?${query}`,
       signal,
+      { coverage: true },
     ),
   );
   if (page.error)

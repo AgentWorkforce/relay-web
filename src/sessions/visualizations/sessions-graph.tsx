@@ -14,6 +14,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Button } from "../../shell/ui";
+import { mergeReadCoverage, type ReadCoverage } from "../../api/read-coverage";
 import { WorkspaceViewSlot } from "../../shell/view-slots";
 import {
   fetchSessionPage,
@@ -171,6 +172,7 @@ export function SessionsGraph({
 }: Props) {
   const [rows, setRows] = useState<SessionRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [incomplete, setIncomplete] = useState<ReadCoverage | undefined>();
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState(false);
@@ -260,6 +262,7 @@ export function SessionsGraph({
         return [...items.values()];
       });
       setNextCursor(page.nextCursor);
+      setIncomplete(current => cursor ? mergeReadCoverage(current, page.incomplete) : page.incomplete);
       if (!cursor) setLastRefreshAt(Date.now());
       setLoaded(true);
 
@@ -302,6 +305,7 @@ export function SessionsGraph({
       activeControllers.clear();
       setBlocked(true);
       setRows([]);
+      setIncomplete(undefined);
       setEvidence([]);
       setSelected(null);
       setSelectedHandoffId(null);
@@ -385,6 +389,7 @@ export function SessionsGraph({
     controllers.current.forEach((controller) => controller.abort());
     controllers.current.clear();
     setRows([]);
+    setIncomplete(undefined);
     setEvidence([]);
     setSelectedHandoffId(null);
     setNextCursor(null);
@@ -999,6 +1004,11 @@ export function SessionsGraph({
           <RefreshCw size={13} /> Refresh
         </Button>
       </div>
+      {incomplete && !failure && !blocked && (
+        <div className={styles.notice} role="status">
+          Some session history is unavailable. Results may be incomplete. Refresh sessions to try again.
+        </div>
+      )}
       {requestedFocusMissing && (
         <div className={styles.notice} role="status">
           {contextualLoading
@@ -1051,7 +1061,7 @@ export function SessionsGraph({
         !requestedFocusMissing &&
         !failure && (
           <div className={styles.empty}>
-            No recorded sessions in this workspace.
+            {incomplete ? "No results in the available session history. Other sessions may be missing." : "No recorded sessions in this workspace."}
           </div>
         )}
       {loaded &&
