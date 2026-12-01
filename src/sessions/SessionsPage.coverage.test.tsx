@@ -155,20 +155,47 @@ it.each([
   { filter: "project:repo", field: "project", option: "Other repo", facetPartial: true },
 ])("changing $field pick scopes table coverage separately from facet coverage (facetPartial=$facetPartial)", async ({ filter, field, option, facetPartial }) => {
   const first = { ...row, projectId: "repo", project: { name: "Repo" } };
-  const second = { ...row, sessionId: "second-session", title: "needle second session", source: "gemini",
+  const second = { ...row, sessionId: "second-session", title: "needle available second session", source: "gemini",
     projectId: "other-repo", project: { name: "Other repo" } };
+  const parameter = field === "harness" ? "source" : "project";
+  const otherParameter = field === "harness" ? "project" : "source";
+  const firstPick = field === "harness" ? "codex" : "repo";
+  const secondPick = field === "harness" ? "gemini" : "other-repo";
+  let bootstrapReturned = false;
+  let facetReturned = false;
+  let finishFirst: ((response: Response) => void) | undefined;
+  let finishSecond: ((response: Response) => void) | undefined;
   const calls = route(url => {
-    const pick = url.searchParams.get(field === "harness" ? "source" : "project");
-    const firstPick = pick === "codex" || pick === "repo";
-    return Response.json({ ...empty, items: pick ? [firstPick ? first : second] : [first, second],
-      ...(firstPick || (!pick && facetPartial) ? { incomplete: partial } : {}) });
+    const pick = url.searchParams.get(parameter);
+    if (pick === firstPick) return new Promise<Response>(resolve => { finishFirst = resolve; });
+    if (pick === secondPick) return new Promise<Response>(resolve => { finishSecond = resolve; });
+    // Project IDs are first learned from an unfiltered table response. That
+    // bootstrap is complete and distinct from the later unfiltered facet query.
+    if (field === "project" && !bootstrapReturned) {
+      bootstrapReturned = true;
+      return Response.json({ ...empty, items: [first, second] });
+    }
+    facetReturned = true;
+    return Response.json({ ...empty, items: [first, second], ...(facetPartial ? { incomplete: partial } : {}) });
   });
   render(show(`needle ${filter}`));
-  expect(await screen.findByText(notice)).toBeVisible();
+  await waitFor(() => { expect(finishFirst).toBeDefined(); expect(facetReturned).toBe(true); });
+  expect(calls.some(url => url.searchParams.get(parameter) === firstPick
+    && !url.searchParams.has(otherParameter) && url.searchParams.get("q") === "needle")).toBe(true);
+  expect(screen.queryByRole("link", { name: /needle first response/ })).not.toBeInTheDocument();
+  await act(async () => finishFirst!(Response.json({ ...empty,
+    items: [{ ...first, title: "needle first response" }], incomplete: partial })));
+  expect(await screen.findByRole("link", { name: /needle first response/ })).toBeVisible();
+  expect(screen.getByText(notice)).toBeVisible();
+  const beforePick = calls.length;
   fireEvent.click(await within(screen.getByRole("group", { name: `Filter by ${field}` })).findByRole("button", { name: option }));
-  expect(await screen.findByRole("link", { name: /needle second session/ })).toBeVisible();
-  expect(calls.some(url => url.searchParams.get(field === "harness" ? "source" : "project")
-    === (field === "harness" ? "gemini" : "other-repo") && url.searchParams.get("q") === "needle")).toBe(true);
+  await waitFor(() => expect(finishSecond).toBeDefined());
+  expect(calls.slice(beforePick).some(url => url.searchParams.get(parameter) === secondPick
+    && !url.searchParams.has(otherParameter) && url.searchParams.get("q") === "needle")).toBe(true);
+  expect(screen.queryByRole("link", { name: /needle second response/ })).not.toBeInTheDocument();
+  await act(async () => finishSecond!(Response.json({ ...empty,
+    items: [{ ...second, title: "needle second response" }] })));
+  expect(await screen.findByRole("link", { name: /needle second response/ })).toBeVisible();
   if (facetPartial) expect(screen.getByText(notice)).toBeVisible();
   else await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
 });
