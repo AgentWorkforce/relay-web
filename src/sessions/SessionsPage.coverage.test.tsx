@@ -94,3 +94,51 @@ it("malformed coverage shows a safe read error without claiming a complete empty
   expect(screen.queryByText(notice)).not.toBeInTheDocument();
   expect(screen.queryByText(/No sessions yet|No sessions match|0 sessions/)).not.toBeInTheDocument();
 });
+
+
+it.each(["harness:codex", "project:repo"])("clearing %s retains partial facet-cursor coverage until a fresh retry", async filter => {
+  let removed = false;
+  const calls = route(url => {
+    const narrowed = url.searchParams.has("source") || url.searchParams.has("project");
+    if (url.searchParams.has("cursor")) return Response.json(narrowed ? empty : { ...empty,
+      items: [{ ...row, sessionId: "facet-only-session", source: "claude", projectId: "other-repo" }], incomplete: partial });
+    return Response.json({ ...empty, items: [{ ...row, projectId: "repo" }],
+      nextCursor: removed ? null : narrowed ? "list-next" : "facet-next" });
+  });
+  render(show(filter));
+  fireEvent.click(await screen.findByRole("button", { name: "Older sessions" }));
+  expect(await screen.findByText(notice)).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Older sessions" })).not.toBeInTheDocument());
+  const beforeClear = calls.length;
+  removed = true;
+  fireEvent.click(screen.getByRole("button", { name: `Remove filter ${filter}` }));
+  await waitFor(() => expect(calls.length).toBeGreaterThan(beforeClear));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Retry results" })).toBeEnabled());
+  expect(screen.getByText(notice)).toBeVisible();
+  expect(screen.getByText("1 session loaded")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Retry results" }));
+  await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
+  expect(screen.getByText("1 session")).toBeVisible();
+});
+
+
+it("replaces retained facet coverage on workspace change and ignores an old facet cursor response", async () => {
+  let finishFacet: ((response: Response) => void) | undefined;
+  route(url => {
+    if (url.pathname.includes("other-workspace")) return Response.json({ ...empty, items: [row] });
+    const narrowed = url.searchParams.has("source");
+    if (url.searchParams.has("cursor")) return narrowed ? Response.json(empty)
+      : new Promise<Response>(resolve => { finishFacet = resolve; });
+    return Response.json({ ...empty, items: [row], nextCursor: narrowed ? "list-next" : "facet-next",
+      ...(narrowed ? {} : { incomplete: partial }) });
+  });
+  const view = render(show("harness:codex"));
+  expect(await screen.findByText(notice)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Older sessions" }));
+  await waitFor(() => expect(finishFacet).toBeDefined());
+  view.rerender(show("harness:codex", "other-workspace"));
+  await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
+  await act(async () => finishFacet!(Response.json({ ...empty, incomplete: partial })));
+  expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  expect(screen.getByText("1 session")).toBeVisible();
+});

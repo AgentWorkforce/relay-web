@@ -25,7 +25,8 @@ it("a partial empty cursor page remains visible when graph pagination finishes",
     ? { ...empty, incomplete: partial }
     : { ...empty, nextCursor: "next" })));
   show(); fireEvent.click(await screen.findByRole("button", { name: "Load more sessions" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Load more sessions" })).not.toBeInTheDocument());
-  expect(screen.getByText(notice)).toBeVisible();
+  expect(await screen.findByText(notice)).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Loading…" })).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: "Load more sessions" })).not.toBeInTheDocument();
   expect(screen.queryByText("No recorded sessions in this workspace.")).not.toBeInTheDocument();
 });

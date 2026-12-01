@@ -81,3 +81,29 @@ it("partial source discovery cannot claim that a source-less session is absent o
   found = true;
   expect(await findSessionSources("w", "s", signal())).toMatchObject({ matches: [{ source: "codex" }], complete: false });
 });
+
+
+it.each(["malformed", "conflicting"])("%s list coverage is fatal even when a known source probe finds a match", async mode => {
+  const { findSessionSources } = await import("../sessions/api");
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+    const url = new URL(String(input), "https://example.test");
+    if (url.pathname.endsWith("/activity")) return Response.json({ days: [] });
+    if (url.pathname.endsWith("/sessions")) return Response.json({ ...empty,
+      incomplete: { reason: mode === "malformed" ? "private-unknown" : "session_partial" } },
+      { headers: mode === "conflicting" ? { "X-Sessions-Read-Incomplete": "session_partial_unbounded" } : {} });
+    return Response.json({ events: url.searchParams.get("source") === "codex"
+      ? [{ eventId: "e", ts: "2026-11-01T00:00:00Z" }] : [] });
+  }));
+  await expect(findSessionSources("w", "s", signal())).rejects.toBeInstanceOf(ReadCoverageError);
+});
+
+it("an expired sign-in still wins over malformed source-discovery coverage", async () => {
+  const { findSessionSources } = await import("../sessions/api");
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+    const url = new URL(String(input), "https://example.test");
+    if (url.pathname.endsWith("/activity")) return Response.json({ days: [] });
+    if (url.pathname.endsWith("/sessions")) return Response.json({ ...empty, incomplete: { reason: "private-unknown" } });
+    return Response.json({}, { status: 401 });
+  }));
+  await expect(findSessionSources("w", "s", signal())).rejects.toBeInstanceOf(SignedOut);
+});

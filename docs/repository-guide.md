@@ -157,7 +157,9 @@ that hides it. Responses without an indicator keep their existing shape.
 The list shows a partial-results notice, counts loaded sessions, and offers **Retry
 results** without changing the query. An empty partial page says that other sessions
 may be missing. Any partial list or facet page keeps the result set partial across
-cursor pages until a fresh retry. The opt-in work graph follows the same coverage
+cursor pages until a fresh retry. Retained filter options keep their coverage
+when the last project/harness pick is cleared; a fresh query/retry replaces both.
+The opt-in work graph follows the same coverage
 rule, and source-less session discovery cannot claim exhaustive absence from a
 partial list. These indicators do not fix project-filter backend support or prove
 that all history is searchable.
