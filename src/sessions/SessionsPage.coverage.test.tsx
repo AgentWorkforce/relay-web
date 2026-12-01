@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionsPage } from "./SessionsPage";
 
@@ -105,14 +105,18 @@ it.each(["harness:codex", "project:repo"])("clearing %s retains partial facet-cu
     return Response.json({ ...empty, items: [{ ...row, projectId: "repo" }],
       nextCursor: removed ? null : narrowed ? "list-next" : "facet-next" });
   });
-  render(show(filter));
+  render(show(`needle ${filter}`));
   fireEvent.click(await screen.findByRole("button", { name: "Older sessions" }));
   expect(await screen.findByText(notice)).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Older sessions" })).not.toBeInTheDocument());
+  expect(calls.some(url => url.searchParams.get("q") === "needle"
+    && (url.searchParams.has("source") || url.searchParams.has("project")))).toBe(true);
   const beforeClear = calls.length;
   removed = true;
   fireEvent.click(screen.getByRole("button", { name: `Remove filter ${filter}` }));
   await waitFor(() => expect(calls.length).toBeGreaterThan(beforeClear));
+  expect(calls.slice(beforeClear).every(url => !url.searchParams.has("source")
+    && !url.searchParams.has("project") && url.searchParams.get("q") === "needle")).toBe(true);
   await waitFor(() => expect(screen.getByRole("button", { name: "Retry results" })).toBeEnabled());
   expect(screen.getByText(notice)).toBeVisible();
   expect(screen.getByText("1 session loaded")).toBeVisible();
@@ -141,4 +145,30 @@ it("replaces retained facet coverage on workspace change and ignores an old face
   await act(async () => finishFacet!(Response.json({ ...empty, incomplete: partial })));
   expect(screen.queryByText(notice)).not.toBeInTheDocument();
   expect(screen.getByText("1 session")).toBeVisible();
+});
+
+
+it.each([
+  { filter: "harness:codex", field: "harness", option: "Gemini CLI", facetPartial: false },
+  { filter: "project:repo", field: "project", option: "Other repo", facetPartial: false },
+  { filter: "harness:codex", field: "harness", option: "Gemini CLI", facetPartial: true },
+  { filter: "project:repo", field: "project", option: "Other repo", facetPartial: true },
+])("changing $field pick scopes table coverage separately from facet coverage (facetPartial=$facetPartial)", async ({ filter, field, option, facetPartial }) => {
+  const first = { ...row, projectId: "repo", project: { name: "Repo" } };
+  const second = { ...row, sessionId: "second-session", title: "needle second session", source: "gemini",
+    projectId: "other-repo", project: { name: "Other repo" } };
+  const calls = route(url => {
+    const pick = url.searchParams.get(field === "harness" ? "source" : "project");
+    const firstPick = pick === "codex" || pick === "repo";
+    return Response.json({ ...empty, items: pick ? [firstPick ? first : second] : [first, second],
+      ...(firstPick || (!pick && facetPartial) ? { incomplete: partial } : {}) });
+  });
+  render(show(`needle ${filter}`));
+  expect(await screen.findByText(notice)).toBeVisible();
+  fireEvent.click(await within(screen.getByRole("group", { name: `Filter by ${field}` })).findByRole("button", { name: option }));
+  expect(await screen.findByRole("link", { name: /needle second session/ })).toBeVisible();
+  expect(calls.some(url => url.searchParams.get(field === "harness" ? "source" : "project")
+    === (field === "harness" ? "gemini" : "other-repo") && url.searchParams.get("q") === "needle")).toBe(true);
+  if (facetPartial) expect(screen.getByText(notice)).toBeVisible();
+  else await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
 });

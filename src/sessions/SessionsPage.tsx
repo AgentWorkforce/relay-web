@@ -618,9 +618,11 @@ function SessionList({
       : []),
     ...(page.stale ? [] : rows),
   ];
+  // Retained facet coverage belongs to the unfiltered facet query, not an
+  // individual project/harness pick. The current table keeps its own coverage.
   const incomingCoverage = mergeReadCoverage(
     ...(narrowed && !base.stale ? [base.data?.incomplete, baseExtra?.incomplete] : []),
-    ...(page.stale ? [] : [page.data?.incomplete, extra?.incomplete]),
+    ...(!narrowed && !page.stale ? [page.data?.incomplete, extra?.incomplete] : []),
   );
   // Later pages win for a session seen twice (the list after the facet page).
   const latest = new Map(incoming.map((row) => [sessionKey(row), row]));
