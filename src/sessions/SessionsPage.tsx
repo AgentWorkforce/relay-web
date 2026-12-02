@@ -76,7 +76,7 @@ import {
   sessionHref,
   type SessionTab,
 } from "./route";
-import { SignedOut } from "../api/client";
+import { ReadError, SignedOut } from "../api/client";
 import { InitialsAvatar } from "../shell/account-menu";
 import { useShellAccount } from "../shell/shell";
 import { Button, buttonClass, Skeleton } from "../shell/ui";
@@ -664,6 +664,8 @@ function SessionList({
     : Date.parse(new Date().toISOString());
   const busy = page.loading || moreBusy;
   const error = page.error ?? moreError;
+  const searchNotReady = error instanceof ReadError && error.status === 501
+    && (error.code === "session_partial" || error.code === "session_partial_unbounded");
   const incomplete = mergeReadCoverage(
     // Facet options survive clearing the last project/harness pick. Their
     // coverage must survive too, until both are replaced by a fresh scope.
@@ -890,13 +892,20 @@ function SessionList({
       )}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3">
-          <p>{error instanceof SignedOut ? "Taking you to sign in…" : error.message}</p>
+          <p>{error instanceof SignedOut ? "Taking you to sign in…"
+            : searchNotReady ? "Some session history isn’t ready for search. Browse sessions or retry."
+            : error.message}</p>
           {!(error instanceof SignedOut) && (
             <>
               <Button variant="outline" size="sm" disabled={busy} onClick={() => {
                 if (moreError) void loadMore();
                 else setReload((value) => value + 1);
               }}>Retry</Button>
+              {searchNotReady && liveQuery.trim() && (
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => onQuery("")}>
+                  Browse all sessions
+                </Button>
+              )}
               {filters.agent && (
                 <Button variant="ghost" size="sm" onClick={() => onQuery(clearAgentFilters(liveQuery))}>
                   Clear agent filter
