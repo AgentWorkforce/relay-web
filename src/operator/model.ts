@@ -86,8 +86,11 @@ export const busiestProjects = (rows: SessionRow[], limit: number) =>
     .sort((a, b) => b.rows.length - a.rows.length || time(b.lastTs) - time(a.lastTs))
     .slice(0, limit);
 
-/** Search text for reads that take no agent filter: `@name` is searched as plain words. */
-export const withoutAgentTokens = (q: string) => q.replace(/(^|\s)@+(?=\S)/g, "$1");
+/**
+ * Whether a search names an agent (`@name`). The session list may read that as an
+ * agent filter while daily activity cannot, so the two would count different sessions.
+ */
+export const hasAgentToken = (q: string) => /(?:^|\s)@\S/.test(q);
 
 export type TokenDay = {
   date: string;

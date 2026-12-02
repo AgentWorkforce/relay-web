@@ -26,7 +26,7 @@ import {
   periodRange,
   recordedTask,
   tokensByDay,
-  withoutAgentTokens,
+  hasAgentToken,
   type Period,
 } from "./model";
 import "./operator.css";
@@ -98,8 +98,10 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
     ...(await listSessions(workspace.id, filters, null, signal)),
     fetchedAt: new Date().toISOString(),
   }));
-  const activity = useLoad(range ? `activity:${scope}` : null, (signal) =>
-    sessionActivity(workspace.id, { ...range!, ...(withoutAgentTokens(query).trim() ? { q: withoutAgentTokens(query).trim() } : {}) }, signal),
+  // Daily activity has no agent filter; for an @agent search it would count other sessions.
+  const agentSearch = hasAgentToken(query);
+  const activity = useLoad(range && !agentSearch ? `activity:${scope}` : null, (signal) =>
+    sessionActivity(workspace.id, { ...range!, ...(query ? { q: query } : {}) }, signal),
   );
   const [extra, setExtra] = useState<{ scope: string; page: SessionPage } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -219,7 +221,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
             </p>
           )}
           {tab === "tasks" && <TasksTab rows={rows} partial={partial} workspaceId={workspace.id} now={Date.parse(first.data.now ?? "") || Date.parse(first.data.fetchedAt)} onInspect={setSelected} />}
-          {tab === "report" && <ReportTab rows={rows} partial={partial} activity={activity} />}
+          {tab === "report" && <ReportTab rows={rows} partial={partial} activity={activity} agentSearch={agentSearch} />}
           {tab === "usage" && <UsageTab rows={rows} partial={partial} />}
           {cursor && (
             <Button variant="outline" onClick={loadMore} disabled={pending === scope}>
@@ -384,9 +386,11 @@ function ReportTab({
   rows,
   partial,
   activity,
+  agentSearch,
 }: {
   rows: SessionRow[];
   partial: boolean;
+  agentSearch: boolean;
   activity: { data?: { date: string; conversations: number }[]; error: Error | null; loading: boolean };
 }) {
   const figures = coverage(rows);
@@ -403,7 +407,8 @@ function ReportTab({
       <div className="operator-section-heading"><h2>Sessions per day</h2><p>Workspace activity read for this period</p></div>
       {activity.loading && <p role="status" className="operator-note">Loading daily activity…</p>}
       {activity.error && <p role="status" className="operator-note">Daily activity is unavailable for this period.</p>}
-      {!activity.loading && !activity.error && !activity.data && <p className="operator-note">Pick a bounded period to see daily activity.</p>}
+      {agentSearch && <p className="operator-note">Daily activity isn&apos;t available for agent (@name) searches. Clear the agent from the search to see it.</p>}
+      {!agentSearch && !activity.loading && !activity.error && !activity.data && <p className="operator-note">Pick a bounded period to see daily activity.</p>}
       {activity.data && (days.length
         ? <Bars label="Sessions per day" entries={days.map((day) => ({ name: shortDay(day.date), value: day.conversations }))} />
         : <p className="operator-note">No sessions recorded on any day in this period.</p>)}

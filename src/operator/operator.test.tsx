@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperatorPage } from "./operator-page";
 import { AskChat } from "./ask-chat";
 import { askSkip, SkipUnavailable } from "./skip-api";
-import { busiestProjects, coverage, groupByProject, periodRange, PERIODS, tokensByDay, withoutAgentTokens } from "./model";
+import { busiestProjects, coverage, groupByProject, periodRange, PERIODS, tokensByDay, hasAgentToken } from "./model";
 import { sessionRow } from "../sessions/data";
 
 const account = {
@@ -83,8 +83,9 @@ describe("operator model", () => {
     expect(groupByProject([a, b, c]).map((g) => [g.name, g.rows.length])).toEqual([["app", 2], ["app", 1]]);
     expect(busiestProjects([a, b, c, recent], 1)[0]!.key).toBe("id:p2");
   });
-  it("searches @name as plain words for reads without an agent filter", () => {
-    expect(withoutAgentTokens("@reviewer fix @@ci now")).toBe("reviewer fix ci now");
+  it("detects agent (@name) searches", () => {
+    expect(hasAgentToken("fix @builder now")).toBe(true);
+    expect(hasAgentToken("email a@b.c")).toBe(false);
   });
   it("derives UTC day windows", () => {
     expect(periodRange(PERIODS[0]!, Date.parse("2026-12-01T05:00:00Z"))).toEqual({ first: "2026-11-25", last: "2026-12-01" });
@@ -112,6 +113,19 @@ it("shows a stale recorded active state as Idle", async () => {
   const row = link.closest('[role="row"]') as HTMLElement;
   expect(within(row).getByText("Idle")).toBeVisible();
   expect(within(row).queryByText("Active")).toBeNull();
+});
+
+it("does not read daily activity for an agent search", async () => {
+  const requests = transport(() => Response.json(page));
+  render(<OperatorPage />);
+  await screen.findByRole("link", { name: "Fix the search filter" });
+  fireEvent.change(screen.getByPlaceholderText("Search recorded work"), { target: { value: "@builder" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  fireEvent.click(screen.getByRole("button", { name: "Report" }));
+  expect(await screen.findByText(/isn.t available for agent \(@name\) searches/)).toBeVisible();
+  const lists = requests.filter((url) => url.pathname.endsWith("/sessions"));
+  expect(lists.at(-1)?.searchParams.get("q")).toBe("@builder");
+  expect(requests.filter((url) => url.pathname.endsWith("/activity")).every((url) => !url.searchParams.get("q"))).toBe(true);
 });
 
 it("labels usage as a lower bound and never shows a cost", async () => {
