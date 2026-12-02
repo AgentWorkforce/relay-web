@@ -1,0 +1,426 @@
+// Operator view on the existing hosted /cloud/api reads: the signed-in
+// account's current workspace, its paginated session list, daily activity
+// and recorded summaries. Layout follows the operator design (Tasks, Report,
+// Usage, Ask); figures cover loaded records only and say so.
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { FolderOpen, RefreshCw, Search } from "lucide-react";
+import { getAccount, SignedOut } from "../api/client";
+import { mergeReadCoverage } from "../api/read-coverage";
+import { loginHref, redirectBrowser } from "../app-path";
+import { listSessions, sessionActivity, type ListFilters, type SessionPage } from "../sessions/api";
+import { harnessName, sessionKey, type SessionRow } from "../sessions/data";
+import { SessionModelSummary } from "../sessions/model-summary";
+import { sessionHref } from "../sessions/route";
+import { useLoad } from "../sessions/use-load";
+import { useSessionSummary } from "../sessions/use-session-summary";
+import { Button, ButtonLink, Input } from "../shell/ui";
+import { AskChat } from "./ask-chat";
+import {
+  compact,
+  count,
+  coverage,
+  dedupeRows,
+  groupByProject,
+  PERIODS,
+  periodRange,
+  recordedTask,
+  tokensByDay,
+  type Period,
+} from "./model";
+import "./operator.css";
+
+const TABS = [
+  ["tasks", "Tasks"],
+  ["report", "Report"],
+  ["usage", "Usage"],
+  ["ask", "Ask"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+const when = (value: string | null) =>
+  value && Number.isFinite(Date.parse(value))
+    ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    : "Not recorded";
+const shortDay = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+
+export function OperatorPage() {
+  const [attempt, setAttempt] = useState(0);
+  const account = useLoad(`operator-account:${attempt}`, getAccount);
+  useEffect(() => {
+    if (account.error instanceof SignedOut) redirectBrowser(loginHref());
+  }, [account.error]);
+  if (account.error)
+    return (
+      <div className="operator-view">
+        <p role="alert">
+          {account.error instanceof SignedOut ? "Taking you to sign in…" : "Could not load your workspace."}
+        </p>
+        <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Retry workspace</Button>
+      </div>
+    );
+  if (!account.data) return <div className="operator-view" role="status">Loading your workspace…</div>;
+  const workspace = account.data.currentWorkspace;
+  if (!workspace)
+    return (
+      <div className="operator-view">
+        <h1>Operator</h1>
+        <p>Choose a workspace to see its recorded work.</p>
+      </div>
+    );
+  return (
+    <WorkspaceOperator
+      key={JSON.stringify([account.data.user.id, workspace.id])}
+      accountId={account.data.user.id}
+      workspace={workspace}
+    />
+  );
+}
+
+function WorkspaceOperator({ accountId, workspace }: { accountId: string; workspace: { id: string; name: string } }) {
+  const [tab, setTab] = useState<Tab>("tasks");
+  const [period, setPeriod] = useState<Period>(PERIODS[1]!);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState<SessionRow | null>(null);
+  // The window is fixed when the filters change, not on every render.
+  const [anchor, setAnchor] = useState(() => Date.now());
+  const range = periodRange(period, anchor);
+  const filters: ListFilters = {
+    ...(query ? { q: query } : {}),
+    ...(range ? { since: `${range.first}T00:00:00.000Z`, until: `${range.last}T23:59:59.999Z` } : {}),
+  };
+  const scope = JSON.stringify([accountId, workspace.id, query, period.key, anchor, attempt]);
+  const first = useLoad(scope, async (signal) => ({
+    ...(await listSessions(workspace.id, filters, null, signal)),
+    fetchedAt: new Date().toISOString(),
+  }));
+  const activity = useLoad(range ? `activity:${scope}` : null, (signal) =>
+    sessionActivity(workspace.id, { ...range!, ...(query ? { q: query } : {}) }, signal),
+  );
+  const [extra, setExtra] = useState<{ scope: string; page: SessionPage } | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    controller.current?.abort();
+    controller.current = null;
+  }, [scope]);
+  useEffect(() => {
+    if (first.error instanceof SignedOut) redirectBrowser(loginHref());
+  }, [first.error]);
+
+  const more = extra?.scope === scope ? extra.page : null;
+  const rows = dedupeRows([...(first.data?.items ?? []), ...(more?.items ?? [])]);
+  const cursor = more ? more.nextCursor : first.data?.nextCursor ?? null;
+  const incomplete = mergeReadCoverage(first.data?.incomplete, more?.incomplete);
+  const partial = Boolean(cursor || incomplete);
+  const selectedCurrent = selected && rows.find((row) => sessionKey(row) === sessionKey(selected));
+
+  async function loadMore() {
+    if (!cursor || controller.current || !first.data) return;
+    const request = new AbortController();
+    controller.current = request;
+    setPending(scope);
+    setMoreError(null);
+    try {
+      const page = await listSessions(workspace.id, filters, cursor, request.signal);
+      if (request.signal.aborted) return;
+      setExtra({
+        scope,
+        page: {
+          ...page,
+          items: dedupeRows([...(more?.items ?? []), ...page.items]),
+          incomplete: mergeReadCoverage(more?.incomplete, page.incomplete),
+        },
+      });
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (error instanceof SignedOut) redirectBrowser(loginHref());
+      else setMoreError("Could not load more sessions. The loaded records remain available.");
+    } finally {
+      if (controller.current === request) {
+        controller.current = null;
+        setPending(null);
+      }
+    }
+  }
+  function search(event: FormEvent) {
+    event.preventDefault();
+    setQuery(draft.trim());
+    setAnchor(Date.now());
+  }
+  function choosePeriod(key: string) {
+    setPeriod(PERIODS.find((p) => p.key === key) ?? PERIODS[1]!);
+    setAnchor(Date.now());
+  }
+
+  return (
+    <div className="operator-view">
+      <header className="operator-head">
+        <div>
+          <p className="operator-eyebrow">{workspace.name}</p>
+          <h1>Operator</h1>
+          <p className="operator-muted">What your agents worked on, from the sessions this workspace recorded.</p>
+        </div>
+        <div className="operator-head-actions">
+          {first.data && <span className="operator-fresh">Read {when(first.data.fetchedAt)}</span>}
+          <label className="operator-period">
+            <span className="sr-only">Period</span>
+            <select value={period.key} onChange={(event) => choosePeriod(event.target.value)}>
+              {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+            </select>
+          </label>
+          <Button variant="outline" onClick={() => { setAttempt((n) => n + 1); setAnchor(Date.now()); }} disabled={first.loading}>
+            <RefreshCw size={15} aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
+      </header>
+
+      <nav className="operator-tabs" aria-label="Operator views">
+        {TABS.map(([key, title]) => (
+          <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>
+            {title}
+          </button>
+        ))}
+      </nav>
+
+      {tab !== "ask" && (
+        <form onSubmit={search} className="operator-filters" role="search">
+          <label>
+            <span className="sr-only">Search recorded work</span>
+            <Input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Search recorded work" />
+          </label>
+          <Button variant="outline" type="submit"><Search size={15} aria-hidden="true" />Search</Button>
+          {query && <Button variant="ghost" onClick={() => { setDraft(""); setQuery(""); setAnchor(Date.now()); }}>Clear</Button>}
+        </form>
+      )}
+
+      {tab !== "ask" && first.loading && <p role="status" className="operator-notice">Loading recorded work…</p>}
+      {tab !== "ask" && first.error && (
+        <div role="alert" className="operator-notice">
+          <p>{first.error instanceof SignedOut ? "Taking you to sign in…" : "Could not load recorded work. Try refreshing the view."}</p>
+          <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+        </div>
+      )}
+      {tab !== "ask" && first.data && (
+        <>
+          <p className="operator-note">
+            {rows.length} sessions loaded{cursor ? " · more records available" : ""} ·{" "}
+            {range ? `${shortDay(range.first)} – ${shortDay(range.last)} UTC` : "all recorded history"}
+            {first.data.now ? ` · backend clock ${when(first.data.now)}` : ""}
+          </p>
+          {incomplete && (
+            <p role="status" className="operator-notice">
+              Some session history is unavailable. Results and figures may be incomplete.
+            </p>
+          )}
+          {tab === "tasks" && <TasksTab rows={rows} partial={partial} workspaceId={workspace.id} onInspect={setSelected} />}
+          {tab === "report" && <ReportTab rows={rows} partial={partial} activity={activity} />}
+          {tab === "usage" && <UsageTab rows={rows} partial={partial} />}
+          {cursor && (
+            <Button variant="outline" onClick={loadMore} disabled={pending === scope}>
+              {pending === scope ? "Loading more…" : "Load more sessions"}
+            </Button>
+          )}
+          {moreError && <p role="alert">{moreError}</p>}
+        </>
+      )}
+      <div hidden={tab !== "ask"}>
+        <AskChat key={JSON.stringify([accountId, workspace.id])} workspaceId={workspace.id} workspaceName={workspace.name} />
+      </div>
+
+      {selectedCurrent && tab === "tasks" && (
+        <section className="operator-evidence" aria-label="Selected session evidence">
+          <div className="operator-section-heading">
+            <h2>{recordedTask(selectedCurrent) ?? "Untitled session"}</h2>
+            <Button variant="ghost" onClick={() => setSelected(null)}>Close</Button>
+          </div>
+          <p className="operator-note">
+            {harnessName(selectedCurrent.source)} · first recorded {when(selectedCurrent.firstTs)} · last recorded{" "}
+            {when(selectedCurrent.lastTs)}
+          </p>
+          <RecordedSummary key={sessionKey(selectedCurrent)} row={selectedCurrent} accountId={accountId} workspaceId={workspace.id} />
+          <p className="operator-note">A recorded session summary, not verified business impact.</p>
+          <ButtonLink
+            variant="outline"
+            href={sessionHref(selectedCurrent.sessionId, selectedCurrent.source, null, null, workspace.id)}
+          >
+            Open session
+          </ButtonLink>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function RecordedSummary({ row, accountId, workspaceId }: { row: SessionRow; accountId: string; workspaceId: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const result = useSessionSummary({ accountId, workspaceId, sessionId: row.sessionId, source: row.source, attempt });
+  if (result.error)
+    return (
+      <div role="status">
+        <p>Recorded summary unavailable.</p>
+        <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>Retry summary</Button>
+      </div>
+    );
+  if (!result.data) return <p role="status">Loading recorded summary…</p>;
+  if (result.data.status === "unsupported") return <p>Recorded summaries are not supported by this backend.</p>;
+  return (
+    <>
+      <SessionModelSummary summary={result.data} />
+      {result.data.status === "ready" && row.lastTs && Date.parse(result.data.builtAt) < Date.parse(row.lastTs) && (
+        <p className="operator-note">This summary predates the latest recorded activity and may be out of date.</p>
+      )}
+    </>
+  );
+}
+
+function TasksTab({
+  rows,
+  partial,
+  workspaceId,
+  onInspect,
+}: {
+  rows: SessionRow[];
+  partial: boolean;
+  workspaceId: string;
+  onInspect: (row: SessionRow) => void;
+}) {
+  const groups = groupByProject(rows);
+  const figures = coverage(rows);
+  if (!rows.length)
+    return <p className="operator-empty">{partial ? "No records in the available history. Other sessions may be missing." : "No recorded sessions match this period and search."}</p>;
+  return (
+    <section aria-label="Tasks">
+      <div className="operator-section-heading">
+        <h2>Tasks by project</h2>
+        <p>
+          {groups.length} projects · {figures.titled}/{figures.loaded} sessions with a recorded task ·{" "}
+          {figures.summarized}/{figures.loaded} with a summary
+        </p>
+      </div>
+      {groups.map((group) => (
+        <div className="operator-group" key={group.name}>
+          <div className="operator-group-head">
+            <FolderOpen size={15} aria-hidden="true" />
+            <h3>{group.name}</h3>
+            <span>
+              {group.rows.length} sessions · last activity {when(group.lastTs)}
+            </span>
+          </div>
+          <div className="operator-table" role="table" aria-label={`${group.name} tasks`}>
+            <div className="operator-row operator-row--head" role="row">
+              <span role="columnheader">Task</span>
+              <span role="columnheader">Agent</span>
+              <span role="columnheader">State</span>
+              <span role="columnheader" className="operator-num">Last activity</span>
+              <span role="columnheader" className="operator-num">Events</span>
+            </div>
+            {group.rows.map((row) => (
+              <div className="operator-row" role="row" key={sessionKey(row)}>
+                <span role="cell" className="operator-task">
+                  <a href={sessionHref(row.sessionId, row.source, null, null, workspaceId)}>
+                    {recordedTask(row) ?? "Task not recorded"}
+                  </a>
+                  <small>{row.shortSummary ?? row.summary ?? "No summary recorded."}</small>
+                  <Button variant="ghost" size="sm" onClick={() => onInspect(row)}>Inspect summary</Button>
+                </span>
+                <span role="cell">
+                  {harnessName(row.source)}
+                  <small>{row.agentName ? `@${row.agentName.replace(/^@+/, "")}` : "Agent not recorded"}</small>
+                </span>
+                <span role="cell">
+                  {row.workState ? (row.workState.status === "active" ? "Active" : row.workState.status === "idle" ? "Idle" : "Finished") : "Not recorded"}
+                </span>
+                <span role="cell" className="operator-num">{when(row.lastTs)}</span>
+                <span role="cell" className="operator-num">{count(row.eventCount)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="operator-foot">
+        Task wording is the session&apos;s recorded task title or title; this backend records no task types, so
+        sessions are grouped by recorded project. States describe agent activity, not task completion.
+      </p>
+    </section>
+  );
+}
+
+function Bars({ entries, label }: { entries: [string, number, string?][]; label: string }) {
+  const max = Math.max(1, ...entries.map((entry) => entry[1]));
+  return (
+    <div className="operator-bars" role="img" aria-label={label}>
+      {entries.map(([name, value, note]) => (
+        <div className="operator-bar" key={name}>
+          <span>{name}</span>
+          <div><i style={{ width: `${(value / max) * 100}%` }} /></div>
+          <span className="operator-num">{compact(value)}{note ? <small> {note}</small> : null}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ReportTab({
+  rows,
+  partial,
+  activity,
+}: {
+  rows: SessionRow[];
+  partial: boolean;
+  activity: { data?: { date: string; conversations: number }[]; error: Error | null; loading: boolean };
+}) {
+  const figures = coverage(rows);
+  const groups = groupByProject(rows).slice(0, 8);
+  const days = activity.data?.filter((day) => day.conversations > 0) ?? [];
+  return (
+    <section aria-label="Report">
+      <div className="operator-kpis">
+        <div><span>Sessions</span><strong>{count(figures.loaded)}</strong><small>{partial ? "Loaded so far · partial" : "Returned for this period"}</small></div>
+        <div><span>Projects</span><strong>{count(groupByProject(rows).length)}</strong><small>Recorded on loaded sessions</small></div>
+        <div><span>Recorded tasks</span><strong>{figures.titled} / {figures.loaded}</strong><small>Sessions with a task title</small></div>
+        <div><span>Events</span><strong>{figures.totalEvents === null ? "Not recorded" : compact(figures.totalEvents)}</strong><small>On {figures.events}/{figures.loaded} sessions</small></div>
+      </div>
+      <div className="operator-section-heading"><h2>Sessions per day</h2><p>Workspace activity read for this period</p></div>
+      {activity.loading && <p role="status" className="operator-note">Loading daily activity…</p>}
+      {activity.error && <p role="status" className="operator-note">Daily activity is unavailable for this period.</p>}
+      {!activity.loading && !activity.error && !activity.data && <p className="operator-note">Pick a bounded period to see daily activity.</p>}
+      {activity.data && (days.length
+        ? <Bars label="Sessions per day" entries={days.map((day) => [shortDay(day.date), day.conversations])} />
+        : <p className="operator-note">No sessions recorded on any day in this period.</p>)}
+      <div className="operator-section-heading"><h2>Most active projects</h2><p>By loaded sessions</p></div>
+      {groups.length
+        ? <Bars label="Sessions by project" entries={groups.map((group) => [group.name, group.rows.length])} />
+        : <p className="operator-note">No sessions loaded.</p>}
+      <p className="operator-foot">
+        Counts cover sessions this view loaded. Outcomes, shipped work and return on investment are not recorded by these reads.
+      </p>
+    </section>
+  );
+}
+
+function UsageTab({ rows, partial }: { rows: SessionRow[]; partial: boolean }) {
+  const figures = coverage(rows);
+  const days = tokensByDay(rows);
+  return (
+    <section aria-label="Usage">
+      <div className="operator-kpis">
+        <div><span>Input tokens</span><strong>{figures.input === null ? "Not recorded" : compact(figures.input)}</strong><small>At least · {figures.tokens}/{figures.loaded} sessions counted</small></div>
+        <div><span>Output tokens</span><strong>{figures.output === null ? "Not recorded" : compact(figures.output)}</strong><small>At least · {figures.tokens}/{figures.loaded} sessions counted</small></div>
+        <div><span>Billed cost</span><strong>Not available</strong><small>No pricing source in these reads</small></div>
+      </div>
+      <div className="operator-section-heading"><h2>Recorded tokens per day</h2><p>Lower bound · input + output by day of last activity</p></div>
+      {days.length
+        ? <Bars label="Recorded tokens per day, lower bound" entries={days.map((day) => [shortDay(day.date), day.input + day.output, day.counted < day.sessions ? `(${day.counted}/${day.sessions} counted)` : undefined])} />
+        : <p className="operator-note">No sessions with recorded activity loaded.</p>}
+      <p className="operator-foot">
+        A lower bound: each session&apos;s whole total is placed on its last active day, sessions without counters add
+        nothing{partial ? ", and more sessions remain to load" : ""}. Cache tokens and billed spend are not included.
+      </p>
+    </section>
+  );
+}

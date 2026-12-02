@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Dashboard } from "./dashboard";
+import { OperatorPage } from "./operator/operator-page";
 import { FlowsApp, parseFlowsRoute } from "./flows/flows-app";
 import { Settings } from "./admin/settings";
 import { USAGE_RANGES, type UsageRange } from "./admin/usage";
@@ -53,6 +54,8 @@ function route(hash: string) {
   if (isDownloadsLink(hash))
     return { page: "settings" as const, path: "", section: "workspace" };
   const featureHash = hash.split("?")[0] ?? hash;
+  if (featureHash === "#/operator")
+    return { page: "operator" as const, path: "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
   // Device approval (relaycontrol redirects verification_uri here).
@@ -82,6 +85,8 @@ function route(hash: string) {
 
 /** Hosted workspaceSection(): the rail and default topbar heading per route. */
 function chrome(current: ReturnType<typeof route>) {
+  if (current.page === "operator")
+    return { rail: "Agents" as const, label: "Operator" };
   if (current.page === "chief")
     return { rail: "Chief" as const, label: "Chief" };
   if (current.page === "flows") {
@@ -154,6 +159,7 @@ export function App() {
             days={"days" in current ? current.days : undefined}
           />
         )}
+        {current.page === "operator" && <OperatorPage />}
         {current.page === "sessions" && <Dashboard />}
       </Shell>
     </ProductCapabilitiesProvider>

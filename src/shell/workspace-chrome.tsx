@@ -21,6 +21,7 @@ import {
   Settings2,
   X,
   Compass,
+  LayoutList,
 } from "lucide-react";
 import { appPath } from "../app-path";
 import { fetchLoginConfig } from "../sign-in/api";
@@ -273,6 +274,7 @@ export function WorkspaceChrome({
   const lockupBrand = coBrand ? { ...brand, logo: null, custom: false } : brand;
   const views: ViewLink[] = [
     { href: appPath(), label: "Sessions", icon: SessionsIcon, rail: "Agents" },
+    { href: "#/operator", label: "Operator", icon: LayoutList, rail: "Agents" },
     ...(capabilities.flows
       ? [
           {
