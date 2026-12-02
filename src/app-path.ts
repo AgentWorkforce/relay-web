@@ -13,6 +13,7 @@ type RuntimeConfig = {
   sessionShortSummaries?: unknown;
   coordinationOverlaps?: unknown;
   analyticsEnabled?: unknown;
+  sessionWorkGroups?: unknown;
 };
 
 declare global {

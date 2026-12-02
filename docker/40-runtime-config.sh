@@ -45,6 +45,13 @@ case "$session_read_api" in
   true|false) ;;
   *) echo "40-runtime-config: DASHBOARD_SESSION_READ_API_ENABLED must be true or false" >&2; exit 1 ;;
 esac
+# The Operator page's Work groups view. Off by default even when the read API
+# serves /v1/session-intel/work-groups.
+session_work_groups="${DASHBOARD_SESSION_WORK_GROUPS_ENABLED-false}"
+case "$session_work_groups" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_SESSION_WORK_GROUPS_ENABLED must be true or false" >&2; exit 1 ;;
+esac
 session_agent_names="${DASHBOARD_SESSION_AGENT_NAMES_ENABLED-false}"
 case "$session_agent_names" in
   true|false) ;;
@@ -114,6 +121,7 @@ tmp="${target}.tmp.$$"
   printf '  analyticsEnabled: %s,\n' "$analytics_enabled"
   printf '  sessionVisualizations: %s,\n' "$session_visualizations"
   printf '  sessionReadApi: %s,\n' "$session_read_api"
+  printf '  sessionWorkGroups: %s,\n' "$session_work_groups"
   printf '  sessionAgentNames: %s,\n' "$session_agent_names"
   printf '  sessionAgentFilter: %s,\n' "$session_agent_filter"
   printf '  sessionShortSummaries: %s,\n' "$session_short_summaries"

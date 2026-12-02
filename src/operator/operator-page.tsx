@@ -15,6 +15,8 @@ import { useLoad } from "../sessions/use-load";
 import { useSessionSummary } from "../sessions/use-session-summary";
 import { Button, ButtonLink, Input } from "../shell/ui";
 import { AskChat } from "./ask-chat";
+import { workGroupsViewEnabled } from "./work-groups-api";
+import { WorkGroupsTab } from "./work-groups-tab";
 import {
   busiestProjects,
   compact,
@@ -33,11 +35,14 @@ import "./operator.css";
 
 const TABS = [
   ["tasks", "Tasks"],
+  ["groups", "Work groups"],
   ["report", "Report"],
   ["usage", "Usage"],
   ["ask", "Ask"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+/** Tabs built on the loaded session list; Work groups and Ask read something else. */
+const onSessions = (tab: Tab) => tab !== "ask" && tab !== "groups";
 
 const when = (value: string | null) =>
   value && Number.isFinite(Date.parse(value))
@@ -86,6 +91,9 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
   const [query, setQuery] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<SessionRow | null>(null);
+  // Decided once per workspace view: off means no tab and no work-groups request.
+  const [groupsEnabled] = useState(workGroupsViewEnabled);
+  const sessionTab = onSessions(tab);
   // The window is fixed when the filters change, not on every render.
   const [anchor, setAnchor] = useState(() => Date.now());
   const range = periodRange(period, anchor);
@@ -169,12 +177,14 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
         </div>
         <div className="operator-head-actions">
           {first.data && <span className="operator-fresh">Read {when(first.data.fetchedAt)}</span>}
-          <label className="operator-period">
-            <span className="sr-only">Period</span>
-            <select value={period.key} onChange={(event) => choosePeriod(event.target.value)}>
-              {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-            </select>
-          </label>
+          {tab !== "groups" && (
+            <label className="operator-period">
+              <span className="sr-only">Period</span>
+              <select value={period.key} onChange={(event) => choosePeriod(event.target.value)}>
+                {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+              </select>
+            </label>
+          )}
           <Button variant="outline" onClick={() => { setAttempt((n) => n + 1); setAnchor(Date.now()); }} disabled={first.loading}>
             <RefreshCw size={15} aria-hidden="true" />
             Refresh
@@ -183,14 +193,14 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
       </header>
 
       <nav className="operator-tabs" aria-label="Operator views">
-        {TABS.map(([key, title]) => (
+        {TABS.filter(([key]) => key !== "groups" || groupsEnabled).map(([key, title]) => (
           <button key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>
             {title}
           </button>
         ))}
       </nav>
 
-      {tab !== "ask" && (
+      {sessionTab && (
         <form onSubmit={search} className="operator-filters" role="search">
           <label>
             <span className="sr-only">Search recorded work</span>
@@ -201,14 +211,14 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
         </form>
       )}
 
-      {tab !== "ask" && first.loading && <p role="status" className="operator-notice">Loading recorded work…</p>}
-      {tab !== "ask" && first.error && (
+      {sessionTab && first.loading && <p role="status" className="operator-notice">Loading recorded work…</p>}
+      {sessionTab && first.error && (
         <div role="alert" className="operator-notice">
           <p>{first.error instanceof SignedOut ? "Taking you to sign in…" : "Could not load recorded work. Try refreshing the view."}</p>
           <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
         </div>
       )}
-      {tab !== "ask" && first.data && (
+      {sessionTab && first.data && (
         <>
           <p className="operator-note">
             {rows.length} sessions loaded{cursor ? " · more records available" : ""} ·{" "}
@@ -230,6 +240,14 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
           )}
           {moreError?.scope === scope && <p role="alert">{moreError.message}</p>}
         </>
+      )}
+      {tab === "groups" && groupsEnabled && (
+        <WorkGroupsTab
+          accountId={accountId}
+          workspaceId={workspace.id}
+          attempt={attempt}
+          onReload={() => setAttempt((n) => n + 1)}
+        />
       )}
       <div hidden={tab !== "ask"}>
         <AskChat key={JSON.stringify([accountId, workspace.id])} workspaceId={workspace.id} workspaceName={workspace.name} />
