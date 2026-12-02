@@ -91,6 +91,15 @@ const refusedSearch = (reason: string, status = 501) => Response.json({
   message: "Private backend detail: excluded-private-session", sessions: ["excluded-private-session"],
 }, { status });
 
+it.each(["", "   "])("an already unfiltered refusal offers retry without promising a browse action (%j)", async query => {
+  route(() => refusedSearch("session_partial"));
+  render(show(query));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Some session history isn’t ready for search. Retry.");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(screen.queryByText(/Browse sessions or retry/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Browse all sessions" })).not.toBeInTheDocument();
+});
+
 it.each(["session_partial", "session_partial_unbounded"])("%s explains refused search and lets the user browse in the same workspace", async reason => {
   const calls = route(url => url.searchParams.has("q") ? refusedSearch(reason)
     : Response.json({ ...empty, items: [row] }));

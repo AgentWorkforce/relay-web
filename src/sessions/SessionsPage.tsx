@@ -666,6 +666,7 @@ function SessionList({
   const error = page.error ?? moreError;
   const searchNotReady = error instanceof ReadError && error.status === 501
     && (error.code === "session_partial" || error.code === "session_partial_unbounded");
+  const canClearSearch = liveQuery.trim().length > 0;
   const incomplete = mergeReadCoverage(
     // Facet options survive clearing the last project/harness pick. Their
     // coverage must survive too, until both are replaced by a fresh scope.
@@ -893,7 +894,7 @@ function SessionList({
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3">
           <p>{error instanceof SignedOut ? "Taking you to sign in…"
-            : searchNotReady ? "Some session history isn’t ready for search. Browse sessions or retry."
+            : searchNotReady ? `Some session history isn’t ready for search. ${canClearSearch ? "Browse sessions or retry." : "Retry."}`
             : error.message}</p>
           {!(error instanceof SignedOut) && (
             <>
@@ -901,7 +902,7 @@ function SessionList({
                 if (moreError) void loadMore();
                 else setReload((value) => value + 1);
               }}>Retry</Button>
-              {searchNotReady && liveQuery.trim() && (
+              {searchNotReady && canClearSearch && (
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => onQuery("")}>
                   Browse all sessions
                 </Button>
