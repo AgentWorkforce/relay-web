@@ -86,6 +86,8 @@ describe("operator model", () => {
   it("detects agent (@name) searches", () => {
     expect(hasAgentToken("fix @builder now")).toBe(true);
     expect(hasAgentToken("email a@b.c")).toBe(false);
+    for (const plain of ["@", "@foo,", "@a*b"]) expect(hasAgentToken(plain)).toBe(false);
+    expect(hasAgentToken("@builder@node")).toBe(true);
   });
   it("derives UTC day windows", () => {
     expect(periodRange(PERIODS[0]!, Date.parse("2026-12-01T05:00:00Z"))).toEqual({ first: "2026-11-25", last: "2026-12-01" });
@@ -126,6 +128,17 @@ it("does not read daily activity for an agent search", async () => {
   const lists = requests.filter((url) => url.pathname.endsWith("/sessions"));
   expect(lists.at(-1)?.searchParams.get("q")).toBe("@builder");
   expect(requests.filter((url) => url.pathname.endsWith("/activity")).every((url) => !url.searchParams.get("q"))).toBe(true);
+});
+
+it("asks for a bounded period too when an agent search covers all history", async () => {
+  transport(() => Response.json(page));
+  render(<OperatorPage />);
+  await screen.findByRole("link", { name: "Fix the search filter" });
+  fireEvent.change(screen.getByLabelText("Period"), { target: { value: "all" } });
+  fireEvent.change(screen.getByPlaceholderText("Search recorded work"), { target: { value: "@builder" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  fireEvent.click(screen.getByRole("button", { name: "Report" }));
+  expect(await screen.findByText(/Clear the agent from the search and choose a bounded period to see it/)).toBeVisible();
 });
 
 it("labels usage as a lower bound and never shows a cost", async () => {

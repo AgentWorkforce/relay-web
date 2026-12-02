@@ -221,7 +221,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
             </p>
           )}
           {tab === "tasks" && <TasksTab rows={rows} partial={partial} workspaceId={workspace.id} now={Date.parse(first.data.now ?? "") || Date.parse(first.data.fetchedAt)} onInspect={setSelected} />}
-          {tab === "report" && <ReportTab rows={rows} partial={partial} activity={activity} agentSearch={agentSearch} />}
+          {tab === "report" && <ReportTab rows={rows} partial={partial} activity={activity} agentSearch={agentSearch} hasRange={range !== null} />}
           {tab === "usage" && <UsageTab rows={rows} partial={partial} />}
           {cursor && (
             <Button variant="outline" onClick={loadMore} disabled={pending === scope}>
@@ -387,10 +387,12 @@ function ReportTab({
   partial,
   activity,
   agentSearch,
+  hasRange,
 }: {
   rows: SessionRow[];
   partial: boolean;
   agentSearch: boolean;
+  hasRange: boolean;
   activity: { data?: { date: string; conversations: number }[]; error: Error | null; loading: boolean };
 }) {
   const figures = coverage(rows);
@@ -407,7 +409,12 @@ function ReportTab({
       <div className="operator-section-heading"><h2>Sessions per day</h2><p>Workspace activity read for this period</p></div>
       {activity.loading && <p role="status" className="operator-note">Loading daily activity…</p>}
       {activity.error && <p role="status" className="operator-note">Daily activity is unavailable for this period.</p>}
-      {agentSearch && <p className="operator-note">Daily activity isn&apos;t available for agent (@name) searches. Clear the agent from the search to see it.</p>}
+      {agentSearch && (
+        <p className="operator-note">
+          Daily activity isn&apos;t available for agent (@name) searches. Clear the agent from the search
+          {!hasRange ? " and choose a bounded period" : ""} to see it.
+        </p>
+      )}
       {!agentSearch && !activity.loading && !activity.error && !activity.data && <p className="operator-note">Pick a bounded period to see daily activity.</p>}
       {activity.data && (days.length
         ? <Bars label="Sessions per day" entries={days.map((day) => ({ name: shortDay(day.date), value: day.conversations }))} />

@@ -3,6 +3,7 @@
 // outcomes, cost or completeness: unrecorded values stay null and every figure
 // says how many loaded rows it covers.
 import { projectName, sessionKey, type SessionRow } from "../sessions/data";
+import { queryAgents } from "../sessions/query";
 
 export const DAY_MS = 86_400_000;
 
@@ -90,7 +91,7 @@ export const busiestProjects = (rows: SessionRow[], limit: number) =>
  * Whether a search names an agent (`@name`). The session list may read that as an
  * agent filter while daily activity cannot, so the two would count different sessions.
  */
-export const hasAgentToken = (q: string) => /(?:^|\s)@\S/.test(q);
+export const hasAgentToken = (q: string) => queryAgents(q).length > 0;
 
 export type TokenDay = {
   date: string;
