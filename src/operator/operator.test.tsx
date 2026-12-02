@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperatorPage } from "./operator-page";
 import { AskChat } from "./ask-chat";
 import { askSkip, SkipUnavailable } from "./skip-api";
-import { coverage, groupByProject, periodRange, PERIODS, tokensByDay } from "./model";
+import { busiestProjects, coverage, groupByProject, periodRange, PERIODS, tokensByDay, withoutAgentTokens } from "./model";
 import { sessionRow } from "../sessions/data";
 
 const account = {
@@ -75,6 +75,17 @@ describe("operator model", () => {
       { date: "2026-12-01", sessions: 1, input: 1000, output: 200, counted: 1 },
     ]);
   });
+  it("keeps same-named projects with different IDs apart and ranks busiest by sessions", () => {
+    const a = sessionRow({ ...first, sessionId: "a", projectId: "p1", project: { name: "app" } });
+    const b = sessionRow({ ...first, sessionId: "b", projectId: "p2", project: { name: "app" } });
+    const c = sessionRow({ ...second, sessionId: "c", projectId: "p2", project: { name: "app" } });
+    const recent = sessionRow({ ...first, sessionId: "d", projectId: "p3", project: { name: "new" }, lastTs: "2026-12-02T00:00:00Z" });
+    expect(groupByProject([a, b, c]).map((g) => [g.name, g.rows.length])).toEqual([["app", 2], ["app", 1]]);
+    expect(busiestProjects([a, b, c, recent], 1)[0]!.key).toBe("id:p2");
+  });
+  it("searches @name as plain words for reads without an agent filter", () => {
+    expect(withoutAgentTokens("@reviewer fix @@ci now")).toBe("reviewer fix ci now");
+  });
   it("derives UTC day windows", () => {
     expect(periodRange(PERIODS[0]!, Date.parse("2026-12-01T05:00:00Z"))).toEqual({ first: "2026-11-25", last: "2026-12-01" });
     expect(periodRange(PERIODS[3]!, Date.now())).toBeNull();
@@ -93,6 +104,16 @@ it("reads the signed-in workspace and shows tasks grouped by project", async () 
   expect(screen.getByText(/2\/2 sessions with a recorded task/)).toBeVisible();
 });
 
+it("shows a stale recorded active state as Idle", async () => {
+  const stale = { ...first, workState: { status: "active", updatedAt: "2026-11-29T10:00:00Z" } };
+  transport(() => Response.json({ ...page, items: [stale] }));
+  render(<OperatorPage />);
+  const link = await screen.findByRole("link", { name: "Fix the search filter" });
+  const row = link.closest('[role="row"]') as HTMLElement;
+  expect(within(row).getByText("Idle")).toBeVisible();
+  expect(within(row).queryByText("Active")).toBeNull();
+});
+
 it("labels usage as a lower bound and never shows a cost", async () => {
   transport(() => Response.json(page));
   render(<OperatorPage />);
@@ -101,7 +122,8 @@ it("labels usage as a lower bound and never shows a cost", async () => {
   const usage = screen.getByRole("region", { name: "Usage" });
   expect(within(usage).getAllByText(/1\/2 sessions counted/).length).toBe(2);
   expect(within(usage).getByText("Not available")).toBeVisible();
-  expect(within(usage).getByRole("img", { name: /lower bound/ })).toBeVisible();
+  const chart = within(usage).getByRole("list", { name: /lower bound/ });
+  expect(within(chart).getByText(/input 1K · output 200/)).toBeVisible();
 });
 
 it("opens the recorded summary without inventing one", async () => {
@@ -124,5 +146,8 @@ it("maps Skip refusals to fixed messages", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 404 })));
   await expect(
     askSkip("test-workspace", [{ role: "user", content: "Hi" }], new AbortController().signal),
-  ).rejects.toBeInstanceOf(SkipUnavailable);
+  ).rejects.toSatisfy(
+    (error: unknown) =>
+      error instanceof SkipUnavailable && error.status === 404 && error.message === "Skip chat is not available on this backend.",
+  );
 });

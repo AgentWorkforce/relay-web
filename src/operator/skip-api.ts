@@ -2,7 +2,11 @@ import { z } from "zod";
 import { SignedOut } from "../api/client";
 
 // Cloud docs/skip-chat.md at 6f6cb96d. JSON works before opt-in SSE rollout.
-const messages = z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(12_000) }).strict()).min(1).max(40);
+// Questions keep the 12,000-character input limit; earlier answers may be as long as an answer.
+const messages = z.array(z.discriminatedUnion("role", [
+  z.object({ role: z.literal("user"), content: z.string().trim().min(1).max(12_000) }).strict(),
+  z.object({ role: z.literal("assistant"), content: z.string().trim().min(1).max(100_000) }).strict(),
+])).min(1).max(40);
 export type ChatMessage = z.infer<typeof messages>[number];
 const responseSchema = z.object({
   message: z.string().min(1).max(100_000),
@@ -36,7 +40,7 @@ export async function askSkip(workspace: string, conversation: ChatMessage[], si
   });
   if (response.status === 401) throw new SignedOut();
   if (!response.ok) throw new SkipUnavailable(response.status);
-  const parsed = responseSchema.safeParse(await response.json());
+  const parsed = responseSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) throw new Error("Skip returned an unreadable answer. Try again later.");
   return parsed.data;
 }

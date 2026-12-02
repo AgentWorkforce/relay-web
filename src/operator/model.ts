@@ -33,6 +33,8 @@ export const recordedTask = (row: SessionRow) =>
   row.taskTitle?.trim() || row.title?.trim() || null;
 
 export type ProjectGroup = {
+  /** Stable grouping key: the recorded project ID or key when present, else the name. */
+  key: string;
   name: string;
   rows: SessionRow[];
   /** Rows with a recorded task title or title. */
@@ -46,18 +48,26 @@ export type ProjectGroup = {
 
 const time = (value: string | null) => (value ? Date.parse(value) || 0 : 0);
 
-/** Group loaded rows by recorded project, most recent activity first. */
+/**
+ * Group loaded rows by recorded project, most recent activity first. Rows are
+ * keyed by the recorded project ID (or key) so two projects that share a
+ * display name stay separate; the name is only the label.
+ */
 export function groupByProject(rows: SessionRow[]): ProjectGroup[] {
-  const groups = new Map<string, SessionRow[]>();
+  const groups = new Map<string, { name: string; rows: SessionRow[] }>();
   for (const row of rows) {
     const name = projectName(row) || "Project not recorded";
-    groups.set(name, [...(groups.get(name) ?? []), row]);
+    const key = row.projectId ? `id:${row.projectId}` : row.projectKey ? `key:${row.projectKey}` : `name:${name}`;
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { name, rows: [row] });
   }
   return [...groups.entries()]
-    .map(([name, members]) => {
+    .map(([key, { name, rows: members }]) => {
       const ordered = [...members].sort((a, b) => time(b.lastTs) - time(a.lastTs));
       const counted = members.filter((row) => row.eventCount !== null);
       return {
+        key,
         name,
         rows: ordered,
         titled: members.filter((row) => recordedTask(row) !== null).length,
@@ -69,6 +79,15 @@ export function groupByProject(rows: SessionRow[]): ProjectGroup[] {
     })
     .sort((a, b) => time(b.lastTs) - time(a.lastTs) || b.rows.length - a.rows.length);
 }
+
+/** Projects with the most loaded sessions first (ties: most recent activity). */
+export const busiestProjects = (rows: SessionRow[], limit: number) =>
+  groupByProject(rows)
+    .sort((a, b) => b.rows.length - a.rows.length || time(b.lastTs) - time(a.lastTs))
+    .slice(0, limit);
+
+/** Search text for reads that take no agent filter: `@name` is searched as plain words. */
+export const withoutAgentTokens = (q: string) => q.replace(/(^|\s)@+(?=\S)/g, "$1");
 
 export type TokenDay = {
   date: string;

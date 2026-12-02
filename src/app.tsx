@@ -141,7 +141,8 @@ export function App() {
   const { rail, label } = chrome(current);
   return (
     <ProductCapabilitiesProvider>
-      <Shell rail={rail} label={label}>
+      {/* Operator has no page-view analytics value yet; it is not counted as Sessions. */}
+      <Shell rail={rail} label={label} {...(current.page === "operator" ? { page: null } : {})}>
         {current.page === "chief" && (
           <ProductFeature feature="chief">
             <ChiefPage path={current.path} />

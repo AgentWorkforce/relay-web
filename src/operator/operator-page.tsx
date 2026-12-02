@@ -8,7 +8,7 @@ import { getAccount, SignedOut } from "../api/client";
 import { mergeReadCoverage } from "../api/read-coverage";
 import { loginHref, redirectBrowser } from "../app-path";
 import { listSessions, sessionActivity, type ListFilters, type SessionPage } from "../sessions/api";
-import { harnessName, sessionKey, type SessionRow } from "../sessions/data";
+import { harnessName, sessionActivity as activityOf, sessionKey, workStates, type SessionRow } from "../sessions/data";
 import { SessionModelSummary } from "../sessions/model-summary";
 import { sessionHref } from "../sessions/route";
 import { useLoad } from "../sessions/use-load";
@@ -16,6 +16,7 @@ import { useSessionSummary } from "../sessions/use-session-summary";
 import { Button, ButtonLink, Input } from "../shell/ui";
 import { AskChat } from "./ask-chat";
 import {
+  busiestProjects,
   compact,
   count,
   coverage,
@@ -25,6 +26,7 @@ import {
   periodRange,
   recordedTask,
   tokensByDay,
+  withoutAgentTokens,
   type Period,
 } from "./model";
 import "./operator.css";
@@ -97,19 +99,19 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
     fetchedAt: new Date().toISOString(),
   }));
   const activity = useLoad(range ? `activity:${scope}` : null, (signal) =>
-    sessionActivity(workspace.id, { ...range!, ...(query ? { q: query } : {}) }, signal),
+    sessionActivity(workspace.id, { ...range!, ...(withoutAgentTokens(query).trim() ? { q: withoutAgentTokens(query).trim() } : {}) }, signal),
   );
   const [extra, setExtra] = useState<{ scope: string; page: SessionPage } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [moreError, setMoreError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<{ scope: string; message: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => {
     controller.current?.abort();
     controller.current = null;
   }, [scope]);
   useEffect(() => {
-    if (first.error instanceof SignedOut) redirectBrowser(loginHref());
-  }, [first.error]);
+    if (first.error instanceof SignedOut || activity.error instanceof SignedOut) redirectBrowser(loginHref());
+  }, [first.error, activity.error]);
 
   const more = extra?.scope === scope ? extra.page : null;
   const rows = dedupeRows([...(first.data?.items ?? []), ...(more?.items ?? [])]);
@@ -138,7 +140,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
     } catch (error) {
       if (request.signal.aborted) return;
       if (error instanceof SignedOut) redirectBrowser(loginHref());
-      else setMoreError("Could not load more sessions. The loaded records remain available.");
+      else setMoreError({ scope, message: "Could not load more sessions. The loaded records remain available." });
     } finally {
       if (controller.current === request) {
         controller.current = null;
@@ -161,7 +163,6 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
       <header className="operator-head">
         <div>
           <p className="operator-eyebrow">{workspace.name}</p>
-          <h1>Operator</h1>
           <p className="operator-muted">What your agents worked on, from the sessions this workspace recorded.</p>
         </div>
         <div className="operator-head-actions">
@@ -217,7 +218,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
               Some session history is unavailable. Results and figures may be incomplete.
             </p>
           )}
-          {tab === "tasks" && <TasksTab rows={rows} partial={partial} workspaceId={workspace.id} onInspect={setSelected} />}
+          {tab === "tasks" && <TasksTab rows={rows} partial={partial} workspaceId={workspace.id} now={Date.parse(first.data.now ?? "") || Date.parse(first.data.fetchedAt)} onInspect={setSelected} />}
           {tab === "report" && <ReportTab rows={rows} partial={partial} activity={activity} />}
           {tab === "usage" && <UsageTab rows={rows} partial={partial} />}
           {cursor && (
@@ -225,7 +226,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
               {pending === scope ? "Loading more…" : "Load more sessions"}
             </Button>
           )}
-          {moreError && <p role="alert">{moreError}</p>}
+          {moreError?.scope === scope && <p role="alert">{moreError.message}</p>}
         </>
       )}
       <div hidden={tab !== "ask"}>
@@ -259,6 +260,10 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
 function RecordedSummary({ row, accountId, workspaceId }: { row: SessionRow; accountId: string; workspaceId: string }) {
   const [attempt, setAttempt] = useState(0);
   const result = useSessionSummary({ accountId, workspaceId, sessionId: row.sessionId, source: row.source, attempt });
+  useEffect(() => {
+    if (result.error instanceof SignedOut) redirectBrowser(loginHref());
+  }, [result.error]);
+  if (result.error instanceof SignedOut) return <p role="status">Taking you to sign in…</p>;
   if (result.error)
     return (
       <div role="status">
@@ -282,11 +287,14 @@ function TasksTab({
   rows,
   partial,
   workspaceId,
+  now,
   onInspect,
 }: {
   rows: SessionRow[];
   partial: boolean;
   workspaceId: string;
+  /** Backend clock when provided, else the read time: activity is judged against it. */
+  now: number;
   onInspect: (row: SessionRow) => void;
 }) {
   const groups = groupByProject(rows);
@@ -303,7 +311,7 @@ function TasksTab({
         </p>
       </div>
       {groups.map((group) => (
-        <div className="operator-group" key={group.name}>
+        <div className="operator-group" key={group.key}>
           <div className="operator-group-head">
             <FolderOpen size={15} aria-hidden="true" />
             <h3>{group.name}</h3>
@@ -332,8 +340,8 @@ function TasksTab({
                   {harnessName(row.source)}
                   <small>{row.agentName ? `@${row.agentName.replace(/^@+/, "")}` : "Agent not recorded"}</small>
                 </span>
-                <span role="cell">
-                  {row.workState ? (row.workState.status === "active" ? "Active" : row.workState.status === "idle" ? "Idle" : "Finished") : "Not recorded"}
+                <span role="cell" title={row.workState ? workStates[activityOf(row, now)].description : undefined}>
+                  {row.workState ? workStates[activityOf(row, now)].label : "Not recorded"}
                 </span>
                 <span role="cell" className="operator-num">{when(row.lastTs)}</span>
                 <span role="cell" className="operator-num">{count(row.eventCount)}</span>
@@ -350,18 +358,25 @@ function TasksTab({
   );
 }
 
-function Bars({ entries, label }: { entries: [string, number, string?][]; label: string }) {
-  const max = Math.max(1, ...entries.map((entry) => entry[1]));
+type Bar = { name: string; value: number; detail?: string };
+
+/** Horizontal bars, exposed to assistive technology as a labelled list of name/value items. */
+function Bars({ entries, label }: { entries: Bar[]; label: string }) {
+  const max = Math.max(1, ...entries.map((entry) => entry.value));
   return (
-    <div className="operator-bars" role="img" aria-label={label}>
-      {entries.map(([name, value, note]) => (
-        <div className="operator-bar" key={name}>
+    <ul className="operator-bars" aria-label={label}>
+      {entries.map(({ name, value, detail }) => (
+        <li className="operator-bar" key={name}>
           <span>{name}</span>
-          <div><i style={{ width: `${(value / max) * 100}%` }} /></div>
-          <span className="operator-num">{compact(value)}{note ? <small> {note}</small> : null}</span>
-        </div>
+          <div aria-hidden="true"><i style={{ width: `${(value / max) * 100}%` }} /></div>
+          <span className="operator-num">
+            <span className="sr-only">{value.toLocaleString("en-US")}</span>
+            <span aria-hidden="true">{compact(value)}</span>
+            {detail ? <small> {detail}</small> : null}
+          </span>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -375,7 +390,7 @@ function ReportTab({
   activity: { data?: { date: string; conversations: number }[]; error: Error | null; loading: boolean };
 }) {
   const figures = coverage(rows);
-  const groups = groupByProject(rows).slice(0, 8);
+  const groups = busiestProjects(rows, 8);
   const days = activity.data?.filter((day) => day.conversations > 0) ?? [];
   return (
     <section aria-label="Report">
@@ -390,11 +405,11 @@ function ReportTab({
       {activity.error && <p role="status" className="operator-note">Daily activity is unavailable for this period.</p>}
       {!activity.loading && !activity.error && !activity.data && <p className="operator-note">Pick a bounded period to see daily activity.</p>}
       {activity.data && (days.length
-        ? <Bars label="Sessions per day" entries={days.map((day) => [shortDay(day.date), day.conversations])} />
+        ? <Bars label="Sessions per day" entries={days.map((day) => ({ name: shortDay(day.date), value: day.conversations }))} />
         : <p className="operator-note">No sessions recorded on any day in this period.</p>)}
       <div className="operator-section-heading"><h2>Most active projects</h2><p>By loaded sessions</p></div>
       {groups.length
-        ? <Bars label="Sessions by project" entries={groups.map((group) => [group.name, group.rows.length])} />
+        ? <Bars label="Sessions by project" entries={groups.map((group) => ({ name: group.name, value: group.rows.length }))} />
         : <p className="operator-note">No sessions loaded.</p>}
       <p className="operator-foot">
         Counts cover sessions this view loaded. Outcomes, shipped work and return on investment are not recorded by these reads.
@@ -413,9 +428,16 @@ function UsageTab({ rows, partial }: { rows: SessionRow[]; partial: boolean }) {
         <div><span>Output tokens</span><strong>{figures.output === null ? "Not recorded" : compact(figures.output)}</strong><small>At least · {figures.tokens}/{figures.loaded} sessions counted</small></div>
         <div><span>Billed cost</span><strong>Not available</strong><small>No pricing source in these reads</small></div>
       </div>
-      <div className="operator-section-heading"><h2>Recorded tokens per day</h2><p>Lower bound · input + output by day of last activity</p></div>
+      <div className="operator-section-heading"><h2>Recorded tokens per day</h2><p>Lower bound · input and output by day of last activity</p></div>
       {days.length
-        ? <Bars label="Recorded tokens per day, lower bound" entries={days.map((day) => [shortDay(day.date), day.input + day.output, day.counted < day.sessions ? `(${day.counted}/${day.sessions} counted)` : undefined])} />
+        ? <Bars
+            label="Recorded tokens per day, lower bound"
+            entries={days.map((day) => ({
+              name: shortDay(day.date),
+              value: day.input + day.output,
+              detail: `input ${compact(day.input)} · output ${compact(day.output)}${day.counted < day.sessions ? ` · ${day.counted}/${day.sessions} counted` : ""}`,
+            }))}
+          />
         : <p className="operator-note">No sessions with recorded activity loaded.</p>}
       <p className="operator-foot">
         A lower bound: each session&apos;s whole total is placed on its last active day, sessions without counters add
