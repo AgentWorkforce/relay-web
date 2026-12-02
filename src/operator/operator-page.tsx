@@ -93,6 +93,8 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
   const [selected, setSelected] = useState<SessionRow | null>(null);
   // Decided once per workspace view: off means no tab and no work-groups request.
   const [groupsEnabled] = useState(workGroupsViewEnabled);
+  // Its own counter: reloading work groups never re-reads the session list or activity.
+  const [groupsAttempt, setGroupsAttempt] = useState(0);
   const sessionTab = onSessions(tab);
   // The window is fixed when the filters change, not on every render.
   const [anchor, setAnchor] = useState(() => Date.now());
@@ -176,7 +178,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
           <p className="operator-muted">What your agents worked on, from the sessions this workspace recorded.</p>
         </div>
         <div className="operator-head-actions">
-          {first.data && <span className="operator-fresh">Read {when(first.data.fetchedAt)}</span>}
+          {sessionTab && first.data && <span className="operator-fresh">Read {when(first.data.fetchedAt)}</span>}
           {tab !== "groups" && (
             <label className="operator-period">
               <span className="sr-only">Period</span>
@@ -185,7 +187,14 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
               </select>
             </label>
           )}
-          <Button variant="outline" onClick={() => { setAttempt((n) => n + 1); setAnchor(Date.now()); }} disabled={first.loading}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (tab === "groups") setGroupsAttempt((n) => n + 1);
+              else { setAttempt((n) => n + 1); setAnchor(Date.now()); }
+            }}
+            disabled={tab !== "groups" && first.loading}
+          >
             <RefreshCw size={15} aria-hidden="true" />
             Refresh
           </Button>
@@ -245,8 +254,8 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
         <WorkGroupsTab
           accountId={accountId}
           workspaceId={workspace.id}
-          attempt={attempt}
-          onReload={() => setAttempt((n) => n + 1)}
+          attempt={groupsAttempt}
+          onReload={() => setGroupsAttempt((n) => n + 1)}
         />
       )}
       <div hidden={tab !== "ask"}>

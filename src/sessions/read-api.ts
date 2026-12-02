@@ -13,7 +13,7 @@ export class ReadApiUnavailable extends Error {
   constructor(
     readonly reason: string,
     readonly code: string | null = null,
-    /** A structured error's own `reason` (else its `code`), when the reply carried one. */
+    /** The refusal's `reason` (a structured error's own, else its `code`, else the reply's), when it carried one. */
     readonly detail: string | null = null,
   ) {
     super("Session history is temporarily unavailable. Please try again.");
@@ -200,6 +200,9 @@ export async function readApiGet(
       const detail =
         typeof structured?.reason === "string" ? structured.reason
           : typeof structured?.code === "string" ? structured.code
+          // The reader's usual refusal: a string error with a sibling reason.
+          : failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
+            ? failure.reason
           : null;
       throw new ReadApiUnavailable(`read_${response.status}`, code, detail);
     }

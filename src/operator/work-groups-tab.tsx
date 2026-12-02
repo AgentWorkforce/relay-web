@@ -1,8 +1,10 @@
 // The Operator page's Work groups view. A group is the work item: its recorded
 // summary labels it, its ID keys and orders it, and its members, links and pull
-// requests are shown only as the loaded pages recorded them, each with the
-// events that support it. All text is rendered as text; links are built only
-// from session and event ids.
+// requests are shown only as the loaded pages recorded them. Evidence events
+// decide what nests but are never shown or linked: at the pinned contract an
+// evidence item carries no viewer grant for its event, so no event id, event
+// time or evidence session reaches a URL, the DOM or accessible text. All text
+// is rendered as text; the only links open a member's own session.
 import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { harnessName, shortSessionId } from "../sessions/data";
@@ -16,7 +18,6 @@ import {
   workGroupsPage,
   type SessionRef,
   type WorkGroup,
-  type WorkGroupEvidence,
   type WorkGroupMember,
   type WorkGroupsPage,
 } from "./work-groups-api";
@@ -26,7 +27,6 @@ import {
   memberName,
   orderedGroups,
   relationships,
-  uniqueEvidence,
   type FlatLink,
   type SpawnNode,
 } from "./work-groups-model";
@@ -36,24 +36,6 @@ const when = (value: string | null) =>
     ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
     : "Not recorded";
 
-const EVIDENCE_LABELS: Record<WorkGroupEvidence["kind"], string> = {
-  declaration: "Declared",
-  handoff: "Handoff",
-  inference: "Inferred",
-  spawn: "Spawn",
-  delegation: "Delegation",
-  peer: "Peer",
-  fork: "Fork",
-  reports_to: "Reports to",
-  unknown: "Unclassified",
-  ownership: "Ownership",
-  mention: "Mention",
-  terminal: "Ended",
-  request: "Request",
-  resolved: "Resolved",
-  reopened: "Reopened",
-  presence: "Presence",
-};
 const ROLE_LABELS = { owner: "Owner", contributor: "Contributor", unknown: "Role not recorded" } as const;
 const KIND_LABELS = { explicit: "Declared group", suggested: "Suggested group" } as const;
 const COVERAGE_LABELS = { complete: "complete", partial: "partial", stale: "out of date", missing: "missing" } as const;
@@ -236,20 +218,6 @@ function SessionRefLink({ session, workspaceId }: { session: SessionRef; workspa
   );
 }
 
-function Evidence({ items, label, workspaceId }: { items: WorkGroupEvidence[]; label: string; workspaceId: string }) {
-  return (
-    <ul className="operator-evidence-list" aria-label={label}>
-      {uniqueEvidence(items).map((item) => (
-        <li key={JSON.stringify([refKey(item.session), item.eventId, item.kind])}>
-          <a href={sessionHref(item.session.sessionId, item.session.source, item.eventId, null, workspaceId)}>
-            {EVIDENCE_LABELS[item.kind]} · {when(item.observedAt)}
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: string }) {
   const { tree, links } = relationships(group);
   const members = new Map(group.members.map((member) => [refKey(member.session), member]));
@@ -263,10 +231,6 @@ function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: stri
         <span>
           {KIND_LABELS[group.kind]} · {group.memberCount} {group.memberCount === 1 ? "member" : "members"}
         </span>
-      </div>
-      <div className="operator-work-group-part">
-        <h4>Why this is a group</h4>
-        <Evidence items={group.evidence} label={`Evidence for ${title}`} workspaceId={workspaceId} />
       </div>
       <div className="operator-work-group-part">
         <h4>Members</h4>
@@ -285,7 +249,6 @@ function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: stri
                   <Endpoint session={link.to} members={members} workspaceId={workspaceId} />
                   {link.unnested ? <small>{UNNESTED_NOTES[link.unnested]}</small> : null}
                 </span>
-                <Evidence items={link.evidence} label={`Evidence for ${LINK_LABELS[link.kind]} link`} workspaceId={workspaceId} />
               </li>
             ))}
           </ul>
@@ -305,11 +268,6 @@ function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: stri
                         {relation.relation === "owner" ? "Owned by" : "Mentioned by"}{" "}
                         <Endpoint session={relation.session} members={members} workspaceId={workspaceId} />
                       </span>
-                      <Evidence
-                        items={relation.evidence}
-                        label={`Evidence for ${pr.repository} #${pr.number} ${relation.relation}`}
-                        workspaceId={workspaceId}
-                      />
                     </li>
                   ))}
                 </ul>
@@ -354,7 +312,7 @@ function MemberList({
 }) {
   return (
     <ul className="operator-members" aria-label={label}>
-      {nodes.map(({ member, evidence, children }) => (
+      {nodes.map(({ member, children }) => (
         <li key={refKey(member.session)} data-session={member.session.sessionId}>
           <div className="operator-member">
             <span>
@@ -362,20 +320,10 @@ function MemberList({
               <SessionRefLink session={member.session} workspaceId={workspaceId} />
             </span>
             <span className="operator-member-role">{ROLE_LABELS[member.role]}</span>
-            <Evidence
-              items={member.membershipEvidence}
-              label={`Membership evidence for ${member.session.sessionId}`}
-              workspaceId={workspaceId}
-            />
             {parent && (
               <span className="operator-member-spawn">
                 Spawned by {memberName(parent)} ({harnessName(parent.session.source)} ·{" "}
                 {shortSessionId(parent.session.sessionId)})
-                <Evidence
-                  items={evidence}
-                  label={`Spawn evidence for ${member.session.sessionId}`}
-                  workspaceId={workspaceId}
-                />
               </span>
             )}
           </div>

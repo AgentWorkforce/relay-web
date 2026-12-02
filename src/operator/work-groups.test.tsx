@@ -128,6 +128,7 @@ describe("work groups read", () => {
     ["a structured reason", { error: { code: "unsupported_by_backend", reason: VIEWER_SCOPE_UNAVAILABLE } }],
     ["a structured code", { error: { code: VIEWER_SCOPE_UNAVAILABLE, message: "no" } }],
     ["a plain code", { error: VIEWER_SCOPE_UNAVAILABLE }],
+    ["a sibling reason", { error: "unsupported_by_backend", reason: VIEWER_SCOPE_UNAVAILABLE }],
   ])("reports a 501 viewer-scope refusal sent as %s", async (_, body) => {
     const { requests } = transport(() => new Response(JSON.stringify(body), { status: 501 }));
     await expect(workGroupsPage(WORKSPACE, null, signal())).resolves.toEqual({
@@ -265,14 +266,8 @@ describe("work groups view", () => {
     const nested = top[0]!.querySelector<HTMLElement>(":scope > ul")!;
     expect(([...nested.children] as HTMLElement[]).map((item) => item.dataset.session)).toEqual(["example-child"]);
     expect(within(nested).getByText(/Spawned by Example contributor \(synthetic · example-a\)/)).toBeVisible();
-    const spawn = within(nested).getByRole("list", { name: "Spawn evidence for example-child" });
-    expect(within(spawn).getByRole("link")).toHaveAttribute(
-      "href",
-      expect.stringMatching(/session=example-a&source=synthetic&workspace=example-workspace&event=example-spawn$/),
-    );
     // The peer is beside the owner, not under it.
     expect(within(top[1]!).queryByText(/Spawned by/)).toBeNull();
-    expect(within(members).getByRole("list", { name: "Membership evidence for example-b" })).toBeVisible();
 
     const links = within(card).getByRole("list", { name: "Links in Review the export changes" });
     const kinds = ([...links.children] as HTMLElement[]).map((item) => item.querySelector(".operator-link-kind")!.textContent);
@@ -299,7 +294,6 @@ describe("work groups view", () => {
     const second = await screen.findByRole("article", { name: "Document export behavior" });
     expect(within(second).getByText(/Suggested group · 1 member$/)).toBeVisible();
     expect(within(second).getByText("Role not recorded")).toBeVisible();
-    expect(within(second).getByRole("list", { name: "Evidence for Document export behavior" })).toHaveTextContent("Inferred");
     expect(within(second).queryByRole("list", { name: /Links in|Pull requests in/ })).toBeNull();
     expect(screen.getAllByRole("article").map((card) => card.dataset.groupId)).toEqual([
       "explicit.example-task",
@@ -403,6 +397,199 @@ describe("operator page", () => {
     await screen.findByRole("article", { name: "Review the export changes" });
     expect(screen.queryByRole("article", { name: "Document export behavior" })).toBeNull();
     expect(groupReads().map((url) => url.searchParams.get("cursor"))).toEqual([null, "synthetic-continuation", null]);
+  });
+});
+
+describe("operator page request isolation", () => {
+  const broader = (requests: URL[]) =>
+    requests.filter((url) => /\/sessions(\/activity)?$/.test(url.pathname) || url.pathname.endsWith("/summary")).length;
+  const sessionRow = {
+    sessionId: "synthetic-1",
+    source: "codex",
+    taskTitle: "Fix the search filter",
+    project: { name: "web" },
+    lastTs: "2026-12-01T10:00:00Z",
+  };
+  function page(groups: (cursor: string | null) => Response) {
+    const stub = transport(groups);
+    const inner = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "https://example.test");
+      if (url.pathname.endsWith("/sessions"))
+        return Response.json({ items: [sessionRow], members: [], nextCursor: null, error: false, now: "2026-12-01T11:00:00Z" });
+      return inner(input, init);
+    });
+    return stub;
+  }
+
+  // The refusal as a backend might word it, with detail that must never be shown.
+  const refusedScope = () =>
+    Response.json(
+      {
+        error: "unsupported_by_backend",
+        reason: VIEWER_SCOPE_UNAVAILABLE,
+        message: "Private backend detail: excluded-private-session",
+        sessions: ["excluded-private-session"],
+      },
+      { status: 501 },
+    );
+  const scopedOnly = (urls: URL[]) =>
+    urls.every((url) => url.pathname === "/v1/session-intel/work-groups" || url.pathname.endsWith("/session-read/session"));
+
+  it("a 501 viewer-scope refusal and its retry send only the scoped read and show no session results", async () => {
+    const { requests, groupReads } = page(scopeUnavailable);
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" });
+    const before = broader(requests);
+    const mark = requests.length;
+    fireEvent.click(screen.getByRole("button", { name: "Work groups" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't be shown for your access");
+    // Nothing read for the session list stays on screen beside the refusal.
+    expect(screen.queryByText(/Fix the search filter|sessions loaded|^Read /)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(groupReads()).toHaveLength(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't be shown for your access");
+    expect(groupReads().every((url) => url.searchParams.get("cursor") === null)).toBe(true);
+    expect(broader(requests)).toBe(before);
+    // Every request since the tab was chosen is the scoped read or its token.
+    expect(requests.slice(mark).length).toBeGreaterThanOrEqual(2);
+    expect(scopedOnly(requests.slice(mark))).toBe(true);
+    expect(screen.queryByText(/Fix the search filter|sessions loaded|^Read /)).toBeNull();
+  });
+
+  it("shows a fixed message for a refusal, never the backend's code or detail", async () => {
+    const { requests } = page(refusedScope);
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" });
+    const mark = requests.length;
+    fireEvent.click(screen.getByRole("button", { name: "Work groups" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't be shown for your access");
+    expect(document.body.textContent).not.toMatch(/work_group_viewer_scope_unavailable|unsupported_by_backend|excluded-private-session|Private backend detail/);
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(scopedOnly(requests.slice(mark))).toBe(true);
+  });
+
+  it("reloading a cleared list reads work groups again and nothing broader", async () => {
+    const { requests, groupReads } = page((cursor) =>
+      cursor === null ? attested(pageOneJson) : Response.json({ error: "invalid_cursor" }, { status: 400 }),
+    );
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" });
+    const before = broader(requests);
+    const mark = requests.length;
+    fireEvent.click(screen.getByRole("button", { name: "Work groups" }));
+    await screen.findByRole("article", { name: "Review the export changes" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more groups" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reload work groups" }));
+    await screen.findByRole("article", { name: "Review the export changes" });
+    expect(groupReads().map((url) => url.searchParams.get("cursor"))).toEqual([null, "synthetic-continuation", null]);
+    expect(broader(requests)).toBe(before);
+    expect(scopedOnly(requests.slice(mark))).toBe(true);
+  });
+
+  it("refreshing the session tabs does not read work groups", async () => {
+    const { requests, groupReads } = page(bothPages);
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" });
+    const before = broader(requests);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(broader(requests)).toBeGreaterThan(before));
+    await screen.findByRole("link", { name: "Fix the search filter" });
+    expect(groupReads()).toHaveLength(0);
+  });
+});
+
+describe("work groups evidence", () => {
+  it("offers no event link and puts no evidence identifier in a URL, the DOM or accessible text", async () => {
+    // Evidence recorded in a session outside the group: it must not surface either.
+    const outside = { source: "synthetic", sessionId: "example-outsider" };
+    const group = pageOneJson.groups[0]!;
+    const body = {
+      ...pageOneJson,
+      nextCursor: null,
+      groups: [{
+        ...group,
+        evidence: [...group.evidence, { session: outside, eventId: "example-outside-event", kind: "declaration", observedAt: "1999-12-01T00:00:00Z" }],
+      }],
+    };
+    transport(() => attested(body));
+    const { container } = render(tab());
+    const card = await screen.findByRole("article", { name: "Review the export changes" });
+    const eventIds = new Set<string>();
+    JSON.stringify(body, (key, value: unknown) => {
+      if (key === "eventId" && typeof value === "string") eventIds.add(value);
+      return value;
+    });
+    expect(eventIds.size).toBeGreaterThan(5);
+    const html = container.innerHTML;
+    for (const eventId of eventIds) expect(html).not.toContain(eventId);
+    expect(html).not.toContain("example-outsider");
+    expect(html).not.toMatch(/event=/);
+    // Event times and kinds are event-derived and stay out as well.
+    expect(html).not.toMatch(/1999|Declared ·|Inferred|Ownership|Mention ·/);
+    const hrefs = within(card).getAllByRole("link").map((link) => link.getAttribute("href")!);
+    // Every remaining link opens a member's session, nothing else.
+    const members = group.members.map((member) => member.session.sessionId);
+    for (const href of hrefs) {
+      const params = new URL(href, "https://example.test").searchParams;
+      expect([...params.keys()].sort()).toEqual(["session", "source", "workspace"]);
+      expect(members).toContain(params.get("session"));
+    }
+    expect(within(card).queryByRole("list", { name: /evidence/i })).toBeNull();
+    // The facts themselves stay: nesting, flat links and pull requests.
+    expect(within(card).getByText(/Spawned by Example contributor/)).toBeVisible();
+    expect(within(card).getByRole("list", { name: "Links in Review the export changes" })).toBeVisible();
+    expect(within(card).getByText("example/demo #7")).toBeVisible();
+  });
+});
+
+describe("work groups partial-read header", () => {
+  const withHeader = (value: string) =>
+    new Response(JSON.stringify(pageOneJson), {
+      headers: { "X-Relayhistory-Workspace-Id": WORKSPACE, "X-Sessions-Read-Incomplete": value },
+    });
+
+  it.each(["session_partial", "session_partial_unbounded"])(
+    "refuses a page marked %s instead of showing it as a whole view",
+    async (reason) => {
+      transport(() => withHeader(reason));
+      await expect(workGroupsPage(WORKSPACE, null, signal())).rejects.toThrow("unusable reply");
+      transport(() => attested({ ...pageOneJson, incomplete: { reason } }));
+      await expect(workGroupsPage(WORKSPACE, null, signal())).rejects.toThrow("unusable reply");
+    },
+  );
+
+  it("refuses an unrecognised or contradictory partial marker", async () => {
+    transport(() => withHeader("something_else"));
+    await expect(workGroupsPage(WORKSPACE, null, signal())).rejects.toThrow("temporarily unavailable");
+    transport(() =>
+      new Response(JSON.stringify({ ...pageOneJson, incomplete: { reason: "session_partial" } }), {
+        headers: { "X-Relayhistory-Workspace-Id": WORKSPACE, "X-Sessions-Read-Incomplete": "session_partial_unbounded" },
+      }),
+    );
+    await expect(workGroupsPage(WORKSPACE, null, signal())).rejects.toThrow("temporarily unavailable");
+  });
+
+  it("shows no group from a page that arrived with the partial header", async () => {
+    transport(() => withHeader("session_partial"));
+    render(tab());
+    expect(await screen.findByRole("alert")).toHaveTextContent("nothing is displayed");
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("clears loaded groups when a later page arrives with the partial header", async () => {
+    transport((cursor) =>
+      cursor === null
+        ? attested(pageOneJson)
+        : new Response(JSON.stringify(pageTwoJson), {
+            headers: { "X-Relayhistory-Workspace-Id": WORKSPACE, "X-Sessions-Read-Incomplete": "session_partial" },
+          }),
+    );
+    render(tab());
+    await screen.findByRole("article", { name: "Review the export changes" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more groups" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer current");
+    expect(screen.queryByRole("article")).toBeNull();
   });
 });
 
