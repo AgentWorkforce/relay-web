@@ -71,7 +71,8 @@ type Notice = {
     /** Set when the link was copied for the viewer. */
     copied: Copied;
   };
-  password?: { value: string; expiresAt: string; member: boolean };
+  /** `expiresAt` is absent only if the server omitted it. */
+  password?: { value: string; expiresAt?: string; member: boolean };
 };
 
 async function copyText(value: string): Promise<boolean> {
@@ -197,6 +198,8 @@ export function MembersSection(props: {
   ) {
     setBusy(true);
     setFailure(null);
+    // The next action discards any secret still on screen, even if it fails.
+    setNotice(null);
     try {
       await action();
       members.reload();
@@ -302,7 +305,6 @@ export function MembersSection(props: {
   function cancel(invite: Invitation) {
     void run(async () => {
       await adminApi.revokeInvite(props.organizationId, invite.id);
-      if (notice?.inviteId === invite.id) setNotice(null);
     });
   }
 
@@ -334,7 +336,13 @@ export function MembersSection(props: {
             )}
           </div>
           {canInvite && (
-            <Button onClick={() => setDialogOpen(true)} disabled={busy}>
+            <Button
+              onClick={() => {
+                setNotice(null);
+                setDialogOpen(true);
+              }}
+              disabled={busy}
+            >
               Invite member
             </Button>
           )}
@@ -400,7 +408,7 @@ export function MembersSection(props: {
                       </div>
                     </div>
                     {manageable ? (
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <select
                           aria-label={`Role for ${member.email}`}
                           className={selectClass}
@@ -481,7 +489,7 @@ export function MembersSection(props: {
                         </p>
                       </div>
                       {manageable && (
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <Button
                             variant="outline"
                             size="sm"
@@ -553,8 +561,9 @@ export function MembersSection(props: {
                 copied,
                 rotated: false,
               },
+              // Shown even without an expiry: it cannot be fetched again.
               password:
-                result.temporaryPassword && result.temporaryPasswordExpiresAt
+                result.temporaryPassword
                   ? {
                       value: result.temporaryPassword,
                       expiresAt: result.temporaryPasswordExpiresAt,
@@ -582,11 +591,12 @@ function CopyRow(props: {
   const [copied, setCopied] = useState<Copied>(props.initial ?? false);
   return (
     <div className="flex flex-col gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-soft)] p-2">
-      <p className="text-xs text-muted-foreground">
-        {copied === "unavailable"
-          ? `Clipboard unavailable — select and copy this ${props.noun}:`
-          : props.label}
-      </p>
+      <p className="text-xs text-muted-foreground">{props.label}</p>
+      {copied === "unavailable" && (
+        <p className="text-xs text-muted-foreground">
+          {`Clipboard unavailable — select and copy this ${props.noun}:`}
+        </p>
+      )}
       <code className="break-all font-mono text-xs">{props.value}</code>
       <div>
         <Button
@@ -607,7 +617,10 @@ function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
   const link = notice.link;
   const password = notice.password;
   // An emailed link is not shown again: it is a working credential until used.
-  const [revealed, setRevealed] = useState(link?.delivery !== "sent");
+  // Only a link the viewer asked to share (and so was copied) is shown anyway.
+  const [revealed, setRevealed] = useState(
+    link?.delivery !== "sent" || link.copied !== false,
+  );
   return (
     <div
       role="status"
@@ -642,7 +655,11 @@ function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
       {password && (
         <>
           <CopyRow
-            label={`Temporary password (expires ${formatDateTime(password.expiresAt)}):`}
+            label={
+              password.expiresAt
+                ? `Temporary password (expires ${formatDateTime(password.expiresAt)}):`
+                : "Temporary password:"
+            }
             noun="password"
             value={password.value}
           />
@@ -686,7 +703,8 @@ function InviteMemberDialog(props: {
     !methods.inviteEmail &&
     !methods.oidc &&
     !methods.microsoft &&
-    !methods.emailLink;
+    !methods.emailLink &&
+    !(methods.password && methods.passwordSelfService);
   const withPassword =
     passwordOffered && passwordAllowed && (passwordChoice ?? passwordDefault);
   const [error, setError] = useState<string | null>(null);
@@ -763,8 +781,10 @@ function InviteMemberDialog(props: {
         ...(withPassword ? { temporaryPassword: true as const } : {}),
       });
       // An emailed link stays out of the clipboard; a link to share goes in.
+      // A dialog that promised a link (sign-in methods unknown) keeps that
+      // promise even if the server emailed it too.
       const copied: Copied =
-        result.emailDelivery === "sent"
+        emails && result.emailDelivery === "sent"
           ? false
           : (await copyText(result.inviteUrl))
             ? true
