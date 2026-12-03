@@ -85,6 +85,9 @@ function row(name: string, maskedValue: string, delivered = true) {
   };
 }
 
+// Tests replace navigator.clipboard; put the original back after each one.
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+
 beforeEach(() => {
   calls = [];
   role = "owner";
@@ -111,6 +114,9 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  if (originalClipboard)
+    Object.defineProperty(navigator, "clipboard", originalClipboard);
+  else delete (navigator as { clipboard?: unknown }).clipboard;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.location.hash = "";
