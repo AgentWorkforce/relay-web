@@ -459,6 +459,10 @@ export const capturePolicySchema = z.object({
   version: z.literal(1),
   revision: z.number().int().positive(),
   settings: captureSettingsSchema,
+  // Keys of `settings` the server filled in with a default rather than read
+  // from storage (an operator upload_control with no window serves 900 s).
+  // Shown as not set; absent from older relay-control builds.
+  defaulted: z.array(z.string()).optional(),
 });
 export type CapturePolicy = z.infer<typeof capturePolicySchema>;
 
