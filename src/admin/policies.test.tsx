@@ -261,6 +261,22 @@ it("an explicit 900 s window is shown as set", async () => {
   const oops = screen.getByRole("group", { name: "“Oops” window before upload" });
   expect(within(oops).getByRole("radio", { name: /Set a window/ })).toBeChecked();
   expect(within(oops).getByLabelText(/Seconds/)).toHaveValue(900);
+
+  // Saving another change keeps the explicit window (only `defaulted` keys are dropped).
+  fireEvent.click(
+    within(
+      screen.getByRole("group", { name: "People may delete uploaded sessions" }),
+    ).getByRole("radio", { name: /Not allowed/ }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+  expect(await screen.findByText(/Policy saved \(revision 5\)/)).toBeInTheDocument();
+  expect(writes()[0]!.body).toEqual({
+    settings: {
+      upload_control: "operator",
+      oops_window_seconds: 900,
+      user_retroactive_delete: false,
+    },
+  });
 });
 
 it("refuses an out-of-range Oops window before sending anything", async () => {
