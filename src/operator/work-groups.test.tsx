@@ -22,7 +22,10 @@ import {
   compareGroupIds,
   dedupePullRequests,
   orderedGroups,
+  flattenTree,
   relationships,
+  type GroupTree,
+  type TreeNode,
 } from "./work-groups-model";
 import { WorkGroupsTab } from "./work-groups-tab";
 
@@ -170,11 +173,7 @@ describe("work groups read", () => {
 
 describe("work groups model", () => {
   const group = pageOne.groups[0]!;
-  const [owner, peer, child] = group.members.map((member) => member.session) as [
-    WorkGroup["members"][number]["session"],
-    WorkGroup["members"][number]["session"],
-    WorkGroup["members"][number]["session"],
-  ];
+  const owner = group.members[0]!.session;
 
   it("orders groups by ID so a changed summary can't move one", () => {
     expect(orderedGroups([pageTwo, pageOne]).map((g) => g.id)).toEqual(["explicit.example-task", "suggested.example-anchor"]);
@@ -195,36 +194,182 @@ describe("work groups model", () => {
     expect(() => appendPage([pageOne], { ...pageTwo, groups: pageOne.groups })).toThrow();
   });
 
-  it("nests only the evidenced spawn and keeps peer, delegation, fork and unknown links flat", () => {
-    const { tree, links } = relationships(group);
-    expect(tree.map((node) => node.member.session)).toEqual([owner, peer]);
-    expect(tree[0]!.children.map((node) => node.member.session)).toEqual([child]);
-    expect(tree[0]!.children[0]!.evidence.map((item) => item.eventId)).toEqual(["example-spawn"]);
-    expect(tree[1]!.children).toEqual([]);
-    expect(links.map((link) => [link.kind, link.from, link.to, link.unnested])).toEqual([
-      ["delegation", peer, owner, null],
-      ["peer", owner, peer, null],
-      ["delegation", owner, null, null],
-      ["fork", peer, child, null],
-      ["unknown", child, owner, null],
+  /** A tree as nested [sessionId, via, children] for comparison. */
+  type Shape = [string, string | null, Shape[]];
+  const shape = (nodes: TreeNode[]): Shape[] =>
+    nodes.map((node) => [node.member.session.sessionId, node.via, shape(node.children)]);
+  const linksOf = (tree: GroupTree) =>
+    Object.fromEntries(
+      flattenTree(tree.roots)
+        .filter((node) => node.links.length)
+        .map((node) => [
+          node.member.session.sessionId,
+          node.links.map((link) => [link.kind, link.side, link.other?.session.sessionId ?? null, link.unnested]),
+        ]),
+    );
+  /** A group of the named sessions with the given edges; evidence matches each edge's kind unless told otherwise. */
+  function groupOf(
+    ids: string[],
+    edges: [kind: WorkGroup["edges"][number]["kind"], from: string, to: string | null, evidenceKind?: WorkGroup["evidence"][number]["kind"]][],
+    source = "synthetic",
+  ): WorkGroup {
+    const ref = (sessionId: string) => ({ source, sessionId });
+    const built = {
+      ...group,
+      memberCount: ids.length,
+      members: ids.map((sessionId) => ({ ...group.members[1]!, session: ref(sessionId), presence: null })),
+      ownerSessions: [],
+      pullRequests: [],
+      edges: edges.map(([kind, from, to, evidenceKind], index) => ({
+        kind,
+        from: ref(from),
+        to: to === null ? null : ref(to),
+        evidence: [{ session: ref(from), eventId: `edge-${index}`, observedAt: "1999-12-01T00:00:00Z", kind: evidenceKind ?? kind }],
+      })),
+    };
+    // Every constructed case is a valid contract group.
+    return workGroupsPageSchema.parse({ ...pageOne, groups: [built] }).groups[0]!;
+  }
+
+  it("projects the first golden page: spawn nests, the fork is a second parent, other links sit on their members", () => {
+    const tree = relationships(group);
+    expect(shape(tree.roots)).toEqual([
+      ["example-a", null, [["example-child", "spawn", []]]],
+      ["example-b", null, []],
     ]);
+    expect(linksOf(tree)).toEqual({
+      "example-a": [
+        ["delegation", "in", "example-b", null],
+        ["peer", "out", "example-b", null],
+        ["delegation", "out", null, null],
+        ["unknown", "in", "example-child", null],
+      ],
+      "example-child": [
+        ["fork", "in", "example-b", "second_parent"],
+        ["unknown", "out", "example-a", null],
+      ],
+      "example-b": [
+        ["delegation", "out", "example-a", null],
+        ["peer", "in", "example-a", null],
+        ["fork", "out", "example-child", "second_parent"],
+      ],
+    });
+    expect(tree.outside).toBe(0);
+    expect(relationships(pageTwo.groups[0]!)).toEqual({
+      roots: [expect.objectContaining({ via: null, depth: 1, children: [], links: [] })],
+      outside: 0,
+    });
   });
 
-  it("does not nest a spawn link without spawn evidence, an unresolved one, or one that closes a cycle", () => {
-    const spawn = group.edges[0]!;
-    const unevidenced = { ...spawn, evidence: [{ ...spawn.evidence[0]!, kind: "unknown" as const }] };
-    const flat = relationships({ ...group, edges: [unevidenced, { ...spawn, to: null }] });
-    expect(flat.tree.map((node) => node.children.length)).toEqual([0, 0, 0]);
-    expect(flat.links.map((link) => link.unnested)).toEqual(["no_spawn_evidence", "unresolved"]);
+  it("nests on fork evidence alone and prefers a spawn parent over a fork parent", () => {
+    expect(shape(relationships(groupOf(["a", "b"], [["fork", "a", "b"]])).roots)).toEqual([["a", null, [["b", "fork", []]]]]);
+    // The fork is recorded first, the spawn second: the spawn still decides the nesting.
+    const both = relationships(groupOf(["a", "b", "c"], [["fork", "a", "c"], ["spawn", "b", "c"]]));
+    expect(shape(both.roots)).toEqual([["a", null, []], ["b", null, [["c", "spawn", []]]]]);
+    expect(linksOf(both)).toEqual({
+      a: [["fork", "out", "c", "second_parent"]],
+      c: [["fork", "in", "a", "second_parent"]],
+    });
+  });
 
-    const back = { ...spawn, from: child, to: owner, evidence: [{ ...spawn.evidence[0]!, session: child, eventId: "example-back" }] };
-    const cycle = relationships({ ...group, edges: [spawn, back, spawn] });
-    const placed = (nodes: typeof cycle.tree): string[] =>
-      nodes.flatMap((node) => [node.member.session.sessionId, ...placed(node.children)]);
-    // Every member once, however the cycle is entered.
-    expect(placed(cycle.tree).sort()).toEqual(["example-a", "example-b", "example-child"]);
-    expect(cycle.links.map((link) => link.unnested)).toContain("repeat");
-    expect(cycle.links.length + 1).toBe(3);
+  it("builds a tree of any depth with siblings in recorded order", () => {
+    const tree = relationships(
+      groupOf(
+        ["root", "a", "b", "a1", "a2", "a1x", "b1"],
+        [["spawn", "root", "a"], ["spawn", "root", "b"], ["fork", "a", "a1"], ["spawn", "a", "a2"], ["spawn", "a1", "a1x"], ["fork", "b", "b1"]],
+      ),
+    );
+    expect(shape(tree.roots)).toEqual([
+      ["root", null, [
+        ["a", "spawn", [["a1", "fork", [["a1x", "spawn", []]]], ["a2", "spawn", []]]],
+        ["b", "spawn", [["b1", "fork", []]]],
+      ]],
+    ]);
+    expect(flattenTree(tree.roots).map((node) => [node.member.session.sessionId, node.depth])).toEqual([
+      ["root", 1], ["a", 2], ["a1", 3], ["a1x", 4], ["a2", 3], ["b", 2], ["b1", 3],
+    ]);
+
+    // A long chain, recorded leaf-first and members listed out of order.
+    const ids = Array.from({ length: 2500 }, (_, i) => `s${i}`);
+    const chain = relationships(
+      groupOf([...ids].reverse(), ids.slice(1).map((id, i) => ["spawn", `s${i}`, id] as [ "spawn", string, string ]).reverse()),
+    );
+    const flat = flattenTree(chain.roots);
+    expect(chain.roots).toHaveLength(1);
+    expect(flat.map((node) => node.member.session.sessionId)).toEqual(ids);
+    expect(flat.at(-1)!.depth).toBe(2500);
+    expect(flat.every((node) => node.links.length === 0)).toBe(true);
+  });
+
+  it("keeps every member and edge through cycles", () => {
+    // a -> b -> c -> a: opened at the first member, the closing edge kept on both ends.
+    const ring = relationships(groupOf(["a", "b", "c"], [["spawn", "a", "b"], ["spawn", "b", "c"], ["spawn", "c", "a"]]));
+    expect(shape(ring.roots)).toEqual([["a", null, [["b", "spawn", [["c", "spawn", []]]]]]]);
+    expect(linksOf(ring)).toEqual({ a: [["spawn", "in", "c", "cycle"]], c: [["spawn", "out", "a", "cycle"]] });
+
+    // The same ring whichever member the page lists first.
+    const rotated = relationships(groupOf(["c", "a", "b"], [["spawn", "a", "b"], ["spawn", "b", "c"], ["spawn", "c", "a"]]));
+    expect(shape(rotated.roots)).toEqual([["c", null, [["a", "spawn", [["b", "spawn", []]]]]]]);
+
+    // A two-session loop and a session recorded as its own parent.
+    const pair = relationships(groupOf(["a", "b"], [["fork", "a", "b"], ["fork", "b", "a"], ["spawn", "a", "a"]]));
+    expect(shape(pair.roots)).toEqual([["a", null, [["b", "fork", []]]]]);
+    expect(linksOf(pair)).toEqual({
+      a: [["fork", "in", "b", "cycle"], ["spawn", "out", "a", "cycle"]],
+      b: [["fork", "out", "a", "cycle"]],
+    });
+
+    // A member of a cycle with another parent outside it nests there instead of floating.
+    const anchored = relationships(groupOf(["a", "b", "x"], [["spawn", "a", "b"], ["spawn", "b", "a"], ["spawn", "x", "a"]]));
+    expect(shape(anchored.roots)).toEqual([["x", null, [["a", "spawn", [["b", "spawn", []]]]]]]);
+    expect(linksOf(anchored)).toEqual({ a: [["spawn", "in", "b", "cycle"]], b: [["spawn", "out", "a", "cycle"]] });
+
+    for (const tree of [ring, rotated, pair, anchored]) {
+      const placed = flattenTree(tree.roots).map((node) => node.member.session.sessionId);
+      expect(new Set(placed).size).toBe(placed.length);
+    }
+  });
+
+  it("keeps members whose parent is missing, unevidenced or outside the group, without naming the outsider", () => {
+    const tree = relationships(
+      groupOf(
+        ["a", "b", "c"],
+        [
+          ["spawn", "gone", "a"], // the parent isn't a member shown here
+          ["spawn", "a", null], // the child isn't resolved
+          ["spawn", "a", "b", "unknown"], // no spawn event behind the spawn edge
+          ["fork", "a", "c", "spawn"], // a fork edge backed only by a spawn event
+          ["peer", "gone", "elsewhere"], // nobody in this group
+          ["delegation", "gone", null],
+        ],
+      ),
+    );
+    expect(shape(tree.roots)).toEqual([["a", null, []], ["b", null, []], ["c", null, []]]);
+    expect(linksOf(tree)).toEqual({
+      a: [
+        ["spawn", "in", null, "unresolved"],
+        ["spawn", "out", null, "unresolved"],
+        ["spawn", "out", "b", "unevidenced"],
+        ["fork", "out", "c", "unevidenced"],
+      ],
+      b: [["spawn", "in", "a", "unevidenced"]],
+      c: [["fork", "in", "a", "unevidenced"]],
+    });
+    expect(tree.outside).toBe(2);
+    expect(JSON.stringify(tree)).not.toMatch(/gone|elsewhere/);
+  });
+
+  it("accounts for every edge exactly once per member it names", () => {
+    const g = groupOf(
+      ["a", "b", "c", "d"],
+      [["spawn", "a", "b"], ["fork", "c", "b"], ["peer", "a", "c"], ["delegation", "a", "d"], ["reports_to", "d", "a"], ["unknown", "b", "d"], ["spawn", "b", "a"], ["peer", "x", "y"]],
+    );
+    const tree = relationships(g);
+    const nodes = flattenTree(tree.roots);
+    const nestedEdges = nodes.filter((node) => node.via).length;
+    const linkEdges = new Set(nodes.flatMap((node) => node.links.map((link) => link.key.split(":")[0])));
+    expect(nodes).toHaveLength(4);
+    expect(nestedEdges + linkEdges.size + tree.outside).toBe(g.edges.length);
   });
 
   it("shows a pull request once with each distinct session relation and event", () => {
@@ -269,11 +414,32 @@ describe("work groups view", () => {
     // The peer is beside the owner, not under it.
     expect(within(top[1]!).queryByText(/Spawned by/)).toBeNull();
 
-    const links = within(card).getByRole("list", { name: "Links in Review the export changes" });
-    const kinds = ([...links.children] as HTMLElement[]).map((item) => item.querySelector(".operator-link-kind")!.textContent);
-    expect(kinds).toEqual(["Delegation", "Peer", "Delegation", "Fork", "Type not recorded"]);
-    expect(within(links).getByText("a session not shown here")).toBeVisible();
-    expect(within(links).queryByText(/Spawn$/)).toBeNull();
+    // Every other recorded link is listed on the members it joins, from that member's side.
+    const linkTexts = (sessionId: string) =>
+      ([...within(card).getByRole("list", { name: `Links for ${sessionId}` }).children] as HTMLElement[]).map((item) => item.textContent);
+    expect(linkTexts("example-a")).toEqual([
+      "Delegated work by Example contributor (synthetic · example-b)",
+      "Peer of Example contributor (synthetic · example-b)",
+      "Delegated to a session not shown here",
+      "Linked to Example contributor (synthetic · example-child) (type not recorded)",
+    ]);
+    expect(linkTexts("example-child")).toEqual([
+      "Forked from Example contributor (synthetic · example-b)Another recorded parent; the session is shown once, under the first.",
+      "Linked to Example contributor (synthetic · example-a) (type not recorded)",
+    ]);
+    expect(linkTexts("example-b")).toEqual([
+      "Delegated to Example contributor (synthetic · example-a)",
+      "Peer of Example contributor (synthetic · example-a)",
+      "Forked into Example contributor (synthetic · example-child)Another recorded parent; the session is shown once, under the first.",
+    ]);
+    expect(within(card).queryByText(/Other recorded links/)).toBeNull();
+    // The fixture's source has no harness icon: the generic glyph and the recorded name.
+    for (const item of members.querySelectorAll<HTMLElement>(".operator-harness")) {
+      expect(item.dataset.harnessSource).toBe("synthetic");
+      expect(item).toHaveTextContent(/^synthetic$/);
+      expect(item.querySelector("img")).toBeNull();
+      expect(item.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
 
     const prs = within(card).getByRole("list", { name: "Pull requests in Review the export changes" });
     expect(within(prs).getAllByText(/^example\/demo #\d+$/).map((el) => el.textContent)).toEqual(["example/demo #7", "example/demo #11"]);
@@ -294,7 +460,7 @@ describe("work groups view", () => {
     const second = await screen.findByRole("article", { name: "Document export behavior" });
     expect(within(second).getByText(/Suggested group · 1 member$/)).toBeVisible();
     expect(within(second).getByText("Role not recorded")).toBeVisible();
-    expect(within(second).queryByRole("list", { name: /Links in|Pull requests in/ })).toBeNull();
+    expect(within(second).queryByRole("list", { name: /Links for|Pull requests in/ })).toBeNull();
     expect(screen.getAllByRole("article").map((card) => card.dataset.groupId)).toEqual([
       "explicit.example-task",
       "suggested.example-anchor",
@@ -367,6 +533,143 @@ describe("work groups view", () => {
     transport(() => attested({ ...pageTwoJson, groups: [] }));
     render(tab());
     expect(await screen.findByText(/No work groups are recorded for what you can see/)).toBeVisible();
+  });
+});
+
+describe("work groups member tree and harness icons", () => {
+  const base = pageOneJson.groups[0]!;
+  const member = (source: string, sessionId: string, displayName: string | null = "Example contributor") => ({
+    ...base.members[1]!,
+    presence: null,
+    session: { source, sessionId },
+    displayName,
+    membershipEvidence: [{ ...base.members[1]!.membershipEvidence[0]!, session: { source, sessionId } }],
+  });
+  const edge = (kind: string, from: { source: string; sessionId: string }, to: { source: string; sessionId: string } | null) => ({
+    kind,
+    from,
+    to,
+    evidence: [{ session: from, eventId: `edge-${kind}-${from.sessionId}`, kind, observedAt: "1999-12-01T00:00:00Z" }],
+  });
+  const onePage = (members: ReturnType<typeof member>[], edges: ReturnType<typeof edge>[]) => ({
+    ...pageOneJson,
+    nextCursor: null,
+    groups: [{ ...base, memberCount: members.length, members, edges, ownerSessions: [], pullRequests: [] }],
+  });
+
+  it("shows each member's harness from its recorded source, never from its display name", async () => {
+    // Session sources as the session directory records them, plus the recorded Claude variants.
+    const cases: [source: string, label: string, icon: string | null][] = [
+      ["claude", "Claude Code", "claude"],
+      ["claude-code", "Claude Code", "claude"],
+      ["codex", "Codex", "codex"],
+      ["gemini", "Gemini CLI", "gemini"],
+      ["grok", "Grok", "grok"],
+      ["opencode", "OpenCode", "opencode"],
+      ["devin", "Devin", "devin"],
+      ["some-new-harness", "some-new-harness", null],
+      // Not a recorded source: case and near-misses are not folded into a known harness.
+      ["Claude", "Claude", null],
+      ["gemini-cli", "gemini-cli", null],
+    ];
+    const members = cases.map(([source], i) =>
+      // Display names that name a different harness, or none, must not change the icon.
+      member(source, `session-${i}`, i % 2 ? "Codex helper" : i === 0 ? null : "claude gemini grok"),
+    );
+    transport(() => attested(onePage(members, [])));
+    render(tab());
+    const card = await screen.findByRole("article", { name: "Review the export changes" });
+    const rows = [...within(card).getByRole("list", { name: "Members of Review the export changes" }).children] as HTMLElement[];
+    expect(rows).toHaveLength(cases.length);
+    cases.forEach(([source, label, icon], i) => {
+      const harness = rows[i]!.querySelector<HTMLElement>(".operator-harness")!;
+      expect(harness.dataset.harnessSource).toBe(source);
+      // The harness is always named in text beside the icon, so the icon itself is decorative.
+      expect(harness).toHaveTextContent(new RegExp(`^${label}$`));
+      const img = harness.querySelector("img");
+      if (icon) {
+        expect(img).toHaveAttribute("src", expect.stringMatching(new RegExp(`onboarding-icons/${icon}\\.svg$`)));
+        expect(img).toHaveAttribute("alt", "");
+        expect(harness.querySelector("svg")).toBeNull();
+      } else {
+        expect(img).toBeNull();
+        expect(harness.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+      }
+    });
+    expect(within(rows[0]!).getByText("Name not recorded")).toBeVisible();
+  });
+
+  it("renders a deep mixed-harness tree with siblings, a second parent, a cycle and a missing parent", async () => {
+    const lead = { source: "claude", sessionId: "lead" };
+    const build = { source: "codex", sessionId: "build" };
+    const review = { source: "gemini", sessionId: "review" };
+    const fix = { source: "grok", sessionId: "fix" };
+    const docs = { source: "opencode", sessionId: "docs" };
+    const deploy = { source: "devin", sessionId: "deploy" };
+    const stray = { source: "codex", sessionId: "stray" };
+    const hidden = { source: "claude", sessionId: "hidden-parent" };
+    const page = onePage(
+      [lead, build, review, fix, docs, deploy, stray].map((ref) => member(ref.source, ref.sessionId, `${ref.sessionId} agent`)),
+      [
+        edge("spawn", lead, build),
+        edge("spawn", lead, review),
+        edge("fork", build, fix),
+        edge("spawn", fix, docs),
+        edge("spawn", docs, deploy),
+        edge("fork", review, fix), // a second recorded parent
+        edge("spawn", deploy, lead), // closes a cycle back to the top
+        edge("spawn", hidden, stray), // its parent isn't shown
+        edge("peer", build, review),
+        edge("delegation", lead, deploy),
+      ],
+    );
+    transport(() => attested(page));
+    const { container } = render(tab());
+    const card = await screen.findByRole("article", { name: "Review the export changes" });
+    const depths = Object.fromEntries(
+      [...card.querySelectorAll<HTMLElement>("li[data-session]")].map((item) => [item.dataset.session, Number(item.dataset.depth)]),
+    );
+    expect(depths).toEqual({ lead: 1, build: 2, fix: 3, docs: 4, deploy: 5, review: 2, stray: 1 });
+    const row = (id: string) => card.querySelector<HTMLElement>(`li[data-session="${id}"]`)!;
+    const childrenOf = (id: string) =>
+      [...(row(id).querySelector(":scope > ul")?.children ?? [])].map((item) => (item as HTMLElement).dataset.session);
+    expect(childrenOf("lead")).toEqual(["build", "review"]);
+    expect(childrenOf("build")).toEqual(["fix"]);
+    expect(childrenOf("docs")).toEqual(["deploy"]);
+    const own = (id: string) => row(id).querySelector<HTMLElement>(":scope > .operator-member")!;
+    expect(own("fix")).toHaveTextContent("Forked from build agent (Codex · build)");
+    expect(own("docs")).toHaveTextContent("Spawned by fix agent (Grok · fix)");
+    expect(own("fix").querySelector("img")).toHaveAttribute("src", expect.stringMatching(/grok\.svg$/));
+    const links = (id: string) =>
+      [...within(own(id)).getByRole("list", { name: `Links for ${id}` }).children].map((item) => item.textContent);
+    expect(links("fix")).toEqual(["Forked from review agent (Gemini CLI · review)Another recorded parent; the session is shown once, under the first."]);
+    expect(links("lead")).toEqual([
+      "Spawned by deploy agent (Devin · deploy)Not nested: it would place a session under itself.",
+      "Delegated to deploy agent (Devin · deploy)",
+    ]);
+    expect(links("build")).toEqual(["Peer of review agent (Gemini CLI · review)"]);
+    expect(links("stray")).toEqual(["Spawned by a session not shown here"]);
+    // The parent outside the group is never named, and edge events stay withheld.
+    expect(container.innerHTML).not.toMatch(/hidden-parent|edge-|event=|1999/);
+    // Every member once.
+    expect(card.querySelectorAll("li[data-session]")).toHaveLength(7);
+  });
+
+  it("renders a forty-level chain and counts links that name nobody shown", async () => {
+    const refs = Array.from({ length: 40 }, (_, i) => ({ source: i % 2 ? "codex" : "claude", sessionId: `level-${i + 1}` }));
+    const outsider = { source: "codex", sessionId: "outsider-1" };
+    const page = onePage(
+      refs.map((ref) => member(ref.source, ref.sessionId)),
+      [...refs.slice(1).map((ref, i) => edge(i % 3 ? "spawn" : "fork", refs[i]!, ref)), edge("peer", outsider, { source: "codex", sessionId: "outsider-2" })],
+    );
+    transport(() => attested(page));
+    const { container } = render(tab());
+    const card = await screen.findByRole("article", { name: "Review the export changes" });
+    const rows = [...card.querySelectorAll<HTMLElement>("li[data-session]")];
+    expect(rows.map((item) => Number(item.dataset.depth))).toEqual(refs.map((_, i) => i + 1));
+    expect(rows.at(-1)!.dataset.session).toBe("level-40");
+    expect(within(card).getByText("1 recorded link involves only sessions not shown here.")).toBeVisible();
+    expect(container.innerHTML).not.toMatch(/outsider/);
   });
 });
 
@@ -538,7 +841,7 @@ describe("work groups evidence", () => {
     expect(within(card).queryByRole("list", { name: /evidence/i })).toBeNull();
     // The facts themselves stay: nesting, flat links and pull requests.
     expect(within(card).getByText(/Spawned by Example contributor/)).toBeVisible();
-    expect(within(card).getByRole("list", { name: "Links in Review the export changes" })).toBeVisible();
+    expect(within(card).getByRole("list", { name: "Links for example-a" })).toBeVisible();
     expect(within(card).getByText("example/demo #7")).toBeVisible();
   });
 });

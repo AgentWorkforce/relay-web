@@ -5,9 +5,13 @@
 // evidence item carries no viewer grant for its event, so no event id, event
 // time or evidence session reaches a URL, the DOM or accessible text. All text
 // is rendered as text; the only links open a member's own session.
+// A member's harness icon comes from its recorded `session.source` alone, the
+// same harness key the session list uses; a source with no icon gets the
+// generic glyph and its recorded name, never a guess from a display name.
 import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { harnessName, shortSessionId } from "../sessions/data";
+import { HarnessIcon } from "../sessions/harness-icon";
 import { ReadApiUnavailable } from "../sessions/read-api";
 import { sessionHref } from "../sessions/route";
 import { useLoad } from "../sessions/use-load";
@@ -27,8 +31,8 @@ import {
   memberName,
   orderedGroups,
   relationships,
-  type FlatLink,
-  type SpawnNode,
+  type MemberLink,
+  type TreeNode,
 } from "./work-groups-model";
 
 const when = (value: string | null) =>
@@ -39,27 +43,22 @@ const when = (value: string | null) =>
 const ROLE_LABELS = { owner: "Owner", contributor: "Contributor", unknown: "Role not recorded" } as const;
 const KIND_LABELS = { explicit: "Declared group", suggested: "Suggested group" } as const;
 const COVERAGE_LABELS = { complete: "complete", partial: "partial", stale: "out of date", missing: "missing" } as const;
-const LINK_VERBS: Record<FlatLink["kind"], string> = {
-  spawn: "spawned",
-  delegation: "delegated to",
-  peer: "worked as a peer of",
-  fork: "forked into",
-  reports_to: "reports to",
-  unknown: "is linked to",
+/** A link as read from the member it is listed on, before the other session's name. */
+const LINK_PHRASES: Record<MemberLink["kind"], Record<MemberLink["side"], string>> = {
+  spawn: { out: "Spawned", in: "Spawned by" },
+  fork: { out: "Forked into", in: "Forked from" },
+  delegation: { out: "Delegated to", in: "Delegated work by" },
+  peer: { out: "Peer of", in: "Peer of" },
+  reports_to: { out: "Reports to", in: "Reported to by" },
+  unknown: { out: "Linked to", in: "Linked to" },
 };
-const LINK_LABELS: Record<FlatLink["kind"], string> = {
-  spawn: "Spawn",
-  delegation: "Delegation",
-  peer: "Peer",
-  fork: "Fork",
-  reports_to: "Reports to",
-  unknown: "Type not recorded",
+const VIA_PHRASES = { spawn: "Spawned by", fork: "Forked from" } as const;
+const UNNESTED_NOTES: Record<NonNullable<MemberLink["unnested"]>, string | null> = {
+  second_parent: "Another recorded parent; the session is shown once, under the first.",
+  cycle: "Not nested: it would place a session under itself.",
+  unevidenced: "No event of this kind is recorded for the link, so it is not nested.",
+  unresolved: null,
 };
-const UNNESTED_NOTES = {
-  no_spawn_evidence: "No spawn event is recorded for this link, so it is not nested.",
-  unresolved: "The spawned session is not shown here.",
-  repeat: "Already placed above, so it is not nested again.",
-} as const;
 
 /** A failed read that may leave earlier pages on screen: the request never got an answer. */
 const transient = (error: unknown) =>
@@ -201,7 +200,8 @@ export function WorkGroupsTab({
       {moreError && <p role="alert">{moreError}</p>}
       <p className="operator-foot">
         Groups, members and links are shown as recorded, in group ID order. A member is nested under another only
-        where a spawn event is recorded; other links are listed without implying who created or manages whom.
+        where a spawn or fork event is recorded; other links are listed on the members they join, without implying
+        who created or manages whom.
         {head.sourceCoverage.some((item) => item.status !== "complete")
           ? " Coverage is incomplete, so missing work or links may simply not be recorded."
           : ""}
@@ -219,7 +219,7 @@ function SessionRefLink({ session, workspaceId }: { session: SessionRef; workspa
 }
 
 function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: string }) {
-  const { tree, links } = relationships(group);
+  const { roots, outside } = relationships(group);
   const members = new Map(group.members.map((member) => [refKey(member.session), member]));
   const pullRequests = dedupePullRequests(group.pullRequests);
   const title = group.summary ?? "Summary not recorded";
@@ -234,26 +234,15 @@ function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: stri
       </div>
       <div className="operator-work-group-part">
         <h4>Members</h4>
-        <MemberList nodes={tree} parent={null} workspaceId={workspaceId} label={`Members of ${title}`} />
-      </div>
-      {links.length > 0 && (
-        <div className="operator-work-group-part">
-          <h4>Other recorded links</h4>
-          <ul className="operator-links" aria-label={`Links in ${title}`}>
-            {links.map((link) => (
-              <li key={link.key}>
-                <span className="operator-link-kind">{LINK_LABELS[link.kind]}</span>
-                <span>
-                  <Endpoint session={link.from} members={members} workspaceId={workspaceId} />{" "}
-                  {LINK_VERBS[link.kind]}{" "}
-                  <Endpoint session={link.to} members={members} workspaceId={workspaceId} />
-                  {link.unnested ? <small>{UNNESTED_NOTES[link.unnested]}</small> : null}
-                </span>
-              </li>
-            ))}
-          </ul>
+        <div className="operator-member-tree">
+          <MemberList nodes={roots} parent={null} workspaceId={workspaceId} label={`Members of ${title}`} />
         </div>
-      )}
+        {outside > 0 && (
+          <p className="operator-note">
+            {outside} recorded {outside === 1 ? "link involves" : "links involve"} only sessions not shown here.
+          </p>
+        )}
+      </div>
       {pullRequests.length > 0 && (
         <div className="operator-work-group-part">
           <h4>Pull requests</h4>
@@ -266,7 +255,7 @@ function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: stri
                     <li key={JSON.stringify([refKey(relation.session), relation.relation])}>
                       <span>
                         {relation.relation === "owner" ? "Owned by" : "Mentioned by"}{" "}
-                        <Endpoint session={relation.session} members={members} workspaceId={workspaceId} />
+                        <Endpoint member={members.get(refKey(relation.session)) ?? null} workspaceId={workspaceId} />
                       </span>
                     </li>
                   ))}
@@ -280,21 +269,22 @@ function GroupCard({ group, workspaceId }: { group: WorkGroup; workspaceId: stri
   );
 }
 
-/** One end of a link. A session outside the group's members is never named. */
-function Endpoint({
-  session,
-  members,
-  workspaceId,
-}: {
-  session: SessionRef | null;
-  members: Map<string, WorkGroupMember>;
-  workspaceId: string;
-}) {
-  const member = session ? members.get(refKey(session)) : undefined;
-  if (!session || !member) return <em>a session not shown here</em>;
+/** The harness a session ran in, from its recorded source: icon plus the harness name as text. */
+function Harness({ source }: { source: string }) {
+  return (
+    <span className="operator-harness" data-harness-source={source}>
+      <HarnessIcon source={source} className="operator-harness-icon" />
+      {harnessName(source)}
+    </span>
+  );
+}
+
+/** A member named in a link or pull request. A session outside the group's members is never named. */
+function Endpoint({ member, workspaceId }: { member: WorkGroupMember | null; workspaceId: string }) {
+  if (!member) return <em>a session not shown here</em>;
   return (
     <>
-      {memberName(member)} (<SessionRefLink session={session} workspaceId={workspaceId} />)
+      {memberName(member)} (<SessionRefLink session={member.session} workspaceId={workspaceId} />)
     </>
   );
 }
@@ -305,26 +295,40 @@ function MemberList({
   workspaceId,
   label,
 }: {
-  nodes: SpawnNode[];
+  nodes: TreeNode[];
   parent: WorkGroupMember | null;
   workspaceId: string;
   label?: string;
 }) {
   return (
     <ul className="operator-members" aria-label={label}>
-      {nodes.map(({ member, children }) => (
-        <li key={refKey(member.session)} data-session={member.session.sessionId}>
+      {nodes.map(({ member, via, depth, children, links }) => (
+        <li key={refKey(member.session)} data-session={member.session.sessionId} data-depth={depth}>
           <div className="operator-member">
-            <span>
-              <strong>{memberName(member)}</strong>{" "}
-              <SessionRefLink session={member.session} workspaceId={workspaceId} />
+            <span className="operator-member-name">
+              <Harness source={member.session.source} />
+              <strong>{memberName(member)}</strong>
+              <a href={sessionHref(member.session.sessionId, member.session.source, null, null, workspaceId)}>
+                {shortSessionId(member.session.sessionId)}
+              </a>
             </span>
             <span className="operator-member-role">{ROLE_LABELS[member.role]}</span>
-            {parent && (
+            {parent && via && (
               <span className="operator-member-spawn">
-                Spawned by {memberName(parent)} ({harnessName(parent.session.source)} ·{" "}
+                {VIA_PHRASES[via]} {memberName(parent)} ({harnessName(parent.session.source)} ·{" "}
                 {shortSessionId(parent.session.sessionId)})
               </span>
+            )}
+            {links.length > 0 && (
+              <ul className="operator-member-links" aria-label={`Links for ${shortSessionId(member.session.sessionId)}`}>
+                {links.map((link) => (
+                  <li key={link.key} data-link-kind={link.kind}>
+                    {LINK_PHRASES[link.kind][link.side]} <Endpoint member={link.other} workspaceId={workspaceId} />
+                    {link.kind === "unknown" ? " (type not recorded)" : ""}
+                    {link.unnested && UNNESTED_NOTES[link.unnested] ? <small>{UNNESTED_NOTES[link.unnested]}</small> : null}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
           {children.length > 0 && <MemberList nodes={children} parent={member} workspaceId={workspaceId} />}
