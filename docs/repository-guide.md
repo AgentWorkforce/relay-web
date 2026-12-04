@@ -164,6 +164,13 @@ rule, and source-less session discovery cannot claim exhaustive absence from a
 partial list. These indicators do not fix project-filter backend support or prove
 that all history is searchable.
 
+Readers that refuse search with HTTP 501 and `session_partial` or
+`session_partial_unbounded` show a search-readiness explanation instead of an
+empty-result claim. **Retry** preserves the query, filters and cursor; **Browse all
+sessions** clears the query and filters and loads the normal list in the same
+workspace. This is an explicit navigation choice, not a successful search or an
+automatic retry. Other backend errors retain their existing handling.
+
 ### Session visualizations
 
 `DASHBOARD_SESSION_READ_API_ENABLED=true` (default false) reads list, search, activity, turns and events directly from the session read API, using the access token Control hands the page at `POST /cloud/api/v1/workspaces/:id/session-read/session`. The refresh token stays server side. A first page that the read API can't serve falls back to the existing `/cloud/api` path; timing, output and catalog always use it. The read API must allow the dashboard origin in CORS and expose `X-Relayhistory-Workspace-Id`. In this mode people's names come from Control's `GET /cloud/api/v1/workspaces/:id/sessions/members`; that needs relay-control 0.5.8 or later, and an older version shows no names.
