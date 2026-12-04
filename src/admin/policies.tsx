@@ -89,6 +89,15 @@ type Draft = {
   user_retroactive_delete: string;
 };
 
+/** The settings as stored: served defaults (`defaulted`) are left out, so they show as not set. */
+function storedSettings(policy: CapturePolicy): CaptureSettings {
+  const defaulted = new Set(policy.defaulted ?? []);
+  if (defaulted.size === 0) return policy.settings;
+  return Object.fromEntries(
+    Object.entries(policy.settings).filter(([key]) => !defaulted.has(key)),
+  ) as CaptureSettings;
+}
+
 function draftFrom(settings: CaptureSettings): Draft {
   return {
     sharing_mode: settings.sharing_mode ?? UNSET,
@@ -285,13 +294,14 @@ function PolicyForm(props: {
   onEdit: () => void;
 }) {
   const { policy } = props;
-  const [draft, setDraft] = useState(() => draftFrom(policy.settings));
+  const stored = storedSettings(policy);
+  const [draft, setDraft] = useState(() => draftFrom(stored));
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const next = settingsFrom(draft, policy.settings);
-  const dirty = typeof next === "string" || !same(next, policy.settings);
-  const empty = Object.keys(policy.settings).length === 0;
+  const next = settingsFrom(draft, stored);
+  const dirty = typeof next === "string" || !same(next, stored);
+  const empty = Object.keys(stored).length === 0;
   const disabled = busy || props.readOnly;
 
   function change(patch: Partial<Draft>) {
@@ -340,7 +350,7 @@ function PolicyForm(props: {
         <dd>
           {empty
             ? "None: everything is each person’s choice"
-            : `${Object.keys(policy.settings).filter((key) => KNOWN.has(key)).length} of 4`}
+            : `${Object.keys(stored).filter((key) => KNOWN.has(key)).length} of 4`}
         </dd>
       </dl>
       {props.readOnly && (
@@ -448,7 +458,7 @@ function PolicyForm(props: {
           <button
             type="button"
             onClick={() => {
-              setDraft(draftFrom(policy.settings));
+              setDraft(draftFrom(stored));
               setInvalid(null);
             }}
           >
