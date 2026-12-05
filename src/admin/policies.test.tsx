@@ -9,7 +9,10 @@ import {
 import { adminApi, ApiError } from "./api";
 import { describeSeconds, leaderPatternsFrom } from "./policies";
 import { Settings } from "./settings";
-import { ProductCapabilitiesProvider } from "../features/product-capabilities";
+import {
+  ProductCapabilitiesProvider,
+  useProductCapabilities,
+} from "../features/product-capabilities";
 
 type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Reply = { status?: number; body?: unknown };
@@ -164,60 +167,72 @@ it("owners see Policies in settings with current values and revision", async () 
   expect(screen.getByRole("button", { name: "Save policy" })).toBeDisabled();
 });
 
-it("says when session deletion is not set up, and keeps the delete policy editable", async () => {
-  let sessionDelete = false;
-  override = (call) =>
-    call.path === "/cloud/api/v1/capabilities"
-      ? {
-          body: {
-            capabilities: { flows: false, chief: false, relayfile: false, session_delete: sessionDelete },
-          },
-        }
-      : undefined;
-  const view = render(
+const DELETE_NOTE =
+  "Session deletion isn’t set up on this installation, so the web app doesn’t offer Delete session. This setting still controls Agent Relay Desktop’s delete controls.";
+
+/** The capability read's settled state, so a test can wait for it. */
+function CapabilityStatus() {
+  return <span data-testid="capability-status">{useProductCapabilities().status}</span>;
+}
+
+function renderWithCapabilities() {
+  return render(
     <ProductCapabilitiesProvider>
+      <CapabilityStatus />
       <Settings section="policies" />
     </ProductCapabilitiesProvider>,
   );
+}
+
+const capabilitiesReply = (sessionDelete: boolean) => (call: Call) =>
+  call.path === "/cloud/api/v1/capabilities"
+    ? {
+        body: {
+          capabilities: { flows: false, chief: false, relayfile: false, session_delete: sessionDelete },
+        },
+      }
+    : undefined;
+
+it("says when session deletion is not set up, and keeps the delete policy editable", async () => {
+  override = capabilitiesReply(false);
+  renderWithCapabilities();
   const group = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
-  expect(
-    await within(group).findByText(/Session deletion isn’t set up on this installation/),
-  ).toBeInTheDocument();
+  expect(await within(group).findByRole("note")).toHaveTextContent(DELETE_NOTE);
+  expect(screen.getByTestId("capability-status")).toHaveTextContent("ready");
   const allowed = within(group).getByRole("radio", { name: /Allowed/ });
   expect(allowed).toBeEnabled();
   fireEvent.click(allowed);
   expect(allowed).toBeChecked();
   expect(screen.getByRole("button", { name: "Save policy" })).toBeEnabled();
-  view.unmount();
-
-  // Deletion is live: no note.
-  sessionDelete = true;
-  const live = render(
-    <ProductCapabilitiesProvider>
-      <Settings section="policies" />
-    </ProductCapabilitiesProvider>,
-  );
-  const liveGroup = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
-  await waitFor(() =>
-    expect(calls.filter((call) => call.path === "/cloud/api/v1/capabilities")).toHaveLength(2),
-  );
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(within(liveGroup).queryByText(/isn’t set up/)).not.toBeInTheDocument();
-  live.unmount();
 });
 
-it("says nothing about deletion while the capability read fails", async () => {
-  render(
-    <ProductCapabilitiesProvider>
-      <Settings section="policies" />
-    </ProductCapabilitiesProvider>,
-  );
+it("says nothing about deletion when it is live", async () => {
+  override = capabilitiesReply(true);
+  renderWithCapabilities();
   const group = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
-  await waitFor(() =>
-    expect(calls.some((call) => call.path === "/cloud/api/v1/capabilities")).toBe(true),
+  await waitFor(() => expect(screen.getByTestId("capability-status")).toHaveTextContent("ready"));
+  expect(within(group).queryByRole("note")).not.toBeInTheDocument();
+});
+
+it("says nothing about deletion while the capability read is pending or has failed", async () => {
+  let fail!: () => void;
+  const failed = new Promise<void>((resolve) => { fail = resolve; });
+  const fetch = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input !== "/cloud/api/v1/capabilities") return fetch(input, init);
+      await failed;
+      return new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+    }),
   );
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(within(group).queryByText(/isn’t set up/)).not.toBeInTheDocument();
+  renderWithCapabilities();
+  const group = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
+  expect(screen.getByTestId("capability-status")).toHaveTextContent("loading");
+  expect(within(group).queryByRole("note")).not.toBeInTheDocument();
+  fail();
+  await waitFor(() => expect(screen.getByTestId("capability-status")).toHaveTextContent("unavailable"));
+  expect(within(group).queryByRole("note")).not.toBeInTheDocument();
 });
 
 it("members see no Policies section and never read the policy", async () => {
