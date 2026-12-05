@@ -51,6 +51,13 @@
 .operator-members, .operator-links, .operator-relations { list-style: none; margin: 0; padding: 0; }
 .operator-members, .operator-links, .operator-relations { display: flex; flex-direction: column; gap: 8px; }
 .operator-members .operator-members { margin: 8px 0 0 10px; padding-left: 14px; border-left: 2px solid var(--border); }
+.operator-member-tree { overflow-x: auto; }
+.operator-member-tree > .operator-members { min-width: min-content; }
+.operator-member-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.operator-harness { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
+.operator-harness-icon { width: 16px; height: 16px; flex: none; }
+.operator-member-links { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--fg-muted); }
+.operator-member-links small { display: block; }
 .operator-member, .operator-links > li { display: flex; flex-direction: column; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
 .operator-member a, .operator-links a { color: var(--fg); }
 .operator-member-role, .operator-member-spawn, .operator-links small { font-size: 12px; color: var(--fg-muted); }
