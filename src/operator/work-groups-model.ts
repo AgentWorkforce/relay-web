@@ -1,10 +1,10 @@
 // What the Work groups view shows, derived only from loaded contract pages.
-// Nothing here infers a relationship: a link is nested only when the page
-// carries a spawn edge with spawn evidence, and everything else stays flat.
+// Nothing here infers a relationship: a member is nested only when the page
+// carries a spawn or fork edge with an event of that kind, and every other
+// link is kept on the members it joins.
 import {
   refKey,
   WorkGroupsInvalid,
-  type SessionRef,
   type WorkGroup,
   type WorkGroupEdge,
   type WorkGroupEvidence,
@@ -95,91 +95,164 @@ export function dedupePullRequests(pullRequests: WorkGroupPullRequest[]): PullRe
   }));
 }
 
-export type SpawnNode = {
-  member: WorkGroupMember;
-  /** The spawn evidence that puts this member under its parent; empty at the top level. */
-  evidence: WorkGroupEvidence[];
-  children: SpawnNode[];
-};
+/** The two edge kinds that record where a session came from. */
+export type AncestryKind = "spawn" | "fork";
 
-export type FlatLink = {
+/** A recorded link shown on one member, worded from that member's side. */
+export type MemberLink = {
   key: string;
   kind: WorkGroupEdge["kind"];
-  from: SessionRef;
-  /** null: the other session isn't resolved for this viewer. */
-  to: SessionRef | null;
-  evidence: WorkGroupEvidence[];
-  /** A spawn edge shown flat: no spawn evidence, no resolved target, or it would repeat a session. */
-  unnested: "no_spawn_evidence" | "unresolved" | "repeat" | null;
+  /** `out`: this member is the edge's `from`. `in`: its `to`. Peer and unknown links read the same both ways. */
+  side: "out" | "in";
+  /** The other end when it is one of the group's members; null when it isn't shown to this viewer. */
+  other: WorkGroupMember | null;
+  /**
+   * Why a spawn or fork link is listed here instead of nesting:
+   * `second_parent` the session is already nested under another recorded parent;
+   * `cycle` nesting it would put a session under itself;
+   * `unevidenced` the edge has no event of its own kind;
+   * `unresolved` the other end isn't a member shown here.
+   */
+  unnested: "second_parent" | "cycle" | "unevidenced" | "unresolved" | null;
 };
 
+export type TreeNode = {
+  member: WorkGroupMember;
+  /** How this member sits under its parent; null at the top level. */
+  via: AncestryKind | null;
+  /** 1 at the top level. */
+  depth: number;
+  children: TreeNode[];
+  links: MemberLink[];
+};
+
+export type GroupTree = {
+  roots: TreeNode[];
+  /** Edges with no end among the group's members: counted, never described. */
+  outside: number;
+};
+
+const isAncestry = (kind: WorkGroupEdge["kind"]): kind is AncestryKind => kind === "spawn" || kind === "fork";
+
 /**
- * A spawn edge is evidenced when it names both sessions among this group's
- * members and carries at least one spawn event. Only those nest.
+ * The group's members as a tree of recorded ancestry, to any depth, with every
+ * other recorded link kept on the members it joins.
+ *
+ * A member nests under another only for a spawn or fork edge that names both
+ * as members and carries an event of that same kind. A member with several
+ * recorded parents nests under the first (spawn before fork, then page order)
+ * and keeps the others as links. Where the parents form a cycle, the member
+ * that comes first in the page stays at the top level and the edge that would
+ * close the cycle is kept as a link. Every member appears exactly once and no
+ * edge is dropped: one that doesn't nest is listed on each member it names,
+ * and one that names no member is counted in `outside`.
  */
-function evidencedSpawn(edge: WorkGroupEdge, members: Map<string, WorkGroupMember>) {
-  if (edge.kind !== "spawn" || !edge.to) return null;
-  const spawned = edge.evidence.filter((item) => item.kind === "spawn");
-  if (!spawned.length || !members.has(refKey(edge.from)) || !members.has(refKey(edge.to))) return null;
-  return spawned;
+export function relationships(group: WorkGroup): GroupTree {
+  const members = new Map(group.members.map((member) => [refKey(member.session), member]));
+  const order = [...members.keys()];
+
+  type Candidate = { parent: string; kind: AncestryKind; edge: number };
+  const candidates = new Map<string, Candidate[]>();
+  group.edges.forEach((edge, index) => {
+    if (!isAncestry(edge.kind) || !edge.to) return;
+    const from = refKey(edge.from);
+    const to = refKey(edge.to);
+    if (from === to || !members.has(from) || !members.has(to)) return;
+    if (!edge.evidence.some((item) => item.kind === edge.kind)) return;
+    candidates.set(to, [...(candidates.get(to) ?? []), { parent: from, kind: edge.kind, edge: index }]);
+  });
+  // Spawn before fork, then the order the page recorded them.
+  for (const list of candidates.values())
+    list.sort((a, b) => Number(a.kind === "fork") - Number(b.kind === "fork") || a.edge - b.edge);
+
+  // Each member takes its first candidate; then every cycle among those
+  // choices is opened at its earliest member, which becomes a top-level one.
+  const chosen = new Map<string, Candidate>();
+  for (const key of order) {
+    const first = candidates.get(key)?.[0];
+    if (first) chosen.set(key, first);
+  }
+  /** Whether `key` sits at or below `ancestor` in the choices made so far. */
+  const under = (key: string, ancestor: string) => {
+    const seen = new Set<string>();
+    for (let at: string | undefined = key; at !== undefined && !seen.has(at); at = chosen.get(at)?.parent) {
+      if (at === ancestor) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  const state = new Map<string, "walking" | "done">();
+  for (const start of order) {
+    if (state.has(start)) continue;
+    const path: string[] = [];
+    let at: string | undefined = start;
+    while (at !== undefined && !state.has(at)) {
+      state.set(at, "walking");
+      path.push(at);
+      at = chosen.get(at)?.parent;
+    }
+    if (at !== undefined && state.get(at) === "walking") {
+      const cycle = path.slice(path.indexOf(at));
+      const opened = cycle.reduce((a, b) => (order.indexOf(a) <= order.indexOf(b) ? a : b));
+      chosen.delete(opened);
+      // Another recorded parent outside this cycle still nests it.
+      const other = (candidates.get(opened) ?? []).find((candidate) => !under(candidate.parent, opened));
+      if (other) chosen.set(opened, other);
+    }
+    for (const key of path) state.set(key, "done");
+  }
+
+  const nodes = new Map<string, TreeNode>(
+    order.map((key) => [key, { member: members.get(key)!, via: chosen.get(key)?.kind ?? null, depth: 1, children: [], links: [] }]),
+  );
+  const nested = new Set<number>();
+  const roots: TreeNode[] = [];
+  for (const key of order) {
+    const parent = chosen.get(key);
+    if (parent) nested.add(parent.edge);
+    else roots.push(nodes.get(key)!);
+  }
+  // Children in the order their edges were recorded.
+  for (const [key, parent] of [...chosen.entries()].sort((a, b) => a[1].edge - b[1].edge))
+    nodes.get(parent.parent)!.children.push(nodes.get(key)!);
+  // Depths without recursion, so a long chain can't exhaust the stack.
+  const queue = [...roots];
+  for (let i = 0; i < queue.length; i += 1)
+    for (const child of queue[i]!.children) {
+      child.depth = queue[i]!.depth + 1;
+      queue.push(child);
+    }
+
+  let outside = 0;
+  group.edges.forEach((edge, index) => {
+    if (nested.has(index)) return;
+    const from = nodes.get(refKey(edge.from));
+    const to = edge.to ? nodes.get(refKey(edge.to)) : undefined;
+    if (!from && !to) {
+      outside += 1;
+      return;
+    }
+    const unnested: MemberLink["unnested"] = !isAncestry(edge.kind) ? null
+      : !from || !to ? "unresolved"
+      : !edge.evidence.some((item) => item.kind === edge.kind) ? "unevidenced"
+      : under(refKey(edge.from), refKey(edge.to!)) ? "cycle"
+      : "second_parent";
+    if (from) from.links.push({ key: `${index}:out`, kind: edge.kind, side: "out", other: to?.member ?? null, unnested });
+    if (to && to !== from) to.links.push({ key: `${index}:in`, kind: edge.kind, side: "in", other: from?.member ?? null, unnested });
+  });
+  return { roots, outside };
 }
 
-/**
- * The group's members as a spawn tree plus its flat links. Every member appears
- * exactly once in the tree; a member with no evidenced creator is at the top
- * level. A spawn edge that would repeat a session or close a cycle is not
- * nested again and is listed with the flat links instead, so no observed edge
- * is dropped. Peer, delegation, fork, reports-to and unknown links never nest.
- */
-export function relationships(group: WorkGroup): { tree: SpawnNode[]; links: FlatLink[] } {
-  const members = new Map(group.members.map((member) => [refKey(member.session), member]));
-  const childrenOf = new Map<string, { to: string; edge: number; evidence: WorkGroupEvidence[] }[]>();
-  const spawnedInto = new Set<string>();
-  group.edges.forEach((edge, index) => {
-    const spawned = evidencedSpawn(edge, members);
-    if (!spawned) return;
-    const from = refKey(edge.from);
-    const to = refKey(edge.to!);
-    if (from === to) return;
-    childrenOf.set(from, [...(childrenOf.get(from) ?? []), { to, edge: index, evidence: uniqueEvidence(spawned) }]);
-    spawnedInto.add(to);
-  });
-
-  const placed = new Set<string>();
-  const nestedEdges = new Set<number>();
-  const build = (key: string, evidence: WorkGroupEvidence[]): SpawnNode => {
-    placed.add(key);
-    const node: SpawnNode = { member: members.get(key)!, evidence, children: [] };
-    for (const child of childrenOf.get(key) ?? []) {
-      if (placed.has(child.to)) continue;
-      nestedEdges.add(child.edge);
-      node.children.push(build(child.to, child.evidence));
-    }
-    return node;
-  };
-  const tree: SpawnNode[] = [];
-  for (const key of members.keys()) if (!spawnedInto.has(key)) tree.push(build(key, []));
-  // Members only reachable through a cycle still appear once.
-  for (const key of members.keys()) if (!placed.has(key)) tree.push(build(key, []));
-
-  const links: FlatLink[] = [];
-  group.edges.forEach((edge, index) => {
-    if (nestedEdges.has(index)) return;
-    const unnested =
-      edge.kind !== "spawn" ? null
-        : !edge.to ? "unresolved"
-        : evidencedSpawn(edge, members) ? "repeat"
-        : "no_spawn_evidence";
-    links.push({
-      key: `${index}`,
-      kind: edge.kind,
-      from: edge.from,
-      to: edge.to,
-      evidence: uniqueEvidence(edge.evidence),
-      unnested,
-    });
-  });
-  return { tree, links };
+/** Every node of a tree, parents before children, without recursion. */
+export function flattenTree(roots: TreeNode[]): TreeNode[] {
+  const out: TreeNode[] = [];
+  const stack = [...roots].reverse();
+  while (stack.length) {
+    const node = stack.pop()!;
+    out.push(node);
+    for (let i = node.children.length - 1; i >= 0; i -= 1) stack.push(node.children[i]!);
+  }
+  return out;
 }
 
 /** Names can repeat, so a member is always labelled with its harness-qualified session too. */
