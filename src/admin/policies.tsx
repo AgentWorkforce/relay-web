@@ -9,6 +9,7 @@ import {
   type WorkspaceLeaders,
 } from "./contracts";
 import { message, useLoad } from "./use-load";
+import { useProductCapabilities } from "../features/product-capabilities";
 
 /** Served when upload_control is operator and no window is stored. */
 const DEFAULT_OOPS_WINDOW_SECONDS = 900;
@@ -88,6 +89,15 @@ type Draft = {
   oops_seconds: string;
   user_retroactive_delete: string;
 };
+
+/** The settings as stored: served defaults (`defaulted`) are left out, so they show as not set. */
+function storedSettings(policy: CapturePolicy): CaptureSettings {
+  const defaulted = new Set(policy.defaulted ?? []);
+  if (defaulted.size === 0) return policy.settings;
+  return Object.fromEntries(
+    Object.entries(policy.settings).filter(([key]) => !defaulted.has(key)),
+  ) as CaptureSettings;
+}
 
 function draftFrom(settings: CaptureSettings): Draft {
   return {
@@ -285,14 +295,20 @@ function PolicyForm(props: {
   onEdit: () => void;
 }) {
   const { policy } = props;
-  const [draft, setDraft] = useState(() => draftFrom(policy.settings));
+  const stored = storedSettings(policy);
+  const [draft, setDraft] = useState(() => draftFrom(stored));
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const next = settingsFrom(draft, policy.settings);
-  const dirty = typeof next === "string" || !same(next, policy.settings);
-  const empty = Object.keys(policy.settings).length === 0;
+  const next = settingsFrom(draft, stored);
+  const dirty = typeof next === "string" || !same(next, stored);
+  const empty = Object.keys(stored).length === 0;
   const disabled = busy || props.readOnly;
+  // Only the server's own answer says deletion is not set up; a pending or
+  // failed capability read says nothing.
+  const capabilities = useProductCapabilities();
+  const deleteUnavailable =
+    capabilities.status === "ready" && !capabilities.capabilities.session_delete;
 
   function change(patch: Partial<Draft>) {
     setDraft((value) => ({ ...value, ...patch }));
@@ -340,7 +356,7 @@ function PolicyForm(props: {
         <dd>
           {empty
             ? "None: everything is each person’s choice"
-            : `${Object.keys(policy.settings).filter((key) => KNOWN.has(key)).length} of 4`}
+            : `${Object.keys(stored).filter((key) => KNOWN.has(key)).length} of 4`}
         </dd>
       </dl>
       {props.readOnly && (
@@ -437,6 +453,11 @@ function PolicyForm(props: {
         value={draft.user_retroactive_delete}
         disabled={disabled}
         onChange={(value) => change({ user_retroactive_delete: value })}
+        note={
+          deleteUnavailable
+            ? "Session deletion isn’t set up on this installation, so the web app doesn’t offer Delete session. This setting still controls Agent Relay Desktop’s delete controls."
+            : undefined
+        }
       />
 
       {invalid && <p role="alert">{invalid}</p>}
@@ -448,7 +469,7 @@ function PolicyForm(props: {
           <button
             type="button"
             onClick={() => {
-              setDraft(draftFrom(policy.settings));
+              setDraft(draftFrom(stored));
               setInvalid(null);
             }}
           >
@@ -496,10 +517,16 @@ function RadioGroup(props: {
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
+  note?: string;
 }) {
   return (
     <fieldset className="policy-group" disabled={props.disabled}>
       <legend>{props.legend}</legend>
+      {props.note && (
+        <p className="policy-help" role="note">
+          {props.note}
+        </p>
+      )}
       {props.options.map((option) => (
         <label key={option.value} className="policy-option">
           <input

@@ -9,6 +9,10 @@ import {
 import { adminApi, ApiError } from "./api";
 import { describeSeconds, leaderPatternsFrom } from "./policies";
 import { Settings } from "./settings";
+import {
+  ProductCapabilitiesProvider,
+  useProductCapabilities,
+} from "../features/product-capabilities";
 
 type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Reply = { status?: number; body?: unknown };
@@ -36,6 +40,17 @@ const matched = (patterns: string[]) =>
     ),
   );
 
+/** As relay-control serves it: an operator upload with no window gets 900 s, named in `defaulted`. */
+function served(stored: typeof policy) {
+  if (stored.settings.upload_control !== "operator" || "oops_window_seconds" in stored.settings)
+    return stored;
+  return {
+    ...stored,
+    settings: { ...stored.settings, oops_window_seconds: 900 },
+    defaulted: ["oops_window_seconds"],
+  };
+}
+
 function respond(call: Call): Reply {
   const custom = override?.(call);
   if (custom) return custom;
@@ -55,11 +70,11 @@ function respond(call: Call): Reply {
   if (call.path.endsWith("/capture-policy")) {
     if (role === "member")
       return { status: 403, body: { error: "forbidden", message: "Forbidden" } };
-    if (call.method === "GET") return { body: policy };
+    if (call.method === "GET") return { body: served(policy) };
     if (call.method === "PUT") {
       const settings = (call.body as { settings: Record<string, unknown> }).settings;
       policy = { version: 1, revision: policy.revision + 1, settings };
-      return { body: policy };
+      return { body: served(policy) };
     }
     if (call.method === "DELETE") {
       policy = { version: 1, revision: policy.revision + 1, settings: {} };
@@ -152,6 +167,74 @@ it("owners see Policies in settings with current values and revision", async () 
   expect(screen.getByRole("button", { name: "Save policy" })).toBeDisabled();
 });
 
+const DELETE_NOTE =
+  "Session deletion isn’t set up on this installation, so the web app doesn’t offer Delete session. This setting still controls Agent Relay Desktop’s delete controls.";
+
+/** The capability read's settled state, so a test can wait for it. */
+function CapabilityStatus() {
+  return <span data-testid="capability-status">{useProductCapabilities().status}</span>;
+}
+
+function renderWithCapabilities() {
+  return render(
+    <ProductCapabilitiesProvider>
+      <CapabilityStatus />
+      <Settings section="policies" />
+    </ProductCapabilitiesProvider>,
+  );
+}
+
+const capabilitiesReply = (sessionDelete: boolean) => (call: Call) =>
+  call.path === "/cloud/api/v1/capabilities"
+    ? {
+        body: {
+          capabilities: { flows: false, chief: false, relayfile: false, session_delete: sessionDelete },
+        },
+      }
+    : undefined;
+
+it("says when session deletion is not set up, and keeps the delete policy editable", async () => {
+  override = capabilitiesReply(false);
+  renderWithCapabilities();
+  const group = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
+  expect(await within(group).findByRole("note")).toHaveTextContent(DELETE_NOTE);
+  expect(screen.getByTestId("capability-status")).toHaveTextContent("ready");
+  const allowed = within(group).getByRole("radio", { name: /Allowed/ });
+  expect(allowed).toBeEnabled();
+  fireEvent.click(allowed);
+  expect(allowed).toBeChecked();
+  expect(screen.getByRole("button", { name: "Save policy" })).toBeEnabled();
+});
+
+it("says nothing about deletion when it is live", async () => {
+  override = capabilitiesReply(true);
+  renderWithCapabilities();
+  const group = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
+  await waitFor(() => expect(screen.getByTestId("capability-status")).toHaveTextContent("ready"));
+  expect(within(group).queryByRole("note")).not.toBeInTheDocument();
+});
+
+it("says nothing about deletion while the capability read is pending or has failed", async () => {
+  let fail!: () => void;
+  const failed = new Promise<void>((resolve) => { fail = resolve; });
+  const fetch = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (input !== "/cloud/api/v1/capabilities") return fetch(input, init);
+      await failed;
+      return new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+    }),
+  );
+  renderWithCapabilities();
+  const group = await screen.findByRole("group", { name: "People may delete uploaded sessions" });
+  expect(screen.getByTestId("capability-status")).toHaveTextContent("loading");
+  expect(within(group).queryByRole("note")).not.toBeInTheDocument();
+  fail();
+  await waitFor(() => expect(screen.getByTestId("capability-status")).toHaveTextContent("unavailable"));
+  expect(within(group).queryByRole("note")).not.toBeInTheDocument();
+});
+
 it("members see no Policies section and never read the policy", async () => {
   role = "member";
   render(<Settings section="policies" />);
@@ -214,6 +297,58 @@ it("an unset choice is left out of the settings sent", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
   await screen.findByText(/Policy saved/);
   expect(writes()[0]!.body).toEqual({ settings: {} });
+});
+
+it("a served default Oops window shows as Not set and stays not set after saving", async () => {
+  policy = { version: 1, revision: 4, settings: { upload_control: "operator" } };
+  render(<Settings section="policies" />);
+  await screen.findByTestId("policy-revision");
+  const oops = () => screen.getByRole("group", { name: "“Oops” window before upload" });
+  expect(within(oops()).getByRole("radio", { name: /Not set/ })).toBeChecked();
+  // Nothing to save: the default is not an edit.
+  expect(screen.getByRole("button", { name: "Save policy" })).toBeDisabled();
+
+  fireEvent.click(
+    within(
+      screen.getByRole("group", { name: "People may delete uploaded sessions" }),
+    ).getByRole("radio", { name: /Not allowed/ }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+  expect(await screen.findByText(/Policy saved \(revision 5\)/)).toBeInTheDocument();
+  expect(writes()[0]!.body).toEqual({
+    settings: { upload_control: "operator", user_retroactive_delete: false },
+  });
+  expect(within(oops()).getByRole("radio", { name: /Not set/ })).toBeChecked();
+  expect(screen.getByRole("button", { name: "Save policy" })).toBeDisabled();
+});
+
+it("an explicit 900 s window is shown as set", async () => {
+  policy = {
+    version: 1,
+    revision: 4,
+    settings: { upload_control: "operator", oops_window_seconds: 900 },
+  };
+  render(<Settings section="policies" />);
+  await screen.findByTestId("policy-revision");
+  const oops = screen.getByRole("group", { name: "“Oops” window before upload" });
+  expect(within(oops).getByRole("radio", { name: /Set a window/ })).toBeChecked();
+  expect(within(oops).getByLabelText(/Seconds/)).toHaveValue(900);
+
+  // Saving another change keeps the explicit window (only `defaulted` keys are dropped).
+  fireEvent.click(
+    within(
+      screen.getByRole("group", { name: "People may delete uploaded sessions" }),
+    ).getByRole("radio", { name: /Not allowed/ }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
+  expect(await screen.findByText(/Policy saved \(revision 5\)/)).toBeInTheDocument();
+  expect(writes()[0]!.body).toEqual({
+    settings: {
+      upload_control: "operator",
+      oops_window_seconds: 900,
+      user_retroactive_delete: false,
+    },
+  });
 });
 
 it("refuses an out-of-range Oops window before sending anything", async () => {

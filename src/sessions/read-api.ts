@@ -1,3 +1,4 @@
+import { normalizeReadCoverage, ReadCoverageError } from "../api/read-coverage";
 // Optional direct reads from the session read API (default off; set
 // DASHBOARD_SESSION_READ_API_ENABLED=true). Control stays the only sign-in: the
 // page swaps its session cookie for a short-lived access token at
@@ -12,6 +13,8 @@ export class ReadApiUnavailable extends Error {
   constructor(
     readonly reason: string,
     readonly code: string | null = null,
+    /** The refusal's `reason` (a structured error's own, else its `code`, else the reply's), when it carried one. */
+    readonly detail: string | null = null,
   ) {
     super("Session history is temporarily unavailable. Please try again.");
   }
@@ -189,14 +192,26 @@ export async function readApiGet(
         typeof failure.error === "string"
           ? failure.error
           : null;
-      throw new ReadApiUnavailable(`read_${response.status}`, code);
+      const structured =
+        failure && typeof failure === "object" && "error" in failure &&
+        failure.error && typeof failure.error === "object"
+          ? (failure.error as { reason?: unknown; code?: unknown })
+          : null;
+      const detail =
+        typeof structured?.reason === "string" ? structured.reason
+          : typeof structured?.code === "string" ? structured.code
+          // The reader's usual refusal: a string error with a sibling reason.
+          : failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
+            ? failure.reason
+          : null;
+      throw new ReadApiUnavailable(`read_${response.status}`, code, detail);
     }
     if (response.headers.get(WORKSPACE_HEADER) !== workspace)
       throw new ReadApiUnavailable("workspace_not_attested");
     const body: unknown = await response.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new ReadApiUnavailable("read_invalid");
-    return body as Record<string, unknown>;
+    return normalizeReadCoverage(body, response.headers.get("X-Sessions-Read-Incomplete")) as Record<string, unknown>;
   }
   throw new ReadApiUnavailable("read_401");
 }
@@ -215,7 +230,7 @@ export async function viaReadApi<T>(
   try {
     return await direct();
   } catch (error) {
-    if (next || signal.aborted) throw error;
+    if (next || signal.aborted || error instanceof ReadCoverageError) throw error;
     return control();
   }
 }

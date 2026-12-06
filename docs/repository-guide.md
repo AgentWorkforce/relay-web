@@ -145,6 +145,25 @@ API key is not displayed as proof of those capabilities. Full parity and live
 acceptance are prerequisites for retiring Cloud; see Control's
 `docs/remote-agent-parity.md`.
 
+### Incomplete session results
+
+Session lists and their text/agent filters retain the backend's optional
+`incomplete: {reason: "session_partial" | "session_partial_unbounded"}` coverage
+indicator. Control and direct-reader paths accept only those reasons and redact
+excluded session IDs/counts; malformed or conflicting body/header indicators fail
+rather than appear complete. A malformed direct indicator cannot trigger a fallback
+that hides it. Responses without an indicator keep their existing shape.
+
+The list shows a partial-results notice, counts loaded sessions, and offers **Retry
+results** without changing the query. An empty partial page says that other sessions
+may be missing. Any partial list or facet page keeps the result set partial across
+cursor pages until a fresh retry. Retained filter options keep their coverage
+when the last project/harness pick is cleared; a fresh query/retry replaces both.
+The opt-in work graph follows the same coverage
+rule, and source-less session discovery cannot claim exhaustive absence from a
+partial list. These indicators do not fix project-filter backend support or prove
+that all history is searchable.
+
 ### Session visualizations
 
 `DASHBOARD_SESSION_READ_API_ENABLED=true` (default false) reads list, search, activity, turns and events directly from the session read API, using the access token Control hands the page at `POST /cloud/api/v1/workspaces/:id/session-read/session`. The refresh token stays server side. A first page that the read API can't serve falls back to the existing `/cloud/api` path; timing, output and catalog always use it. The read API must allow the dashboard origin in CORS and expose `X-Relayhistory-Workspace-Id`. In this mode people's names come from Control's `GET /cloud/api/v1/workspaces/:id/sessions/members`; that needs relay-control 0.5.8 or later, and an older version shows no names.
@@ -159,6 +178,8 @@ The Sessions page's Overlaps view (findings where agent sessions duplicated or c
 
 The Timeline, Decision tree and Work graph views are ported from Cloud. They are off by default. Set `DASHBOARD_SESSION_VISUALIZATIONS_ENABLED=true` in the container to emit the strict boolean `sessionVisualizations` in the existing runtime config. Static-host configurations can supply that boolean directly. Missing, false or malformed values retain Conversation and never mount graph reads.
 
+The Operator page's Work groups view (recorded groups of sessions with their members, evidenced links and related pull requests) is off by default. Enable `DASHBOARD_SESSION_WORK_GROUPS_ENABLED=true` to show its tab; the container accepts only literal `true` or `false` (unset defaults to false), and static hosts can supply the strict boolean `sessionWorkGroups` in the runtime config. It also needs `DASHBOARD_SESSION_READ_API_ENABLED=true` and a read API that serves `GET /v1/session-intel/work-groups` (contract `session-intel-work-groups/1`). When it is off the page requests nothing from that endpoint, and the endpoint is read only when the tab is opened. Pages are continued only with the cursor the read API returned; a page from another snapshot, a repeated group or a refused cursor clears the list instead of restarting it. A `501` shows nothing: for `work_group_viewer_scope_unavailable` the view says it can't be shown for the viewer's access, clears any groups already loaded, and reads no other route or wider scope instead. Members form a tree of any depth: one is nested under another only where a spawn or fork edge between two members carries an event of that kind (spawn before fork when both are recorded). Every other recorded link (peer, delegation, reports-to, unclassified, a second parent, a link that would close a cycle, or one whose other session isn't shown) is listed on the members it joins, and a session outside the group is never named. Each member shows its harness icon from its recorded `session.source`, the same harness key the session list uses; a source without an icon shows the generic glyph and the recorded name. The events behind a group, member, link or pull request are not shown or linked, and reloading the view reads only this endpoint, never the session list or daily activity.
+
 Work graph requires the relaycontrol catalog identity contract (`sessionId`, `source`, `workspaceId`, `found`). Every request uses the existing `/cloud/api` cookie and workspace routes; the dashboard does not contact History directly. Explicit workspace links must match the signed-in workspace. Links to another workspace show a mismatch message without issuing session reads; relaycontrol has no workspace-switch endpoint.
 
 Discovery uses exact recorded catalog/replay identities, at most 80 additional related sessions, four concurrent sessions and ten event/turn pages per session. It does not infer causality from a shared PR or nearby timestamps. Failed/partial evidence is visible and can be retried. Hosted Cloud SQL-only PR attribution is not invented when the server does not supply it.
@@ -169,6 +190,23 @@ The summary loads independently of the transcript and overview. Missing History
 support renders no summary block; an empty stored result says “No summary yet”.
 A failed read cannot delay the transcript or invent a summary. This requires
 the companion relaycontrol summary route; existing login and cookies are reused.
+
+The session view observes a validated empty summary with read-only GETs about
+two seconds after each completed read, for at most 30 total requests and 60
+seconds from admission of that account/workspace/session/source/manual-attempt
+scope. Ready, unsupported, any failed read (including quota or authorization
+errors), and a 15-second request timeout stop observation. There is only one
+request in flight per observer; scope changes and the deadline abort it, and
+late results are discarded. Hidden pages abort/pause without renewing either
+budget; returning can check only inside the original window. The validated
+Dashboard account scopes these reads; shell display context is not authority.
+This does not add detection of cookie changes outside the current app context.
+
+An empty read does not disclose the worker's terminal, quota, or retry state,
+so the UI cannot distinguish those hidden states from generation still in
+progress. Observation never triggers generation and is not proof of a summary
+becoming visible within 60 seconds of native session creation. The view window
+begins later, and a hidden page or collapsed Details panel may not show it.
 
 ## Factory sessions
 
