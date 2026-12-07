@@ -380,7 +380,8 @@ export async function sessionEvents(
       }),
     () =>
       eventsViaControl(workspace, session, next, signal).catch((failure: unknown) => {
-        if (partial && !isSessionInaccessible(failure, false)) throw partial;
+        // Control decides access: its 401/403/404 still wins over the refusal.
+        if (partial && !isSessionInaccessible(failure, true)) throw partial;
         throw failure;
       }),
   );
@@ -432,8 +433,7 @@ async function eventsViaControl(
       members,
       nextCursor: cursor,
       error: z.boolean().optional(),
-      // Optional and advisory here: an unknown indicator never fails the read.
-      incomplete: readCoverageSchema.optional().catch(undefined),
+      incomplete: readCoverageSchema.optional(),
     })
     .parse(
       await read(
@@ -443,6 +443,8 @@ async function eventsViaControl(
           cursor: next,
         })}`,
         signal,
+        // A header-only partial marker must reach the page too.
+        { coverage: true },
       ),
     );
   if (body.error) throw new HistoryUnavailable();

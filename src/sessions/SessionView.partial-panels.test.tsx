@@ -241,3 +241,76 @@ it("reports the read API's session_partial refusal when the Control fallback fai
   expect(failure).toBeInstanceOf(ReadApiUnavailable);
   expect(panelFailure(failure)).toEqual({ kind: "uploading", retryAfterMs: 60_000 });
 });
+
+it("keeps later events pages when only the turns panel is retried", async () => {
+  let turnsSlow = true;
+  serve({
+    events: () => {
+      const cursor = calls.at(-1)!.searchParams.get("cursor");
+      return cursor === "p2"
+        ? { events: [{ eventId: "e2", source: "codex", ts: "2026-12-07T10:05:00Z", kind: "assistant", content: "Reply from a later page" }], members: [], nextCursor: null, error: false }
+        : { ...ok.events(), nextCursor: "p2" };
+    },
+    turns: () => (turnsSlow ? refusal(502, "upstream_error") : ok.turns()),
+  });
+  view();
+  fireEvent.click(await screen.findByRole("button", { name: "Load later events" }));
+  expect(await screen.findByText("Reply from a later page")).toBeInTheDocument();
+  turnsSlow = false;
+  const notice = screen.getByRole("alert");
+  fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Prompt from the turns read")).toBeInTheDocument();
+  expect(screen.getByText("Reply from a later page")).toBeInTheDocument();
+  expect(reads("events")).toBe(2);
+});
+
+it("notes a partial transcript that Control marks only by header", async () => {
+  serve({
+    events: () =>
+      new Response(JSON.stringify(ok.events()), { headers: { "X-Sessions-Read-Incomplete": "session_partial" } }),
+  });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  expect(screen.getByText("Some of the transcript may be missing until it’s complete.")).toBeInTheDocument();
+});
+
+it("shows the page once the summary loads, while the detail reads are still pending", async () => {
+  const never = () => new Promise<Response>(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) =>
+      new URL(input, "https://dashboard.test").pathname.endsWith("/summary") ? Response.json(ok.summary()) : never(),
+    ),
+  );
+  view();
+  fireEvent.click(await screen.findByRole("button", { name: "Details" }));
+  expect(await screen.findByText("Recorded summary text.")).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Loading transcript…" })).toBeInTheDocument();
+});
+
+it("lets Control's 404 win over a read API session_partial refusal", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionReadApi: true };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/session-read/session"))
+        return Response.json({
+          baseUrl: "https://read.example.com",
+          accessToken: "rth_at_read_one",
+          accessTokenExpiresAt: new Date(Date.now() + 300_000).toISOString(),
+          tokenType: "Bearer",
+          scopes: ["rth:read"],
+          workspaceId: "w",
+        });
+      if (url.endsWith("/sessions/members")) return Response.json({ members: [] });
+      if (url.startsWith("https://read.example.com")) return refusal(503, "session_partial", { "Retry-After": "60" });
+      return refusal(404, "not_found");
+    }),
+  );
+  const failure = await sessionEvents("w", { sessionId: "s", source: "codex" }, null, new AbortController().signal).catch(
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(ReadError);
+  expect((failure as ReadError).status).toBe(404);
+});

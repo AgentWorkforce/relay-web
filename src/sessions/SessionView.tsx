@@ -15,6 +15,7 @@ import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
 import { WorkspaceViewSlot } from "../shell/view-slots";
 import { SignedOut } from "../api/client";
+import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
 import { useLoad } from "./use-load";
 import { isSessionInaccessible, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
 import { PanelNotice } from "./PanelNotice";
@@ -74,6 +75,8 @@ type Loaded = {
   nextCursor: string | null;
   timing: SessionTiming | null;
   catalog: SessionCatalog | null;
+  /** Some loaded events page was served while the index was still partial. */
+  incomplete?: ReadCoverage;
 };
 
 type EventsPage = Awaited<ReturnType<typeof sessionEvents>>;
@@ -165,16 +168,24 @@ export function SessionView({
   const [copied, setCopied] = useState<string | null>(null);
   // Hosted keeps the session overview behind the Details toggle.
   const [showDetails, setShowDetails] = useState(false);
-  const [appended, setAppended] = useState<{
+  // Later pages belong to the events or turns read they continue, so retrying
+  // one stream never hides pages already loaded for the other.
+  const [appendedEvents, setAppendedEvents] = useState<{
     key: string;
     events: Record<string, unknown>[];
-    turns: Record<string, unknown>[];
     nextCursor: string | null;
+    incomplete?: ReadCoverage;
+  } | null>(null);
+  const [appendedTurns, setAppendedTurns] = useState<{
+    key: string;
+    turns: Record<string, unknown>[];
     turnsNextCursor: string | null;
     turnsError: string | null;
   } | null>(null);
   const key = JSON.stringify([workspaceId, sessionId, source, event, attempt]);
   const panelKey = (panel: Panel) => `${key}:${panel}:${retries[panel]}`;
+  const eventsKey = panelKey("events");
+  const turnsKey = panelKey("turns");
   // Later pages continue the transcript that the current events and turns reads started.
   const historyKey = `${key}:${retries.events}:${retries.turns}`;
   const visitedPairs = useMemo(() => ({ key: historyKey, values: new Set<string>() }), [historyKey]);
@@ -186,10 +197,11 @@ export function SessionView({
   // Each detail read loads on its own, so a slow or refused read (a large or
   // still-uploading session) marks only its panel instead of the whole page.
   // A cited event can sit past the first page; keep reading until it loads.
-  const eventsLoad = useLoad<EventsPage>(panelKey("events"), async (signal) => {
+  const eventsLoad = useLoad<EventsPage>(eventsKey, async (signal) => {
     const first = await sessionEvents(workspaceId, session, null, signal);
     const events = [...first.events];
     let nextCursor = first.nextCursor;
+    let incomplete = first.incomplete;
     for (
       let page = 1;
       event &&
@@ -201,13 +213,14 @@ export function SessionView({
       const next = await sessionEvents(workspaceId, session, nextCursor, signal);
       events.push(...next.events);
       nextCursor = next.nextCursor;
+      incomplete = mergeReadCoverage(incomplete, next.incomplete);
     }
-    return { ...first, events, nextCursor };
+    return { ...first, events, nextCursor, ...(incomplete ? { incomplete } : {}) };
   });
   // Turns supply prompts and replies the event stream may lack, so read
   // every page of them (bounded). A refused first page marks the panel; a
   // later page's failure keeps what loaded and offers to continue.
-  const turnsLoad = useLoad<TurnsPages>(panelKey("turns"), async (signal) => {
+  const turnsLoad = useLoad<TurnsPages>(turnsKey, async (signal) => {
     const rows: Record<string, unknown>[] = [];
     const seen = new Set<string>();
     let cursor: string | null = null, error: string | null = null;
@@ -249,7 +262,7 @@ export function SessionView({
   const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded;
   const pageError = inaccessible ?? (everyPanelFailed ? eventsLoad.error : null);
   // Show the page as soon as any read settles; the rest fill in as they land.
-  const shown = !pageError && loads.some((load) => !load.loading);
+  const shown = !pageError && (summaryLoaded || loads.some((load) => !load.loading));
   const historySettled = !eventsLoad.loading && !turnsLoad.loading;
   const loaded = useMemo<Loaded | null>(() => shown ? {
     events: eventsLoad.data?.events ?? [],
@@ -260,27 +273,28 @@ export function SessionView({
     turnsError: turnsLoad.data?.error ?? null,
     timing: timingLoad.data ?? null,
     catalog: catalogLoad.data ?? null,
+    ...(eventsLoad.data?.incomplete ? { incomplete: eventsLoad.data.incomplete } : {}),
   } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
-  const extra = appended?.key === historyKey ? appended : null;
+  const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
+  const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
   const data = useMemo<Loaded | null>(() => {
     if (!loaded) return null;
-    if (!extra) return loaded;
+    if (!extraEvents && !extraTurns) return loaded;
+    const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
     return {
       ...loaded,
-      events: [
-        ...new Map(
-          [...loaded.events, ...extra.events].map((row) => [
-            String(row.eventId),
-            row,
-          ]),
-        ).values(),
-      ],
-      turns: [...new Map([...loaded.turns, ...extra.turns].map((row) => [String(row.id), row])).values()],
-      nextCursor: extra.nextCursor,
-      turnsNextCursor: extra.turnsNextCursor,
-      turnsError: extra.turnsError,
+      events: extraEvents
+        ? [...new Map([...loaded.events, ...extraEvents.events].map((row) => [String(row.eventId), row])).values()]
+        : loaded.events,
+      nextCursor: extraEvents ? extraEvents.nextCursor : loaded.nextCursor,
+      turns: extraTurns
+        ? [...new Map([...loaded.turns, ...extraTurns.turns].map((row) => [String(row.id), row])).values()]
+        : loaded.turns,
+      turnsNextCursor: extraTurns ? extraTurns.turnsNextCursor : loaded.turnsNextCursor,
+      turnsError: extraTurns ? extraTurns.turnsError : loaded.turnsError,
+      ...(incomplete ? { incomplete } : {}),
     };
-  }, [loaded, extra]);
+  }, [loaded, extraEvents, extraTurns]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const analyticsAccount = useShellAccount();
@@ -316,7 +330,7 @@ export function SessionView({
     ) : null;
   };
   // A first page served while the index is still partial renders, with a note.
-  const eventsIncomplete = !!eventsLoad.data?.incomplete;
+  const eventsIncomplete = !!data?.incomplete;
   const historyIncomplete = !!(failures.events || failures.turns || eventsIncomplete);
   const historyNotices = (
     <>
@@ -429,8 +443,20 @@ export function SessionView({
       const turns = turnPage.status === "fulfilled" ? turnPage.value : null;
       const nextCursor = events ? events.nextCursor : data.nextCursor;
       const turnsNextCursor = turns ? turns.nextCursor : data.turnsNextCursor;
-      setAppended({ key: historyKey, events: [...(extra?.events ?? []), ...(events?.events ?? [])], turns: [...(extra?.turns ?? []), ...(turns?.turns ?? [])], nextCursor, turnsNextCursor,
-        turnsError: turnPage.status === "rejected" ? "Some recorded messages could not be loaded." : turns ? null : data.turnsError });
+      if (events)
+        setAppendedEvents({
+          key: eventsKey,
+          events: [...(extraEvents?.events ?? []), ...events.events],
+          nextCursor,
+          incomplete: mergeReadCoverage(extraEvents?.incomplete, events.incomplete),
+        });
+      if (turns || turnPage.status === "rejected")
+        setAppendedTurns({
+          key: turnsKey,
+          turns: [...(extraTurns?.turns ?? []), ...(turns?.turns ?? [])],
+          turnsNextCursor,
+          turnsError: turnPage.status === "rejected" ? "Some recorded messages could not be loaded." : null,
+        });
       if (eventPage.status === "rejected") throw eventPage.reason;
       if (turnPage.status === "rejected") throw turnPage.reason;
       visitedPairs.values.add(pair);
@@ -440,7 +466,7 @@ export function SessionView({
     } finally {
       if (moreRequest.current === controller) { moreRequest.current = null; setMore(false); }
     }
-  }, [data, extra, historyKey, historySettled, sessionId, source, workspaceId, visitedPairs]);
+  }, [data, extraEvents, extraTurns, eventsKey, turnsKey, historyKey, historySettled, sessionId, source, workspaceId, visitedPairs]);
   const historyPending = historySettled && Boolean(data?.nextCursor || data?.turnsNextCursor);
   useEffect(() => {
     if (visibleView === "conversation" || !historyPending || more || moreError || data?.turnsError || visitedPairs.values.size >= MAX_TURN_PAGES) return;
