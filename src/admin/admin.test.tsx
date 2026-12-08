@@ -1109,7 +1109,7 @@ it("an admin cannot set a temporary password for an owner or admin", async () =>
   expect(checkbox).toBeDisabled();
   expect(checkbox).not.toBeChecked();
   expect(checkbox).toHaveAccessibleDescription(
-    "Only an owner can set a temporary password for an admin or owner.",
+    /^Only an owner can set a temporary password for an admin or owner\./,
   );
   fireEvent.change(
     within(dialog).getByPlaceholderText("colleague@example.com"),
@@ -1124,6 +1124,241 @@ it("an admin cannot set a temporary password for an owner or admin", async () =>
       (call) => call.method === "POST" && call.path.endsWith("/invitations"),
     )!.body,
   ).toEqual({ email: "new@acme.test", role: "admin" });
+});
+
+it("a refused action reloads the rows so they match what is allowed now", async () => {
+  role = "admin";
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  const base = extra!;
+  // Someone else promotes Bea and the pending invitee; this tab still shows
+  // them as members until the refused request.
+  let promoted = false;
+  extra = (call) => {
+    if (call.method === "GET" && call.path === "/cloud/api/v1/organizations/o1/memberships")
+      return {
+        body: {
+          memberships: [
+            { userId: "u1", email: "me@acme.test", name: "Me", role: "admin" },
+            { userId: "u2", email: "b@acme.test", name: "Bea", role: promoted ? "admin" : "member" },
+          ],
+        },
+      };
+    if (call.method === "GET" && call.path === "/cloud/api/v1/organizations/o1/invitations") {
+      const response = base(call)!;
+      const { invitations } = response.body as { invitations: Array<Record<string, unknown>> };
+      return {
+        body: {
+          invitations: invitations.map((invite) => ({
+            ...invite,
+            role: promoted ? "admin" : invite.role,
+          })),
+        },
+      };
+    }
+    if (call.path.endsWith("/memberships/u2/temporary-password")) {
+      promoted = true;
+      return { status: 403, body: { error: "forbidden" } };
+    }
+    return base(call);
+  };
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<Settings section="members" />);
+  const name = { name: "Set temporary password" };
+  const pending = await screen.findByTestId("invite-old@acme.test");
+  expect(await within(pending).findByRole("button", name)).toBeInTheDocument();
+  fireEvent.click(
+    await within(await screen.findByTestId("member-b@acme.test")).findByRole("button", name),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Only an owner can set a temporary password/,
+  );
+  await waitFor(() =>
+    expect(
+      within(screen.getByTestId("member-b@acme.test")).queryByRole("button", name),
+    ).not.toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(
+      within(screen.getByTestId("invite-old@acme.test")).queryByRole("button", name),
+    ).not.toBeInTheDocument(),
+  );
+  // The explanation stays on screen after the refresh.
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /Only an owner can set a temporary password/,
+  );
+});
+
+it("opening the invite dialog and a successful invite clear an earlier error", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  const base = extra!;
+  extra = (call) =>
+    call.path.endsWith("/memberships/u2/temporary-password")
+      ? { status: 429, body: { error: "rate_limited" } }
+      : base(call);
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<Settings section="members" />);
+  fireEvent.click(
+    await within(await screen.findByTestId("member-b@acme.test")).findByRole("button", {
+      name: "Set temporary password",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Too many requests/);
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(screen.queryByText(/Too many requests/)).not.toBeInTheDocument();
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "new@acme.test" } },
+  );
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Create invite link" }),
+  );
+  expect(await screen.findByRole("status")).toHaveTextContent(/Invite link for new@acme.test/);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("an admin inviting an admin with no other way in is told an owner must set a password", async () => {
+  role = "admin";
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  const { unmount } = render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  let dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Role"), {
+    target: { value: "admin" },
+  });
+  const checkbox = within(dialog).getByLabelText("Also set a temporary password");
+  expect(checkbox).toBeDisabled();
+  expect(checkbox).toHaveAccessibleDescription(
+    /won't be able to sign in until an owner sets a temporary password for this invite/,
+  );
+  // Creating the invite is still allowed.
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "new@acme.test" } },
+  );
+  expect(
+    within(dialog).getByRole("button", { name: "Create invite link" }),
+  ).not.toBeDisabled();
+  unmount();
+
+  // With another way in, the plain reason is enough.
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: { password: true, temporaryPasswords: true },
+  });
+  render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Role"), {
+    target: { value: "admin" },
+  });
+  expect(
+    within(dialog).getByLabelText("Also set a temporary password"),
+  ).toHaveAccessibleDescription(
+    "Only an owner can set a temporary password for an admin or owner.",
+  );
+});
+
+it("the invite dialog says when the temporary password expires", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  const { unmount } = render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  let dialog = await screen.findByRole("dialog");
+  const checkbox = await within(dialog).findByLabelText(
+    "Also set a temporary password",
+  );
+  expect(checkbox).toBeChecked();
+  expect(dialog).toHaveTextContent("The temporary password expires in 3 days.");
+  expect(dialog).toHaveTextContent("The link works once and expires in 7 days.");
+  fireEvent.click(checkbox);
+  expect(dialog).not.toHaveTextContent(/temporary password expires/);
+  unmount();
+
+  // Never later than the invite itself.
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: { ...passwordOnly, inviteTtlHours: 36 },
+  });
+  render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText("Also set a temporary password");
+  expect(dialog).toHaveTextContent("The temporary password expires in 36 hours.");
+});
+
+it("a pending invite's temporary password notice explains the shared link", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<Settings section="members" />);
+  fireEvent.click(
+    await within(await screen.findByTestId("invite-old@acme.test")).findByRole("button", {
+      name: "Set temporary password",
+    }),
+  );
+  let notice = await screen.findByRole("status");
+  expect(notice).toHaveTextContent(/The invite link you already shared still works/);
+  expect(notice).toHaveTextContent(
+    /“Copy link” creates a new one, and the old one stops working; the temporary password keeps working either way/,
+  );
+  // The link itself is not shown again.
+  expect(notice.textContent).not.toMatch(/sh_inv_/);
+  // A member's temporary password has no invite link to explain.
+  fireEvent.click(
+    within(screen.getByTestId("member-b@acme.test")).getByRole("button", {
+      name: "Set temporary password",
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent("Temporary password set for b@acme.test."),
+  );
+  notice = screen.getByRole("status");
+  expect(notice).not.toHaveTextContent(/already shared/);
+});
+
+it("the link and password copy buttons look the same", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "new@acme.test" } },
+  );
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Create invite link" }),
+  );
+  const notice = await screen.findByRole("status");
+  const link = within(notice).getByRole("button", { name: /^(Copy link|Copied)$/ });
+  const password = within(notice).getByRole("button", { name: "Copy password" });
+  expect(password).toHaveAttribute("data-variant", "default");
+  expect(link).toHaveAttribute("data-variant", "default");
+  expect(password.className).toBe(link.className);
 });
 
 it("sign-in methods from an older relay-control still parse", async () => {

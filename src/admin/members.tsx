@@ -7,7 +7,7 @@
 // password is returned once and lives only in this component's state.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { adminApi, ApiError } from "./api";
+import { adminApi, ApiError, SignedOut } from "./api";
 import type {
   EmailDelivery,
   Invitation,
@@ -84,6 +84,19 @@ async function copyText(value: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Hours as "3 days" when whole days, otherwise "36 hours". */
+function formatHours(hours: number) {
+  return hours % 24 === 0
+    ? `${hours / 24} day${hours === 24 ? "" : "s"}`
+    : `${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
+/**
+ * relay-control's default temporary-password lifetime
+ * (TEMPORARY_PASSWORD_TTL_MS); it never outlives the invite.
+ */
+const TEMPORARY_PASSWORD_TTL_HOURS = 72;
 
 function formatDateTime(value: string) {
   if (!Number.isFinite(Date.parse(value))) return "—";
@@ -207,6 +220,12 @@ export function MembersSection(props: {
       if (changesViewer) props.onChanged();
     } catch (error) {
       setFailure(describe(error));
+      // A refusal often means the rows are out of date (a role changed
+      // elsewhere): refresh them so the buttons match what is allowed now.
+      if (!(error instanceof SignedOut)) {
+        members.reload();
+        if (canInvite) invites.reload();
+      }
     } finally {
       setBusy(false);
     }
@@ -339,6 +358,7 @@ export function MembersSection(props: {
             <Button
               onClick={() => {
                 setNotice(null);
+                setFailure(null);
                 setDialogOpen(true);
               }}
               disabled={busy}
@@ -552,6 +572,7 @@ export function MembersSection(props: {
           onClose={() => setDialogOpen(false)}
           onInvited={(result, copied) => {
             setDialogOpen(false);
+            setFailure(null);
             show({
               inviteId: result.invitation.id,
               email: result.invitation.email,
@@ -586,7 +607,6 @@ function CopyRow(props: {
   noun: string;
   value: string;
   initial?: Copied;
-  prominent?: boolean;
 }) {
   const [copied, setCopied] = useState<Copied>(props.initial ?? false);
   return (
@@ -600,7 +620,6 @@ function CopyRow(props: {
       <code className="break-all font-mono text-xs">{props.value}</code>
       <div>
         <Button
-          variant={props.prominent ? undefined : "outline"}
           size="sm"
           onClick={async () =>
             setCopied((await copyText(props.value)) ? true : "unavailable")
@@ -649,7 +668,6 @@ function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
           noun="link"
           value={link.url}
           initial={link.copied}
-          prominent={link.delivery !== "sent"}
         />
       )}
       {password && (
@@ -670,6 +688,13 @@ function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
             {password.member &&
               " Their current password keeps working until then."}
           </p>
+          {!password.member && !link && (
+            <p className="text-xs text-muted-foreground">
+              The invite link you already shared still works. &ldquo;Copy
+              link&rdquo; creates a new one, and the old one stops working; the
+              temporary password keeps working either way.
+            </p>
+          )}
         </>
       )}
     </div>
@@ -881,8 +906,17 @@ function InviteMemberDialog(props: {
                 <p id="invite-password-hint" className="text-xs text-muted-foreground">
                   {passwordAllowed
                     ? "Shown to you once, to pass on with the link. They choose their own password when they first sign in."
-                    : "Only an owner can set a temporary password for an admin or owner."}
+                    : passwordDefault
+                      ? "Only an owner can set a temporary password for an admin or owner. With no other way to sign in here, they won't be able to sign in until an owner sets a temporary password for this invite."
+                      : "Only an owner can set a temporary password for an admin or owner."}
                 </p>
+                {withPassword && methods && (
+                  <p className="text-xs text-muted-foreground">
+                    {`The temporary password expires in ${formatHours(
+                      Math.min(TEMPORARY_PASSWORD_TTL_HOURS, methods.inviteTtlHours),
+                    )}.`}
+                  </p>
+                )}
               </div>
             )}
             {methods && (
@@ -901,11 +935,7 @@ function InviteMemberDialog(props: {
                         : passwordOffered
                           ? "No other sign-in method is set up here, so without a temporary password they may not be able to sign in."
                           : "No sign-in method is configured yet; ask your operator to set up single sign-on."}
-                {` The link works once and expires in ${
-                  methods.inviteTtlHours % 24 === 0
-                    ? `${methods.inviteTtlHours / 24} day${methods.inviteTtlHours === 24 ? "" : "s"}`
-                    : `${methods.inviteTtlHours} hours`
-                }.`}
+                {` The link works once and expires in ${formatHours(methods.inviteTtlHours)}.`}
               </p>
             )}
             {!methods && (
