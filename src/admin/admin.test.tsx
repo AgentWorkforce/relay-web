@@ -1401,6 +1401,47 @@ it("the invite dialog cannot be dismissed while the invite is being created", as
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("a stalled invite request gives up so the dialog can be closed", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  const fetchMock = vi.mocked(fetch);
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === "POST" && String(input).endsWith("/o1/invitations"))
+      return new Promise<Response>((_, reject) =>
+        init.signal?.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        ),
+      );
+    return original(input as string, init);
+  });
+  render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "new@acme.test" } },
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create invite link" }),
+    );
+    await within(dialog).findByRole("button", { name: "Creating…" });
+    await vi.advanceTimersByTimeAsync(30_000);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    /didn't answer in time.*may have been created/,
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 it("sign-in methods from an older relay-control still parse", async () => {
   inviteFakes({ inviteEmail: false, delivery: "not_configured" });
   expect(await adminApi.signInMethods()).toEqual({

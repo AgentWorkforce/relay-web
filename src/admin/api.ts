@@ -360,11 +360,12 @@ export const adminApi = {
   invite: (
     organization: string,
     input: { email: string; role: Role; temporaryPassword?: true },
+    signal?: AbortSignal,
   ) =>
     call(
       `/v1/organizations/${enc(organization)}/invitations`,
       invitationLinkSchema,
-      { method: "POST", body: input },
+      { method: "POST", body: input, signal },
     ),
   /** A fresh link for an open invite (earlier links stop working); `send` re-emails it. */
   inviteLink: (organization: string, id: string, send = false) =>

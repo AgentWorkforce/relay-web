@@ -98,6 +98,9 @@ function formatHours(hours: number) {
  */
 const TEMPORARY_PASSWORD_TTL_HOURS = 72;
 
+/** The invite dialog cannot be closed while it waits, so it gives up after this. */
+const INVITE_TIMEOUT_MS = 30_000;
+
 function formatDateTime(value: string) {
   if (!Number.isFinite(Date.parse(value))) return "—";
   return new Date(value).toLocaleString(undefined, {
@@ -806,12 +809,18 @@ function InviteMemberDialog(props: {
     if (!email.trim()) return;
     setSending(true);
     setError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), INVITE_TIMEOUT_MS);
     try {
-      const result = await adminApi.invite(props.organizationId, {
-        email: email.trim(),
-        role,
-        ...(withPassword ? { temporaryPassword: true as const } : {}),
-      });
+      const result = await adminApi.invite(
+        props.organizationId,
+        {
+          email: email.trim(),
+          role,
+          ...(withPassword ? { temporaryPassword: true as const } : {}),
+        },
+        controller.signal,
+      );
       // An emailed link stays out of the clipboard; a link to share goes in.
       // A dialog that promised a link (sign-in methods unknown) keeps that
       // promise even if the server emailed it too.
@@ -824,10 +833,13 @@ function InviteMemberDialog(props: {
       props.onInvited(result, copied);
     } catch (failure) {
       setError(
-        passwordError(failure, false) ||
-          (emails ? "Failed to send invite" : "Failed to create invite"),
+        controller.signal.aborted
+          ? "The server didn't answer in time. Check Pending invitations before trying again: the invite may have been created."
+          : passwordError(failure, false) ||
+              (emails ? "Failed to send invite" : "Failed to create invite"),
       );
     } finally {
+      clearTimeout(timer);
       setSending(false);
     }
   }
