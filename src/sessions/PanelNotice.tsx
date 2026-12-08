@@ -7,6 +7,7 @@ import type { PanelFailure } from "./panel-state";
 
 const icons: Record<PanelFailure["kind"], LucideIcon> = {
   uploading: Hourglass,
+  busy: Clock,
   slow: Clock,
   unavailable: Clock,
   failed: TriangleAlert,
@@ -29,6 +30,7 @@ export function PanelNotice({
   title,
   message,
   onRetry,
+  onAutoRetry,
   autoRetry = false,
   className = "",
 }: {
@@ -36,14 +38,16 @@ export function PanelNotice({
   title: string;
   message: string;
   onRetry?: () => void;
+  /** The automatic re-read, when it differs from a manual Retry (defaults to onRetry). */
+  onAutoRetry?: () => void;
   autoRetry?: boolean;
   className?: string;
 }) {
   const wait = failure.kind === "unavailable" ? null : failure.retryAfterMs;
   const [ready, setReady] = useState(!wait);
-  const retry = useRef(onRetry);
+  const retry = useRef(onAutoRetry ?? onRetry);
   useEffect(() => {
-    retry.current = onRetry;
+    retry.current = onAutoRetry ?? onRetry;
   });
   useEffect(() => {
     if (!wait) return;

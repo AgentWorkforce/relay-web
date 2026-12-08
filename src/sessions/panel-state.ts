@@ -7,6 +7,8 @@ import { ReadApiUnavailable } from "./read-api";
 export type PanelFailure =
   /** The index is still partial (`session_partial`); the read is refused until it completes. */
   | { kind: "uploading"; retryAfterMs: number }
+  /** The read is briefly unavailable (503 for any reason but `session_partial`). */
+  | { kind: "busy"; retryAfterMs: number }
   /** The server gave up building this read in time (`*_canonical_deadline`, 502, 504). */
   | { kind: "slow"; retryAfterMs: number | null }
   /** The server can't produce this read for this session (`timing_turns_unknown`); not an error. */
@@ -15,6 +17,8 @@ export type PanelFailure =
 
 /** The read API's documented wait for a partial index, used when Retry-After is missing. */
 export const UPLOADING_RETRY_MS = 60_000;
+/** The wait before re-reading a briefly unavailable read when Retry-After is missing. */
+export const BUSY_RETRY_MS = 30_000;
 const MIN_RETRY_MS = 5_000;
 const MAX_RETRY_MS = 10 * 60_000;
 
@@ -65,6 +69,7 @@ export function panelFailure(error: unknown): PanelFailure {
   if (found.some((reason) => PARTIAL.has(reason)))
     return { kind: "uploading", retryAfterMs: clamp(wait ?? UPLOADING_RETRY_MS) };
   if (found.includes("timing_turns_unknown")) return { kind: "unavailable" };
+  if (status(error) === 503) return { kind: "busy", retryAfterMs: clamp(wait ?? BUSY_RETRY_MS) };
   if (
     found.some((reason) => reason.endsWith("_canonical_deadline")) ||
     SLOW_STATUSES.has(status(error) ?? 0) ||

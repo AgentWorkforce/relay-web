@@ -314,3 +314,74 @@ it("lets Control's 404 win over a read API session_partial refusal", async () =>
   expect(failure).toBeInstanceOf(ReadError);
   expect((failure as ReadError).status).toBe(404);
 });
+
+it("shows a 503 unavailable turns read as temporarily unavailable and retries it once after about 30 s", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  serve({ turns: () => refusal(503, "unavailable") });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const title = await screen.findByText("Couldn’t load recorded prompts and replies");
+  let panel = title.closest("[data-panel-state]") as HTMLElement;
+  expect(panel).toHaveAttribute("data-panel-state", "busy");
+  expect(panel).toHaveAttribute("role", "status");
+  expect(panel).toHaveTextContent("Temporarily unavailable.");
+  expect(panel).toHaveTextContent("Checking again in about 30 seconds.");
+  expect(within(panel).getByRole("button", { name: "Retry" })).toBeDisabled();
+  expect(screen.queryByText("Please try again.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  await act(() => vi.advanceTimersByTimeAsync(29_000));
+  expect(reads("turns")).toBe(1);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  await waitFor(() => expect(reads("turns")).toBe(2));
+  // Still unavailable: the one automatic retry is spent, so it waits for a manual Retry.
+  panel = (await screen.findByText("Couldn’t load recorded prompts and replies")).closest("[data-panel-state]") as HTMLElement;
+  await waitFor(() => expect(panel).toHaveTextContent("You can retry in about 30 seconds."));
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(reads("turns")).toBe(2);
+  const retry = within(panel).getByRole("button", { name: "Retry" });
+  expect(retry).toBeEnabled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(reads("turns")).toBe(3));
+});
+
+it("honours Retry-After on a 503 catalog read with one automatic retry", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let unavailable = true;
+  serve({ catalog: () => (unavailable ? refusal(503, "unavailable", { "Retry-After": "10" }) : ok.catalog()) });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const overview = details();
+  const panel = (await within(overview).findByText("Couldn’t load project and related sessions")).closest(
+    "[data-panel-state]",
+  ) as HTMLElement;
+  expect(panel).toHaveAttribute("data-panel-state", "busy");
+  expect(panel).toHaveTextContent("Checking again in about 10 seconds.");
+  await act(() => vi.advanceTimersByTimeAsync(9_000));
+  expect(reads("catalog")).toBe(1);
+  unavailable = false;
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(await screen.findByRole("heading", { name: "Large live codex session" })).toBeInTheDocument();
+  expect(within(overview).queryByText("Couldn’t load project and related sessions")).not.toBeInTheDocument();
+  expect(reads("catalog")).toBe(2);
+  expect(reads("events")).toBe(1);
+});
+
+it("keeps a 503 session_partial turns read as still uploading", async () => {
+  serve({ turns: () => refusal(503, "session_partial", { "Retry-After": "60" }) });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const panel = (await screen.findByText("This session is still uploading")).closest("[data-panel-state]") as HTMLElement;
+  expect(panel).toHaveAttribute("data-panel-state", "uploading");
+  expect(panel).toHaveTextContent("Recorded prompts and replies will appear when it’s complete.");
+  expect(panel).toHaveTextContent("Checking again in about 60 seconds.");
+});
+
+it("classifies a 503 by reason: session_partial uploads, anything else is briefly unavailable", () => {
+  expect(panelFailure(new ReadError("x", "session_partial", 503, 60_000))).toEqual({ kind: "uploading", retryAfterMs: 60_000 });
+  expect(panelFailure(new ReadError("x", "unavailable", 503))).toEqual({ kind: "busy", retryAfterMs: 30_000 });
+  expect(panelFailure(new ReadError("x", null, 503, 10_000))).toEqual({ kind: "busy", retryAfterMs: 10_000 });
+  // A zero Retry-After is clamped, never a tight loop.
+  expect(panelFailure(new ReadError("x", "unavailable", 503, 0))).toEqual({ kind: "busy", retryAfterMs: 5_000 });
+  expect(panelFailure(new ReadApiUnavailable("read_503", "unavailable", null, 20_000))).toEqual({ kind: "busy", retryAfterMs: 20_000 });
+});
