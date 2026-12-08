@@ -1169,6 +1169,9 @@ it("a refused action reloads the rows so they match what is allowed now", async 
   render(<Settings section="members" />);
   const name = { name: "Set temporary password" };
   const pending = await screen.findByTestId("invite-old@acme.test");
+  const whoami = () =>
+    calls.filter((call) => call.path === "/cloud/api/v1/auth/whoami").length;
+  const contextLoads = whoami();
   expect(await within(pending).findByRole("button", name)).toBeInTheDocument();
   fireEvent.click(
     await within(await screen.findByTestId("member-b@acme.test")).findByRole("button", name),
@@ -1186,6 +1189,8 @@ it("a refused action reloads the rows so they match what is allowed now", async 
       within(screen.getByTestId("invite-old@acme.test")).queryByRole("button", name),
     ).not.toBeInTheDocument(),
   );
+  // A 403 can mean the viewer's own role changed: the context reloads too.
+  await waitFor(() => expect(whoami()).toBeGreaterThan(contextLoads));
   // The explanation stays on screen after the refresh.
   expect(screen.getByRole("alert")).toHaveTextContent(
     /Only an owner can set a temporary password/,
@@ -1318,7 +1323,7 @@ it("a pending invite's temporary password notice explains the shared link", asyn
     }),
   );
   let notice = await screen.findByRole("status");
-  expect(notice).toHaveTextContent(/The invite link you already shared still works/);
+  expect(notice).toHaveTextContent(/An earlier invite link still works/);
   expect(notice).toHaveTextContent(
     /“Copy link” creates a new one, and the old one stops working; the temporary password keeps working either way/,
   );
@@ -1334,7 +1339,7 @@ it("a pending invite's temporary password notice explains the shared link", asyn
     expect(screen.getByRole("status")).toHaveTextContent("Temporary password set for b@acme.test."),
   );
   notice = screen.getByRole("status");
-  expect(notice).not.toHaveTextContent(/already shared/);
+  expect(notice).not.toHaveTextContent(/earlier invite link/);
 });
 
 it("the link and password copy buttons look the same", async () => {
@@ -1359,6 +1364,41 @@ it("the link and password copy buttons look the same", async () => {
   expect(password).toHaveAttribute("data-variant", "default");
   expect(link).toHaveAttribute("data-variant", "default");
   expect(password.className).toBe(link.className);
+});
+
+it("the invite dialog cannot be dismissed while the invite is being created", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const fetchMock = vi.mocked(fetch);
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === "POST" && String(input).endsWith("/o1/invitations")) await gate;
+    return original(input as string, init);
+  });
+  render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "new@acme.test" } },
+  );
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Create invite link" }),
+  );
+  await within(dialog).findByRole("button", { name: "Creating…" });
+  expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(document.querySelector('[aria-label="Close invite dialog"]')!);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  release();
+  const notice = await screen.findByRole("status");
+  expect(within(notice).getByText("tmp-invite-once-Zx81")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("sign-in methods from an older relay-control still parse", async () => {

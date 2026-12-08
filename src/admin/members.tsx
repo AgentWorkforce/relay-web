@@ -225,6 +225,8 @@ export function MembersSection(props: {
       if (!(error instanceof SignedOut)) {
         members.reload();
         if (canInvite) invites.reload();
+        // A 403 can mean the viewer's own role changed: refresh it too.
+        if (error instanceof ApiError && error.status === 403) props.onChanged();
       }
     } finally {
       setBusy(false);
@@ -690,7 +692,7 @@ function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
           </p>
           {!password.member && !link && (
             <p className="text-xs text-muted-foreground">
-              The invite link you already shared still works. &ldquo;Copy
+              An earlier invite link still works. &ldquo;Copy
               link&rdquo; creates a new one, and the old one stops working; the
               temporary password keeps working either way.
             </p>
@@ -737,9 +739,14 @@ function InviteMemberDialog(props: {
   const input = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(props.onClose);
+  // While a request is in flight the dialog stays open: its result (perhaps a
+  // one-time password) must land here, not replace a later action's notice.
+  const close = () => {
+    if (!sending) props.onClose();
+  };
+  const closeRef = useRef(close);
   useEffect(() => {
-    closeRef.current = props.onClose;
+    closeRef.current = close;
   });
   // ConnectAgentDialog's focus handling: focus the email field, keep Tab
   // inside the dialog, Escape closes, and focus returns to the opener.
@@ -834,7 +841,7 @@ function InviteMemberDialog(props: {
         aria-hidden="true"
         tabIndex={-1}
         className="absolute inset-0 bg-[var(--overlay)] backdrop-blur-sm"
-        onClick={props.onClose}
+        onClick={close}
       />
       <div
         ref={dialogRef}
@@ -857,7 +864,7 @@ function InviteMemberDialog(props: {
                   : `Create a link that lets one person join ${props.organizationName}, and share it with them yourself.`}
               </CardDescription>
             </div>
-            <Button variant="ghost" size="sm" onClick={props.onClose}>
+            <Button variant="ghost" size="sm" disabled={sending} onClick={close}>
               Close
             </Button>
           </div>
