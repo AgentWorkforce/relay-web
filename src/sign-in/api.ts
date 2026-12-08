@@ -21,6 +21,9 @@ const loginConfigSchema = z.object({
   password_policy: z
     .object({ min_length: z.number(), max_length: z.number() })
     .nullable(),
+  // Register and reset (emailed links) are available. Optional: an older
+  // relaycontrol does not send it, and then they are assumed available.
+  password_self_service: z.boolean().optional(),
 });
 export type LoginConfig = z.infer<typeof loginConfigSchema>;
 
@@ -97,7 +100,17 @@ const MESSAGES: Record<string, string> = {
   email_invalid: "Enter a valid email address.",
   csrf_rejected: "This page could not verify the request. Reload and try again.",
   signin_method_disabled: "Password sign-in is not enabled on this installation.",
+  invite_invalid:
+    "This invite link has expired, was canceled or was already used. Ask for a new invite.",
+  invite_email_mismatch: "This invite was sent to a different email address.",
+  password_already_set:
+    "This address already has a password. Sign in with it to accept the invite.",
+  member_of_other_organizations:
+    "This address already has an account here. Sign in with it to accept the invite.",
 };
+
+/** Password policy refusals: relaycontrol's own message says what to fix. */
+const POLICY_CODE = /^password_/;
 
 async function post(route: string, body: Record<string, string>): Promise<void> {
   let response: Response;
@@ -121,10 +134,15 @@ async function post(route: string, body: Record<string, string>): Promise<void> 
   if (response.ok) return;
   const payload = (await response.json().catch(() => null)) as {
     error?: string;
+    message?: string;
   } | null;
   const code = payload?.error ?? "";
+  const policy =
+    response.status === 400 && POLICY_CODE.test(code) && typeof payload?.message === "string"
+      ? payload.message
+      : null;
   throw new SignInError(
-    MESSAGES[code] ?? "That request failed. Try again.",
+    MESSAGES[code] ?? policy ?? "That request failed. Try again.",
     code,
   );
 }
@@ -135,4 +153,10 @@ export const signInApi = {
   register: (email: string, invite: string | null) =>
     post("register", invite ? { email, invite } : { email }),
   requestReset: (email: string) => post("reset", { email }),
+  /**
+   * Chooses a first password from an invite link (no email): the invite is
+   * the proof, spent once, and the session cookie comes back.
+   */
+  acceptInvite: (invite: string, email: string, password: string) =>
+    post("invite", { invite, email, password }),
 };

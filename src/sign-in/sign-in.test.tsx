@@ -262,3 +262,100 @@ it("requests a reset with a neutral confirmation", async () => {
     body: { email: "a@example.test" },
   });
 });
+
+it("an invite opens a set-password form that needs no email and lands on next", async () => {
+  config = { status: 200, body: { ...fullConfig, password_self_service: false } };
+  answers["/cloud/api/v1/auth/password/invite"] = { status: 200, body: { userId: "u" } };
+  show("register", INVITE);
+  fireEvent.change(await screen.findByLabelText("Email address"), {
+    target: { value: "new@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("New password"), {
+    target: { value: "violet harbor lantern ninety" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and join" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
+  expect(posts).toHaveLength(1);
+  expect(posts[0]!.path).toBe("/cloud/api/v1/auth/password/invite");
+  expect(posts[0]!.body).toEqual({
+    invite: INVITE,
+    email: "new@example.test",
+    password: "violet harbor lantern ninety",
+  });
+});
+
+it.each([
+  ["invite_invalid", 410, /expired, was canceled or was already used/],
+  ["invite_email_mismatch", 403, /sent to a different email address/],
+  ["password_already_set", 409, /already has a password/],
+])("an invite set-password refusal (%s) is explained", async (code, status, text) => {
+  config = { status: 200, body: { ...fullConfig, password_self_service: false } };
+  answers["/cloud/api/v1/auth/password/invite"] = { status, body: { error: code, message: "x" } };
+  show("register", INVITE);
+  fireEvent.change(await screen.findByLabelText("Email address"), {
+    target: { value: "new@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("New password"), {
+    target: { value: "violet harbor lantern ninety" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and join" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it("a password policy refusal shows relaycontrol's message", async () => {
+  config = { status: 200, body: { ...fullConfig, password_self_service: false } };
+  answers["/cloud/api/v1/auth/password/invite"] = {
+    status: 400,
+    body: { error: "password_too_short", message: "Use at least 12 characters." },
+  };
+  show("register", INVITE);
+  fireEvent.change(await screen.findByLabelText("Email address"), {
+    target: { value: "new@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Set password and join" }).closest("form")!);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Use at least 12 characters.");
+});
+
+it("without SMTP, forgot-password and register point to an owner or admin instead of a dead form", async () => {
+  config = { status: 200, body: { ...fullConfig, password_self_service: false } };
+  const forgot = show("forgot-password");
+  expect(await screen.findByText(/Ask an owner or admin of your organization for a password reset link/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Email me a reset link" })).toBeNull();
+  forgot.unmount();
+  const register = show("register");
+  expect(await screen.findByText(/Ask an owner or admin of your organization to invite you/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Email me a link" })).toBeNull();
+  register.unmount();
+  show("sign-in", INVITE);
+  expect(await screen.findByText(/Forgot your password\? Ask an owner or admin/)).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Forgot password?" })).toBeNull();
+  expect(screen.getByRole("link", { name: "New here? Choose a password" }).getAttribute("href")).toContain(
+    `#/register?`,
+  );
+  expect(posts).toHaveLength(0);
+});
+
+it("with SMTP, the emailed reset still applies and mentions the reset-link fallback", async () => {
+  config = { status: 200, body: { ...fullConfig, password_self_service: true } };
+  show("forgot-password");
+  fireEvent.change(await screen.findByLabelText("Email address"), {
+    target: { value: "a@example.test" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Email me a reset link" }));
+  expect(await screen.findByText(/If no email arrives, ask an owner or admin/)).toBeInTheDocument();
+  expect(posts[0]!.path).toBe("/cloud/api/v1/auth/password/reset");
+});
+
+it("with SMTP, an invite still offers the emailed link, and choosing a password now needs no email", async () => {
+  answers["/cloud/api/v1/auth/password/invite"] = { status: 200, body: { userId: "u" } };
+  show("register", INVITE);
+  expect(await screen.findByRole("button", { name: "Email me a link" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Choose your password now with this invite/ }));
+  fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "new@example.test" } });
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern ninety" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and join" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
+  expect(posts.map((post) => post.path)).toEqual(["/cloud/api/v1/auth/password/invite"]);
+});
