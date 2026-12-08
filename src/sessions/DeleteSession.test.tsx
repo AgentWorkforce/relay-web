@@ -420,7 +420,7 @@ it.each([
     );
     const status = await screen.findByText(/^Session erased\./);
     expect(screen.getByRole("status")).toBe(status);
-    expect(status.textContent).toMatch(/re-checked automatically/);
+    expect(status.textContent).toMatch(/re-checked automatically for a limited time/);
     expect(status.textContent).not.toMatch(/\b(verified|completed|guaranteed)\b/i);
     // The dialog and its opener are gone: focus lands on the warning.
     expect(document.activeElement).toBe(status);

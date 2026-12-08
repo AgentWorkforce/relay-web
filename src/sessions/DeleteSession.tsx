@@ -154,7 +154,7 @@ function DeleteSessionControl({
         className="max-w-sm rounded-md border border-[var(--status-warning)] bg-[var(--status-warning-soft)] p-2 text-xs text-foreground"
       >
         Session erased. Some older background data written before this update
-        can&apos;t be confirmed as removed; it is re-checked automatically.
+        can&apos;t be confirmed as removed; it is re-checked automatically for a limited time.
         {requestId ? (
           <>
             {" "}
