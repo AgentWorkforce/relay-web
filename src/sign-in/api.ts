@@ -24,6 +24,11 @@ const loginConfigSchema = z.object({
   // Register and reset (emailed links) are available. Optional: an older
   // relaycontrol does not send it, and then they are assumed available.
   password_self_service: z.boolean().optional(),
+  // An invite link sets a first password with no email, and owners and admins
+  // can create reset links. Optional: an older relaycontrol does not send
+  // them, and then neither is offered.
+  invite_password_setup: z.boolean().optional(),
+  password_reset_links: z.boolean().optional(),
 });
 export type LoginConfig = z.infer<typeof loginConfigSchema>;
 

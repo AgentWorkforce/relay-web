@@ -85,6 +85,8 @@ function EmailField(props: {
 
 const ASK_FOR_RESET_LINK =
   "Forgot your password? Ask an owner or admin of your organization for a password reset link.";
+/** An older relaycontrol cannot create reset links: point people to an admin without promising one. */
+const ASK_FOR_HELP = "Forgot your password? Ask an owner or admin of your organization for help.";
 
 function PasswordForm(props: {
   target: Target;
@@ -92,6 +94,10 @@ function PasswordForm(props: {
   primary: boolean;
   /** Register and reset email links (false: SMTP is not configured). */
   selfService: boolean;
+  /** relaycontrol serves invite set-password (login-config invite_password_setup). */
+  invitePassword: boolean;
+  /** Owners and admins can create reset links (login-config password_reset_links). */
+  resetLinks: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -167,8 +173,8 @@ function PasswordForm(props: {
         </p>
       ) : (
         <p className={mutedClass}>
-          {ASK_FOR_RESET_LINK}
-          {invite && (
+          {props.resetLinks ? ASK_FOR_RESET_LINK : ASK_FOR_HELP}
+          {invite && props.invitePassword && (
             <>
               {" "}
               <a href={viewHref("register", props.target)} className={linkClass}>
@@ -248,6 +254,8 @@ function SignInMethods(props: {
         navigate={props.navigate}
         primary={!config.oidc && !microsoft}
         selfService={config.password_self_service !== false}
+        invitePassword={config.invite_password_setup === true}
+        resetLinks={config.password_reset_links === true}
       />
       {emailLink && (
         <>
@@ -333,6 +341,7 @@ function InvitePasswordForm(props: {
   target: Target & { invite: string };
   navigate: (url: string) => void;
   minLength: number | null;
+  maxLength: number | null;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -356,7 +365,12 @@ function InvitePasswordForm(props: {
     <form onSubmit={submit} className="space-y-4">
       <p className={mutedClass}>
         Enter the address you were invited with and choose a password
-        {props.minLength ? ` of at least ${props.minLength} characters` : ""}.
+        {props.minLength && props.maxLength
+          ? ` of ${props.minLength} to ${props.maxLength} characters`
+          : props.minLength
+            ? ` of at least ${props.minLength} characters`
+            : ""}
+        .
         The invite link works once.
       </p>
       <EmailField
@@ -375,7 +389,7 @@ function InvitePasswordForm(props: {
           name="password"
           required
           minLength={props.minLength ?? undefined}
-          maxLength={1024}
+          maxLength={props.maxLength ?? 1024}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="new-password"
@@ -439,6 +453,13 @@ export function SignInPage(props: {
   const backHref = viewHref("sign-in", target);
   const policy = config?.password_policy;
   const selfService = config?.password_self_service !== false;
+  // Only a relaycontrol that says so serves these; an older one keeps the
+  // emailed flows exactly as before.
+  const invitePassword = config?.invite_password_setup === true;
+  const resetLinks = config?.password_reset_links === true;
+  const RESET_LINK_HINT = resetLinks
+    ? " If no email arrives, ask an owner or admin of your organization for a password reset link."
+    : "";
   // With email, an invite still verifies by an emailed link unless the
   // person asks to choose a password now (when the email does not arrive).
   const [inviteDirect, setInviteDirect] = useState(false);
@@ -505,20 +526,25 @@ export function SignInPage(props: {
           {config && view === "sign-in" && (
             <SignInMethods config={config} target={target} navigate={navigate} />
           )}
-          {config && view === "register" && invite && (!selfService || inviteDirect) && (
+          {config && view === "register" && invite && invitePassword && (!selfService || inviteDirect) && (
             <InvitePasswordForm
               target={{ next, invite }}
               navigate={navigate}
               minLength={policy?.min_length ?? null}
+              maxLength={policy?.max_length ?? null}
             />
           )}
-          {config && view === "register" && !invite && !selfService && (
+          {config && view === "register" && !selfService && !(invite && invitePassword) && (
             <NoEmailNotice
-              text="This installation can't email sign-up links. Ask an owner or admin of your organization to invite you; the invite link lets you choose your password."
+              text={
+                invitePassword
+                  ? "This installation can't email sign-up links. Ask an owner or admin of your organization to invite you; the invite link lets you choose your password."
+                  : "This installation can't email sign-up links. Ask an owner or admin of your organization to help you sign in."
+              }
               backHref={backHref}
             />
           )}
-          {config && view === "register" && (invite ? selfService && !inviteDirect : selfService) && (
+          {config && view === "register" && selfService && !(invite && invitePassword && inviteDirect) && (
             <RequestLinkForm
               key="register"
               submitLabel="Email me a link"
@@ -536,7 +562,7 @@ export function SignInPage(props: {
               </p>
             </RequestLinkForm>
           )}
-          {config && view === "register" && invite && selfService && !inviteDirect && (
+          {config && view === "register" && invite && invitePassword && selfService && !inviteDirect && (
             <p className={`${mutedClass} mt-4`}>
               <button type="button" className={linkClass} onClick={() => setInviteDirect(true)}>
                 No email arriving? Choose your password now with this invite
@@ -545,7 +571,11 @@ export function SignInPage(props: {
           )}
           {config && view === "forgot-password" && !selfService && (
             <NoEmailNotice
-              text="This installation can't email reset links. Ask an owner or admin of your organization for a password reset link: you open it and choose a new password yourself."
+              text={
+                resetLinks
+                  ? "This installation can't email reset links. Ask an owner or admin of your organization for a password reset link: you open it and choose a new password yourself."
+                  : "This installation can't email reset links. Ask an owner or admin of your organization for help signing in."
+              }
               backHref={backHref}
             />
           )}
@@ -553,7 +583,7 @@ export function SignInPage(props: {
             <RequestLinkForm
               key="forgot-password"
               submitLabel="Email me a reset link"
-              sentText="If that address has a password here, we've sent it a reset link. The link works once and expires in 30 minutes. Changing your password signs you out everywhere. If no email arrives, ask an owner or admin of your organization for a password reset link."
+              sentText={`If that address has a password here, we've sent it a reset link. The link works once and expires in 30 minutes. Changing your password signs you out everywhere.${RESET_LINK_HINT}`}
               send={signInApi.requestReset}
               backHref={backHref}
             />
