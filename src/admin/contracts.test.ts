@@ -26,18 +26,28 @@ it("maps erased_unverified to its own terminal outcome, never erased", () => {
   ).toBe("erased_unverified");
 });
 
-it.each(["legacy_unverified", "zero_worker", "none", "a_future_class", null])(
-  "tolerates verificationClass %s and unknown sweep metadata",
+it.each(["legacy_unverified", "verified", undefined])(
+  "accepts verificationClass %s and tolerates unknown sweep metadata",
   (verificationClass) => {
     const receipt = sessionErasureSchema.parse({
       status: "completed",
       unreadable: true,
       verificationClass,
+      sweepEndsAt: null,
       sweep: { passes: [{ at: "2026-12-07" }], whatever: 1 },
     });
     expect(erasureOutcome(receipt)).toBe(
       verificationClass === "legacy_unverified" ? "erased_unverified" : "erased",
     );
+  },
+);
+
+it.each(["zero_worker", "none", "a_future_class", "", null])(
+  "refuses an unknown verificationClass %s, so it is never shown as erased",
+  (verificationClass) => {
+    expect(() =>
+      sessionErasureSchema.parse({ status: "completed", unreadable: true, verificationClass }),
+    ).toThrow();
   },
 );
 

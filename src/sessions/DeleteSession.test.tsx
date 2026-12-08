@@ -446,14 +446,17 @@ it("shows the erase request ID in the unverified warning when present", async ()
   expect(status.textContent).toMatch(/Request ID: erase-req-123/);
 });
 
-it("still treats a completed receipt with the new fields as erased", async () => {
+it("still treats a verified completed receipt with the new fields as erased", async () => {
   stub(
     "owner",
     Response.json({
       status: "completed",
       unreadable: true,
-      verificationClass: "zero_worker",
-      sweep: { anything: true },
+      verificationClass: "verified",
+      legacyResidual: null,
+      sweepEndsAt: null,
+      sweepExpired: false,
+      failedPasses: 0,
     }),
   );
   const onDeleted = vi.fn();
