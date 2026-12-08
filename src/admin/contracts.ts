@@ -64,6 +64,8 @@ export const sessionErasureSchema = z.object({
   verificationClass: z.string().nullable().optional(),
   /** "unverified" on erased_unverified receipts. */
   legacyResidual: z.string().nullable().optional(),
+  /** Stable id of this erase, for support follow-up. */
+  requestId: z.string().nullable().optional(),
 });
 export type SessionErasure = z.infer<typeof sessionErasureSchema>;
 

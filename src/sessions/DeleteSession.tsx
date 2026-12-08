@@ -52,6 +52,7 @@ function DeleteSessionControl({
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState<string | null>(null);
   const [unverified, setUnverified] = useState(false);
+  const [requestId, setRequestId] = useState<string | null>(null);
   const mounted = useRef(true);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
@@ -108,6 +109,7 @@ function DeleteSessionControl({
       if (outcome === "erased_unverified") {
         // Terminal, but never shown as completed: close the dialog and offer
         // no retry. The session stays put so the operator sees the result.
+        setRequestId(receipt.requestId ?? null);
         setUnverified(true);
         setConfirming(false);
         return;
@@ -142,6 +144,12 @@ function DeleteSessionControl({
       >
         Session erased. Some older background data written before this update
         can&apos;t be confirmed as removed; it is re-checked automatically.
+        {requestId ? (
+          <>
+            {" "}
+            Request ID: <code className="select-all">{requestId}</code>
+          </>
+        ) : null}
       </p>
     );
   }

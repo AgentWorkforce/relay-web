@@ -435,6 +435,15 @@ it.each([
   },
 );
 
+it("shows the erase request ID in the unverified warning when present", async () => {
+  stub("owner", Response.json(unverifiedReceipt({ requestId: "erase-req-123" })));
+  render(<DeleteSession {...target} onDeleted={vi.fn()} />);
+  await openConfirm();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+  const status = await screen.findByText(/^Session erased\./);
+  expect(status.textContent).toMatch(/Request ID: erase-req-123/);
+});
+
 it("still treats a completed receipt with the new fields as erased", async () => {
   stub(
     "owner",
