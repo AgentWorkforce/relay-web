@@ -1425,6 +1425,11 @@ it("a stalled invite request gives up so the dialog can be closed", async () => 
     within(dialog).getByPlaceholderText("colleague@example.com"),
     { target: { value: "new@acme.test" } },
   );
+  const inviteLoads = () =>
+    calls.filter(
+      (call) => call.method === "GET" && call.path.endsWith("/o1/invitations"),
+    ).length;
+  const loadsBefore = inviteLoads();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     fireEvent.click(
@@ -1438,7 +1443,42 @@ it("a stalled invite request gives up so the dialog can be closed", async () => 
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
     /didn't answer in time.*may have been created/,
   );
+  // The invite may exist: the pending list is refreshed.
+  await waitFor(() => expect(inviteLoads()).toBeGreaterThan(loadsBefore));
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("a clipboard write that never settles does not hold up the invite", async () => {
+  inviteFakes({
+    inviteEmail: false,
+    delivery: "not_configured",
+    methods: passwordOnly,
+  });
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: vi.fn(() => new Promise<void>(() => {})) },
+    configurable: true,
+  });
+  render(<Settings section="members" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "new@acme.test" } },
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create invite link" }),
+    );
+    await within(dialog).findByRole("button", { name: "Creating…" });
+    await vi.advanceTimersByTimeAsync(5_000);
+  } finally {
+    vi.useRealTimers();
+  }
+  const notice = await screen.findByRole("status");
+  expect(within(notice).getByText(/select and copy this link/)).toBeInTheDocument();
+  expect(within(notice).getByText("tmp-invite-once-Zx81")).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 

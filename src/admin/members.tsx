@@ -75,13 +75,23 @@ type Notice = {
   password?: { value: string; expiresAt?: string; member: boolean };
 };
 
+/** A clipboard write that never settles counts as unavailable after this. */
+const COPY_TIMEOUT_MS = 5_000;
+
 async function copyText(value: string): Promise<boolean> {
+  if (!navigator.clipboard?.writeText) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (!navigator.clipboard?.writeText) return false;
-    await navigator.clipboard.writeText(value);
-    return true;
+    return await Promise.race([
+      navigator.clipboard.writeText(value).then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), COPY_TIMEOUT_MS);
+      }),
+    ]);
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -575,6 +585,8 @@ export function MembersSection(props: {
           viewerRole={props.viewerRole}
           methods={methods.data ?? null}
           onClose={() => setDialogOpen(false)}
+          // A failure (a timeout above all) may still have created the invite.
+          onFailed={() => invites.reload()}
           onInvited={(result, copied) => {
             setDialogOpen(false);
             setFailure(null);
@@ -712,6 +724,8 @@ function InviteMemberDialog(props: {
   viewerRole: Role;
   methods: SignInMethods | null;
   onClose: () => void;
+  /** The request failed; the invite may exist anyway. */
+  onFailed: () => void;
   /** `copied`: whether the new link was put on the clipboard for the viewer. */
   onInvited: (
     result: Awaited<ReturnType<typeof adminApi.invite>>,
@@ -838,6 +852,7 @@ function InviteMemberDialog(props: {
           : passwordError(failure, false) ||
               (emails ? "Failed to send invite" : "Failed to create invite"),
       );
+      props.onFailed();
     } finally {
       clearTimeout(timer);
       setSending(false);
