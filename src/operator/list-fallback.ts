@@ -50,7 +50,8 @@ export function matchesBrowserFilters(row: SessionRow, browser: BrowserFilters) 
     // The shared query grammar: a valid `@name` (or `@prefix*`) matches the
     // recorded agent name; every other word must appear in the recorded text.
     const parsed = parseSessionQuery(browser.q);
-    const agent = row.agentName?.toLowerCase() ?? null;
+    // A recorded name may carry its display `@` (`@yo-1`); tokens never do.
+    const agent = row.agentName?.replace(/^@+/, "").toLowerCase() || null;
     for (const name of agentTokens(browser.q)) {
       if (!agent) return false;
       if (name.endsWith("*") ? !agent.startsWith(name.slice(0, -1)) : agent !== name) return false;

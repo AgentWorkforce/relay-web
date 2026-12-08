@@ -346,4 +346,8 @@ it("matches browser-side searches with the shared query grammar", () => {
   expect(matchesBrowserFilters(named, { q: "@" })).toBe(false);
   expect(matchesBrowserFilters(named, { q: "@foo," })).toBe(false);
   expect(matchesBrowserFilters(unnamed, { q: "Search FILTER" })).toBe(true);
+  // A recorded name with its display `@` still matches.
+  const displayed = sessionRow({ ...first, agentName: "@yo-1" });
+  expect(matchesBrowserFilters(displayed, { q: "@yo-1" })).toBe(true);
+  expect(matchesBrowserFilters(displayed, { q: "@yo*" })).toBe(true);
 });
