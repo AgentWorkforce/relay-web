@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { Trash2 } from "lucide-react";
 import { adminApi, canManage, SignedOut } from "../admin/api";
+import { erasureOutcome } from "../admin/contracts";
 import { useProductCapabilities } from "../features/product-capabilities";
 import {
   Button,
@@ -50,6 +51,7 @@ function DeleteSessionControl({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState<string | null>(null);
+  const [unverified, setUnverified] = useState(false);
   const mounted = useRef(true);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
@@ -80,17 +82,18 @@ function DeleteSessionControl({
   async function erase(id: string) {
     // Closing/reopening the dialog must not start a second request while the
     // first is unresolved, including clicks before React commits disabled.
-    if (inFlight.current || started) return;
+    if (inFlight.current || started || unverified) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const { status, unreadable } = await adminApi.hardDeleteSession(id, {
+      const receipt = await adminApi.hardDeleteSession(id, {
         workspaceId,
         source,
         sessionId,
       });
-      if (status === "completed") {
+      const outcome = erasureOutcome(receipt);
+      if (outcome === "erased") {
         // Never navigate someone who has already moved on to another page.
         if (mounted.current) {
           setConfirming(false);
@@ -98,13 +101,20 @@ function DeleteSessionControl({
         }
         return;
       }
-      if (status === "failed") {
+      if (outcome === "failed") {
         setError("The session could not be fully erased. Please try again.");
+        return;
+      }
+      if (outcome === "erased_unverified") {
+        // Terminal, but never shown as completed: close the dialog and offer
+        // no retry. The session stays put so the operator sees the result.
+        setUnverified(true);
+        setConfirming(false);
         return;
       }
       // "Hidden" and "erased" are different states; only completed means erased.
       setStarted(
-        unreadable
+        receipt.unreadable
           ? "This session is now hidden from everyone. Stored data is still being erased, which can take up to 48 hours."
           : "Deletion is in progress.",
       );
@@ -124,6 +134,17 @@ function DeleteSessionControl({
     }
   }
 
+  if (unverified) {
+    return (
+      <p
+        role="status"
+        className="max-w-sm rounded-md border border-[var(--status-warning)] bg-[var(--status-warning-soft)] p-2 text-xs text-foreground"
+      >
+        Session erased. Some older background data written before this update
+        can&apos;t be confirmed as removed; it is re-checked automatically.
+      </p>
+    );
+  }
   if (started && !confirming) {
     return (
       <p role="status" className="max-w-sm text-xs text-muted-foreground">

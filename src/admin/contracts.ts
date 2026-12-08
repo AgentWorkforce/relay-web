@@ -49,10 +49,38 @@ export const factoryBoundSessionSchema = z.object({
   agent: z.object({ name: z.string(), id: z.string().nullable() }),
 });
 
+// relaycontrol's erasure receipt. Unknown keys are stripped, so older receipts
+// (no verification fields) and later additions both parse. The fields below
+// are a draft from the pipeline; the UI reads only `status` and `unreadable`,
+// so they are typed loosely and a renamed or new value cannot fail a delete
+// that has already happened server-side. Re-check (sweep) metadata, artifact
+// states and other receipt fields are not modelled and are stripped.
 export const sessionErasureSchema = z.object({
-  status: z.enum(["in_progress", "completed", "failed"]),
+  // erased_unverified is terminal: current data is erased, but older
+  // background data cannot be proven removed. It never becomes completed.
+  status: z.enum(["in_progress", "completed", "failed", "erased_unverified"]),
   unreadable: z.boolean(),
+  /** Known values: legacy_unverified, zero_worker, none. */
+  verificationClass: z.string().nullable().optional(),
+  /** "unverified" on erased_unverified receipts. */
+  legacyResidual: z.string().nullable().optional(),
 });
+export type SessionErasure = z.infer<typeof sessionErasureSchema>;
+
+/** The one place a receipt maps to what the operator is shown. */
+export type ErasureOutcome = "erased" | "erased_unverified" | "failed" | "pending";
+export function erasureOutcome(receipt: SessionErasure): ErasureOutcome {
+  switch (receipt.status) {
+    case "completed":
+      return "erased";
+    case "erased_unverified":
+      return "erased_unverified";
+    case "failed":
+      return "failed";
+    case "in_progress":
+      return "pending";
+  }
+}
 
 export const envVarSchema = z.object({
   name: z.string(),
