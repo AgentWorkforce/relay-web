@@ -6,6 +6,7 @@ import { normalizeReadCoverage, ReadCoverageError } from "../api/read-coverage";
 // expires. The token lives in memory, and a handoff carrying a refresh token is
 // refused so that a refresh token is never held by page scripts.
 import { z } from "zod";
+import { retryAfterMs } from "../api/client";
 import type { Member } from "./data";
 
 /** The read path failed or isn't available. A first page falls back to Control. */
@@ -15,6 +16,8 @@ export class ReadApiUnavailable extends Error {
     readonly code: string | null = null,
     /** The refusal's `reason` (a structured error's own, else its `code`, else the reply's), when it carried one. */
     readonly detail: string | null = null,
+    /** How long the read API asked callers to wait before reading again (Retry-After). */
+    readonly retryAfterMs: number | null = null,
   ) {
     super("Session history is temporarily unavailable. Please try again.");
   }
@@ -204,7 +207,12 @@ export async function readApiGet(
           : failure && typeof failure === "object" && "reason" in failure && typeof failure.reason === "string"
             ? failure.reason
           : null;
-      throw new ReadApiUnavailable(`read_${response.status}`, code, detail);
+      throw new ReadApiUnavailable(
+        `read_${response.status}`,
+        code,
+        detail,
+        retryAfterMs(response.headers.get("Retry-After")),
+      );
     }
     if (response.headers.get(WORKSPACE_HEADER) !== workspace)
       throw new ReadApiUnavailable("workspace_not_attested");

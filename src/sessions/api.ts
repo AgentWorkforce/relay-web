@@ -5,6 +5,7 @@ import { z } from "zod";
 import { read, ReadError, SignedOut } from "../api/client";
 import { sessionAgentNamesEnabled, sessionShortSummariesEnabled } from "../app-path";
 import { markAgentFilterNotReady } from "./agent-readiness";
+import { isSessionInaccessible, isSessionPartial } from "./panel-state";
 import { harnessSources, sessionGroup, sessionRow, tools, type Member, type SessionGroup, type SessionRow } from "./data";
 import {
   fromDirectCursor,
@@ -365,11 +366,24 @@ export async function sessionEvents(
   next: string | null,
   signal: AbortSignal,
 ) {
+  // A read API refusal for a still-partial index is deliberate. If Control
+  // can't serve the page either, report that refusal, not Control's generic
+  // failure, so the page can say the session is still uploading.
+  let partial: ReadApiUnavailable | null = null;
   return viaReadApi(
     next,
     signal,
-    () => eventsDirect(workspace, session, next, signal),
-    () => eventsViaControl(workspace, session, next, signal),
+    () =>
+      eventsDirect(workspace, session, next, signal).catch((failure: unknown) => {
+        if (failure instanceof ReadApiUnavailable && isSessionPartial(failure)) partial = failure;
+        throw failure;
+      }),
+    () =>
+      eventsViaControl(workspace, session, next, signal).catch((failure: unknown) => {
+        // Control decides access: its 401/403/404 still wins over the refusal.
+        if (partial && !isSessionInaccessible(failure, true)) throw partial;
+        throw failure;
+      }),
   );
 }
 
@@ -398,7 +412,13 @@ async function eventsDirect(
     Date.parse(String(left.ts)) - Date.parse(String(right.ts)) ||
     String(left.eventId).localeCompare(String(right.eventId)),
   );
-  return { events, members: people, nextCursor: toDirectCursor(body.nextCursor) };
+  return {
+    events,
+    members: people,
+    nextCursor: toDirectCursor(body.nextCursor),
+    // Already validated by readApiGet; a partial page still renders.
+    ...(body.incomplete ? { incomplete: readCoverageSchema.parse(body.incomplete) } : {}),
+  };
 }
 
 async function eventsViaControl(
@@ -413,6 +433,7 @@ async function eventsViaControl(
       members,
       nextCursor: cursor,
       error: z.boolean().optional(),
+      incomplete: readCoverageSchema.optional(),
     })
     .parse(
       await read(
@@ -422,10 +443,17 @@ async function eventsViaControl(
           cursor: next,
         })}`,
         signal,
+        // A header-only partial marker must reach the page too.
+        { coverage: true },
       ),
     );
   if (body.error) throw new HistoryUnavailable();
-  return { events: body.events, members: body.members, nextCursor: body.nextCursor };
+  return {
+    events: body.events,
+    members: body.members,
+    nextCursor: body.nextCursor,
+    ...(body.incomplete ? { incomplete: body.incomplete } : {}),
+  };
 }
 
 export async function sessionTurns(

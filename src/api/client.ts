@@ -7,9 +7,19 @@ export class ReadError extends Error {
     message: string,
     readonly code: string | null,
     readonly status?: number,
+    /** How long the server asked callers to wait before reading again (Retry-After). */
+    readonly retryAfterMs: number | null = null,
   ) {
     super(message);
   }
+}
+/** A Retry-After value (delay seconds or an HTTP date) in milliseconds, or null. */
+export function retryAfterMs(header: string | null, now = Date.now()): number | null {
+  const value = header?.trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 export async function read(path: string, signal: AbortSignal, options: { coverage?: true } = {}) {
   const response = await fetch(`/cloud/api${path}`, {
@@ -27,6 +37,7 @@ export async function read(path: string, signal: AbortSignal, options: { coverag
       "Couldn’t load your sessions. Please try again.",
       typeof code === "string" ? code : null,
       response.status,
+      retryAfterMs(response.headers.get("Retry-After")),
     );
   }
   const body = await response.json();
