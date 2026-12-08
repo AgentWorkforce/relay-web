@@ -35,7 +35,9 @@ it.each(["legacy_unverified", "zero_worker", "none", "a_future_class", null])(
       verificationClass,
       sweep: { passes: [{ at: "2026-12-07" }], whatever: 1 },
     });
-    expect(erasureOutcome(receipt)).toBe("erased");
+    expect(erasureOutcome(receipt)).toBe(
+      verificationClass === "legacy_unverified" ? "erased_unverified" : "erased",
+    );
   },
 );
 
