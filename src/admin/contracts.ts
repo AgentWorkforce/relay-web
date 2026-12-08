@@ -62,8 +62,8 @@ export const sessionErasureSchema = z.object({
   // background data cannot be proven removed. It never becomes completed.
   status: z.enum(["in_progress", "completed", "failed", "erased_unverified"]),
   unreadable: z.boolean(),
-  /** Absent on a zero-worker install; "verified" is reserved (cut 2). */
-  verificationClass: z.enum(["legacy_unverified", "verified"]).nullable().optional(),
+  /** Omitted on a zero-worker install (an explicit null is refused); "verified" is reserved (cut 2). */
+  verificationClass: z.enum(["legacy_unverified", "verified"]).optional(),
   /** "unverified" on erased_unverified receipts. */
   legacyResidual: z.string().nullable().optional(),
   /** Stable id of this erase, for support follow-up. */
