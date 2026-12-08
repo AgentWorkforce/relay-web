@@ -11,6 +11,7 @@ const API = "/cloud/api/v1";
 let calls: Call[] = [];
 let methods: Record<string, unknown> = {};
 let change: Reply = { body: { status: "password_changed" } };
+let methodsFail = false;
 
 function reply(call: Call): Reply {
   if (call.path === `${API}/auth/whoami`)
@@ -21,7 +22,8 @@ function reply(call: Call): Reply {
         currentWorkspace: { id: "w1", name: "Primary" },
       },
     };
-  if (call.path === `${API}/auth/methods`) return { body: methods };
+  if (call.path === `${API}/auth/methods`)
+    return methodsFail ? { status: 503, body: { error: "unavailable", message: "Server busy." } } : { body: methods };
   if (call.path === `${API}/me/password` && call.method === "POST") return change;
   return { status: 404, body: { error: "not_found", message: `No fake for ${call.method} ${call.path}` } };
 }
@@ -29,6 +31,7 @@ function reply(call: Call): Reply {
 beforeEach(() => {
   calls = [];
   change = { body: { status: "password_changed" } };
+  methodsFail = false;
   methods = {
     oidc: null,
     emailLink: false,
@@ -106,4 +109,14 @@ it("on an older relaycontrol (no passwordChange) no form is offered", async () =
   render(<Settings section="account" />);
   expect(await screen.findByText(/does not support changing your password here yet/)).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("form", { name: "Change password" })).toBeNull());
+});
+
+it("a failed capability check is an error with a retry, not 'unsupported'", async () => {
+  methodsFail = true;
+  render(<Settings section="account" />);
+  expect(await screen.findByText(/Could not check how you sign in/)).toBeInTheDocument();
+  expect(screen.queryByText(/does not support changing your password/)).toBeNull();
+  methodsFail = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("form", { name: "Change password" })).toBeInTheDocument();
 });

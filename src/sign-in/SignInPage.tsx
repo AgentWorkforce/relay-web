@@ -150,8 +150,9 @@ function ChangeTemporaryPasswordForm(props: {
           id="change-new"
           type="password"
           required
+          // No maxLength: the browser counts UTF-16 units and would cut a valid
+          // passphrase; relaycontrol counts code points and explains a refusal.
           minLength={props.policy?.min_length}
-          maxLength={props.policy?.max_length ?? 1024}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="new-password"
@@ -177,7 +178,8 @@ function ChangeTemporaryPasswordForm(props: {
         {busy ? "Saving…" : "Set password and sign in"}
       </button>
       <p className={mutedClass}>
-        <button type="button" className={linkClass} onClick={props.onCancel}>
+        {/* Leaving cannot undo a change already sent, so wait for its answer. */}
+        <button type="button" className={linkClass} onClick={props.onCancel} disabled={busy}>
           Back to sign in
         </button>
       </p>

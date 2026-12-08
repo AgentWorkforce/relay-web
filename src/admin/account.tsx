@@ -25,12 +25,10 @@ function failureText(error: unknown): string {
 }
 
 export function AccountSection(props: { email?: string | null }) {
-  // false: the methods could not be read (treated as unsupported).
-  const methods = useLoad<SignInMethods | false>((signal) =>
-    adminApi.signInMethods(signal).catch(() => false as const),
-  );
+  // A failed read is an error with a retry, not "unsupported".
+  const methods = useLoad<SignInMethods>((signal) => adminApi.signInMethods(signal));
   const loading = methods.data === null && !methods.error;
-  const known = methods.data || null;
+  const known = methods.data;
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -81,7 +79,15 @@ export function AccountSection(props: { email?: string | null }) {
             Loading…
           </p>
         )}
-        {!loading && !available && (
+        {methods.error && (
+          <p role="alert" className="text-sm text-[var(--status-danger)]">
+            Could not check how you sign in: {message(methods.error)}{" "}
+            <Button variant="outline" size="sm" onClick={methods.reload}>
+              Try again
+            </Button>
+          </p>
+        )}
+        {known && !available && (
           <p className="text-sm text-muted-foreground">
             {known?.password === false
               ? "Password sign-in is turned off on this installation."
@@ -129,7 +135,6 @@ export function AccountSection(props: { email?: string | null }) {
               <Input
                 type="password"
                 required
-                maxLength={1024}
                 autoComplete="new-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}

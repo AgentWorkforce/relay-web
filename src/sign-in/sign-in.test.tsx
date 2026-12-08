@@ -311,3 +311,21 @@ it("the temporary-password change shows relaycontrol's policy message and can go
   fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
   expect(await screen.findByRole("button", { name: "Sign in with password" })).toBeInTheDocument();
 });
+
+it("the temporary-password form keeps long passphrases intact and cannot be left while saving", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = { status: 403, body: { error: "password_change_required" } };
+  let release: (value: Response) => void = () => {};
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  await screen.findByText(/You signed in with a temporary password/);
+  expect(screen.getByLabelText("New password").hasAttribute("maxlength")).toBe(false);
+  const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Back to sign in" })).toBeDisabled());
+  release(new Response(JSON.stringify({ userId: "u" }), { status: 200 }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
+});
