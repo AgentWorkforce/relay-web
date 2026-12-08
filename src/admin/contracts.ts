@@ -49,21 +49,21 @@ export const factoryBoundSessionSchema = z.object({
   agent: z.object({ name: z.string(), id: z.string().nullable() }),
 });
 
-// relaycontrol's erasure receipt. Unknown keys are stripped, so older receipts
-// (no verification fields) and later additions both parse. The fields below
-// are a draft from the pipeline. The UI reads `status` and `unreadable`;
+// relaycontrol's erasure receipt (the pipeline's cut-1 contract,
+// src/session-erase/receipt.ts). Unknown keys are stripped, so older receipts
+// (no verification fields) parse. The UI reads `status` and `unreadable`;
 // `erasureOutcome` also reads `verificationClass` and `legacyResidual` (never
 // show a legacy-unverified erase as verified), and the unverified warning shows
-// `requestId`. They are typed loosely so a renamed or new value cannot fail a
-// delete that has already happened server-side. Re-check (sweep) metadata, artifact
-// states and other receipt fields are not modelled and are stripped.
+// `requestId`. An unknown `verificationClass` is refused, as the contract
+// requires: it must never be shown as a verified erase. Re-check (sweep)
+// metadata, artifact states and other receipt fields are not modelled.
 export const sessionErasureSchema = z.object({
   // erased_unverified is terminal: current data is erased, but older
   // background data cannot be proven removed. It never becomes completed.
   status: z.enum(["in_progress", "completed", "failed", "erased_unverified"]),
   unreadable: z.boolean(),
-  /** Known values: legacy_unverified, zero_worker, none. */
-  verificationClass: z.string().nullable().optional(),
+  /** Absent on a zero-worker install; "verified" is reserved (cut 2). */
+  verificationClass: z.enum(["legacy_unverified", "verified"]).nullable().optional(),
   /** "unverified" on erased_unverified receipts. */
   legacyResidual: z.string().nullable().optional(),
   /** Stable id of this erase, for support follow-up. */
