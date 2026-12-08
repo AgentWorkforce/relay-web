@@ -384,3 +384,82 @@ it("shows the server's reason when the erase is refused or unavailable", async (
   );
   expect(onDeleted).not.toHaveBeenCalled();
 });
+
+const unverifiedReceipt = (extra: Record<string, unknown> = {}) => ({
+  status: "erased_unverified",
+  verificationClass: "legacy_unverified",
+  legacyResidual: "unverified",
+  completedAt: null,
+  bytesErased: false,
+  bytesErasedAt: null,
+  unreadable: true,
+  uploadsFenced: true,
+  failure: null,
+  artifacts: { transcripts: "done", uploads: "not_applicable" },
+  ...extra,
+});
+
+it.each([
+  ["without sweep metadata", {}],
+  [
+    "with unknown sweep metadata",
+    {
+      sweep: { passes: 3, lastCheckedAt: "2026-12-07T00:00:00Z", nested: [1] },
+      somethingNew: "ignored",
+    },
+  ],
+])(
+  "ends an unverified erase in a terminal warning with no retry (%s)",
+  async (_label, extra) => {
+    const fetch = stub("owner", Response.json(unverifiedReceipt(extra)));
+    const onDeleted = vi.fn();
+    render(<DeleteSession {...target} onDeleted={onDeleted} />);
+    await openConfirm();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Yes, delete session" }),
+    );
+    const status = await screen.findByText(/^Session erased\./);
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toMatch(/re-checked automatically/);
+    expect(status.textContent).not.toMatch(/\b(verified|completed|guaranteed)\b/i);
+    // The dialog and its opener are gone: focus lands on the warning.
+    expect(document.activeElement).toBe(status);
+    expect(status.className).toMatch(/status-warning/);
+    // Terminal: the dialog closes, nothing is left pending, and there is no
+    // way to send another DELETE.
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Deletion is in progress.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+    expect(onDeleted).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetch).toHaveBeenCalledTimes(3); // capabilities, whoami, one DELETE
+  },
+);
+
+it("shows the erase request ID in the unverified warning when present", async () => {
+  stub("owner", Response.json(unverifiedReceipt({ requestId: "erase-req-123" })));
+  render(<DeleteSession {...target} onDeleted={vi.fn()} />);
+  await openConfirm();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+  const status = await screen.findByText(/^Session erased\./);
+  expect(status.textContent).toMatch(/Request ID: erase-req-123/);
+});
+
+it("still treats a completed receipt with the new fields as erased", async () => {
+  stub(
+    "owner",
+    Response.json({
+      status: "completed",
+      unreadable: true,
+      verificationClass: "zero_worker",
+      sweep: { anything: true },
+    }),
+  );
+  const onDeleted = vi.fn();
+  render(<DeleteSession {...target} onDeleted={onDeleted} />);
+  await openConfirm();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText(/re-checked automatically/)).toBeNull();
+});
