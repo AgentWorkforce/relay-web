@@ -1,17 +1,21 @@
 // What one failed session-detail read means for its panel. The session page
 // loads summary, catalog, timing, turns and events independently, so one
 // refused read marks only its own panel and the rest of the page still renders.
+import { ZodError } from "zod";
 import { ReadError, SignedOut } from "../api/client";
 import { ReadApiUnavailable } from "./read-api";
 
 export type PanelFailure =
   /** The index is still partial (`session_partial`); the read is refused until it completes. */
   | { kind: "uploading"; retryAfterMs: number }
-  /** The read is briefly unavailable (503 for any reason but `session_partial`). */
+  /** The read is briefly unavailable: a 503 except the partial reasons and `timing_turns_unknown`. */
   | { kind: "busy"; retryAfterMs: number }
   /** The server gave up building this read in time (`*_canonical_deadline`, 502, 504). */
   | { kind: "slow"; retryAfterMs: number | null }
-  /** The server can't produce this read for this session (`timing_turns_unknown`); not an error. */
+  /**
+   * The server can't produce this read for this session (`timing_turns_unknown`),
+   * or, for an enrichment (timing, catalog), doesn't offer it at all; not an error.
+   */
   | { kind: "unavailable" }
   | { kind: "failed"; retryAfterMs: number | null };
 
@@ -24,6 +28,12 @@ const MAX_RETRY_MS = 10 * 60_000;
 
 const PARTIAL = new Set(["session_partial", "session_partial_unbounded"]);
 const SLOW_STATUSES = new Set([408, 502, 504]);
+/**
+ * An enrichment route a self-hosted Control may not implement, or may refuse
+ * as unsupported. Before panels loaded independently these left the panel
+ * quietly empty, so they must not turn into an error on every session page.
+ */
+const ENRICHMENT_UNSUPPORTED = new Set([404, 405, 501]);
 
 function status(error: unknown): number | null {
   if (error instanceof ReadError) return error.status ?? null;
@@ -63,7 +73,12 @@ export function isSessionInaccessible(error: unknown, primary: boolean) {
   return code === 401 || code === 403 || (primary && code === 404);
 }
 
-export function panelFailure(error: unknown): PanelFailure {
+/**
+ * What a failed read means for its panel. An `enrichment` (timing, catalog) that
+ * isn't offered (404, 405, 501) or answers in an unknown shape is unavailable,
+ * not failed; other 5xx and network errors still fail.
+ */
+export function panelFailure(error: unknown, options: { enrichment?: boolean } = {}): PanelFailure {
   const found = reasons(error);
   const wait = retryAfter(error);
   if (found.some((reason) => PARTIAL.has(reason)))
@@ -76,5 +91,7 @@ export function panelFailure(error: unknown): PanelFailure {
     (error instanceof DOMException && error.name === "TimeoutError")
   )
     return { kind: "slow", retryAfterMs: wait === null ? null : clamp(wait) };
+  if (options.enrichment && (ENRICHMENT_UNSUPPORTED.has(status(error) ?? 0) || error instanceof ZodError))
+    return { kind: "unavailable" };
   return { kind: "failed", retryAfterMs: wait === null ? null : clamp(wait) };
 }

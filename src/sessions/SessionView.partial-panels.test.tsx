@@ -3,6 +3,7 @@
 // found or opened, and for one where every read fails.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import { SessionView } from "./SessionView";
 import { ReadError, retryAfterMs } from "../api/client";
 import { sessionEvents } from "./api";
@@ -384,4 +385,88 @@ it("classifies a 503 by reason: session_partial uploads, anything else is briefl
   // A zero Retry-After is clamped, never a tight loop.
   expect(panelFailure(new ReadError("x", "unavailable", 503, 0))).toEqual({ kind: "busy", retryAfterMs: 5_000 });
   expect(panelFailure(new ReadApiUnavailable("read_503", "unavailable", null, 20_000))).toEqual({ kind: "busy", retryAfterMs: 20_000 });
+});
+
+it("renders no alert when a self-hosted Control answers catalog with 404", async () => {
+  serve({ catalog: () => new Response("Not Found", { status: 404 }) });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const overview = details();
+  const panel = (await within(overview).findByText("Project and related sessions unavailable")).closest(
+    "[data-panel-state]",
+  ) as HTMLElement;
+  expect(panel).toHaveAttribute("role", "status");
+  expect(panel).toHaveAttribute("data-panel-state", "unavailable");
+  expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("renders no alert when a self-hosted Control answers timing with 404", async () => {
+  serve({ timing: () => new Response("Not Found", { status: 404 }) });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const overview = details();
+  const panel = (await within(overview).findByText("Timing unavailable")).closest("[data-panel-state]") as HTMLElement;
+  expect(panel).toHaveAttribute("role", "status");
+  expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps unsupported or malformed enrichment reads quiet, and real server errors visible", async () => {
+  serve({
+    timing: () => refusal(405, "method_not_allowed"),
+    catalog: () => Response.json({ catalog: "not-an-object" }),
+  });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const overview = details();
+  expect(await within(overview).findByText("Timing unavailable")).toBeInTheDocument();
+  expect(await within(overview).findByText("Project and related sessions unavailable")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("still alerts on a 500 from an enrichment read", async () => {
+  serve({ timing: () => refusal(500, "internal") });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  details();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Couldn’t load timing");
+  expect(within(alert).getByRole("button", { name: "Retry" })).toBeEnabled();
+});
+
+it("classifies unsupported enrichment reads as unavailable, only for enrichments", () => {
+  for (const status of [404, 405, 501])
+    expect(panelFailure(new ReadError("x", "not_supported", status), { enrichment: true })).toEqual({ kind: "unavailable" });
+  // A canonical deadline is still slow, and a 503 still briefly unavailable.
+  expect(panelFailure(new ReadError("x", "catalog_canonical_deadline", 501), { enrichment: true }).kind).toBe("slow");
+  expect(panelFailure(new ReadError("x", "unavailable", 503), { enrichment: true }).kind).toBe("busy");
+  expect(panelFailure(new ReadError("x", null, 500), { enrichment: true }).kind).toBe("failed");
+  expect(panelFailure(new TypeError("Failed to fetch"), { enrichment: true }).kind).toBe("failed");
+  expect(panelFailure(new ZodError([]), { enrichment: true })).toEqual({ kind: "unavailable" });
+  // The transcript reads keep failing loudly.
+  expect(panelFailure(new ReadError("x", null, 404)).kind).toBe("failed");
+  expect(panelFailure(new ZodError([])).kind).toBe("failed");
+});
+
+it("gives a 503 its own automatic retry after a still-uploading retry on the same panel", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let reply = 0;
+  serve({
+    turns: () => {
+      reply += 1;
+      if (reply === 1) return refusal(503, "session_partial", { "Retry-After": "10" });
+      if (reply === 2) return refusal(503, "unavailable", { "Retry-After": "10" });
+      return ok.turns();
+    },
+  });
+  view();
+  expect(await screen.findByText("This session is still uploading")).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(11_000));
+  await waitFor(() => expect(reads("turns")).toBe(2));
+  const panel = (await screen.findByText("Couldn’t load recorded prompts and replies")).closest("[data-panel-state]") as HTMLElement;
+  expect(panel).toHaveTextContent("Checking again in about 10 seconds.");
+  await act(() => vi.advanceTimersByTimeAsync(11_000));
+  expect(await screen.findByText("Prompt from the turns read")).toBeInTheDocument();
+  expect(reads("turns")).toBe(3);
 });
