@@ -51,9 +51,11 @@ export const factoryBoundSessionSchema = z.object({
 
 // relaycontrol's erasure receipt. Unknown keys are stripped, so older receipts
 // (no verification fields) and later additions both parse. The fields below
-// are a draft from the pipeline; the UI reads only `status` and `unreadable`,
-// so they are typed loosely and a renamed or new value cannot fail a delete
-// that has already happened server-side. Re-check (sweep) metadata, artifact
+// are a draft from the pipeline. The UI reads `status` and `unreadable`;
+// `erasureOutcome` also reads `verificationClass` and `legacyResidual` (never
+// show a legacy-unverified erase as verified), and the unverified warning shows
+// `requestId`. They are typed loosely so a renamed or new value cannot fail a
+// delete that has already happened server-side. Re-check (sweep) metadata, artifact
 // states and other receipt fields are not modelled and are stripped.
 export const sessionErasureSchema = z.object({
   // erased_unverified is terminal: current data is erased, but older

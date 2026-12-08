@@ -53,6 +53,15 @@ function DeleteSessionControl({
   const [started, setStarted] = useState<string | null>(null);
   const [unverified, setUnverified] = useState(false);
   const [requestId, setRequestId] = useState<string | null>(null);
+  const warning = useRef<HTMLParagraphElement>(null);
+  // The warning replaces both the dialog and its opener, so the dialog cleanup
+  // has nothing to return focus to. Move focus to the warning, unless the
+  // operator already moved on (dismissed the dialog and focused elsewhere).
+  useEffect(() => {
+    if (!unverified) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) warning.current?.focus();
+  }, [unverified]);
   const mounted = useRef(true);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
@@ -139,6 +148,8 @@ function DeleteSessionControl({
   if (unverified) {
     return (
       <p
+        ref={warning}
+        tabIndex={-1}
         role="status"
         className="max-w-sm rounded-md border border-[var(--status-warning)] bg-[var(--status-warning-soft)] p-2 text-xs text-foreground"
       >

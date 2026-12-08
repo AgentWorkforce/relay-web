@@ -51,3 +51,8 @@ it("never reports a legacy-unverified receipt as verified, even when status says
     const receipt = { status: "completed", verificationClass: "legacy_unverified", legacyResidual: "unverified" } as unknown as Parameters<typeof erasureOutcome>[0];
     expect(erasureOutcome(receipt)).toBe("erased_unverified");
   });
+
+it("treats a parsed completed receipt with only legacyResidual unverified as unverified", () => {
+  const receipt = sessionErasureSchema.parse({ status: "completed", unreadable: true, legacyResidual: "unverified" });
+  expect(erasureOutcome(receipt)).toBe("erased_unverified");
+});
