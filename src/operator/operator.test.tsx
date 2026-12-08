@@ -5,6 +5,7 @@ import { AskChat } from "./ask-chat";
 import { askSkip, SkipUnavailable } from "./skip-api";
 import { busiestProjects, coverage, groupByProject, periodRange, PERIODS, tokensByDay, hasAgentToken } from "./model";
 import { sessionRow } from "../sessions/data";
+import { matchesBrowserFilters } from "./list-fallback";
 
 const account = {
   authenticated: true,
@@ -221,6 +222,67 @@ describe("a list that refuses unsupported filters", () => {
     expect(retry.searchParams.get("since")).toMatch(/T00:00:00.000Z$/);
   });
 
+  it("reads again without since/until after 501 param_until", async () => {
+    const requests = transport((url) =>
+      url.searchParams.has("until") ? refusal("param_until") : Response.json({ ...page, items: rows }),
+    );
+    render(<OperatorPage />);
+    expect(await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Old migration work" })).toBeNull();
+    const lists = requests.filter((url) => url.pathname.endsWith("/sessions"));
+    expect(lists).toHaveLength(2);
+    expect(lists[1]!.searchParams.has("since")).toBe(false);
+    expect(lists[1]!.searchParams.has("until")).toBe(false);
+  });
+
+  it("recovers when both the dates and the search are refused, one retry per filter group", async () => {
+    const requests = transport((url) =>
+      url.searchParams.has("since") ? refusal("param_since")
+        : url.searchParams.has("q") ? refusal("param_q")
+        : Response.json({ ...page, items: rows }),
+    );
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 });
+    fireEvent.change(screen.getByPlaceholderText("Search recorded work"), { target: { value: "release" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(
+      await screen.findByText("Date filter and search applied in the browser; results limited to the loaded pages.", {}, { timeout: 5_000 }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Write release notes" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Fix the search filter" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // First view: refused dates, then read without them. The search: refused
+    // dates, refused q, then read without both; never more than one retry per group.
+    const lists = requests.filter((url) => url.pathname.endsWith("/sessions"));
+    expect(lists).toHaveLength(5);
+    expect(lists[2]!.searchParams.get("q")).toBe("release");
+    expect(lists[3]!.searchParams.get("q")).toBe("release");
+    expect(lists[3]!.searchParams.has("since")).toBe(false);
+    expect(lists[4]!.searchParams.has("q")).toBe(false);
+    expect(lists[4]!.searchParams.has("since")).toBe(false);
+  });
+
+  it("does not report more sessions to load once every browser-filtered page is loaded", async () => {
+    transport((url) => (url.searchParams.has("since") ? refusal("param_since") : Response.json({ ...page, items: rows })));
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+    const usage = screen.getByRole("region", { name: "Usage" });
+    const note = within(usage).getByText(/Cache tokens and billed spend are not included/);
+    expect(note).not.toHaveTextContent("more sessions remain to load");
+  });
+
+  it("keeps the error for a refused @agent search when rows carry no agent names", async () => {
+    transport((url) =>
+      url.searchParams.has("q") ? refusal("param_q") : Response.json({ ...page, items: rows }),
+    );
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 });
+    fireEvent.change(screen.getByPlaceholderText("Search recorded work"), { target: { value: "@builder" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("alert", {}, { timeout: 5_000 })).toHaveTextContent("Could not load recorded work");
+  });
+
   it("keeps the error for a 501 with another reason, without reading again", async () => {
     const requests = transport(() => refusal("unsupported_by_backend"));
     render(<OperatorPage />);
@@ -270,4 +332,18 @@ describe("Ask on the Operator page", () => {
     await ask("What moved forward?");
     expect(await screen.findByRole("alert", {}, { timeout: 5_000 })).toHaveTextContent("Skip chat is not available on this backend.");
   });
+});
+
+it("matches browser-side searches with the shared query grammar", () => {
+  const named = sessionRow({ ...first, agentName: "builder-1" });
+  const unnamed = sessionRow(first);
+  expect(matchesBrowserFilters(named, { q: "@builder-1" })).toBe(true);
+  expect(matchesBrowserFilters(named, { q: "@BUILDER*" })).toBe(true);
+  expect(matchesBrowserFilters(unnamed, { q: "@builder-1" })).toBe(false);
+  expect(matchesBrowserFilters(named, { q: "@builder-1 search" })).toBe(true);
+  expect(matchesBrowserFilters(named, { q: "@builder-1 deploy" })).toBe(false);
+  // A lone or malformed `@` is a plain word, never a match-everything.
+  expect(matchesBrowserFilters(named, { q: "@" })).toBe(false);
+  expect(matchesBrowserFilters(named, { q: "@foo," })).toBe(false);
+  expect(matchesBrowserFilters(unnamed, { q: "Search FILTER" })).toBe(true);
 });

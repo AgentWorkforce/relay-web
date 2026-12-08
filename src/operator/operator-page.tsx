@@ -130,9 +130,10 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
   const rows = dedupeRows([...(first.data?.items ?? []), ...(more?.items ?? [])]);
   const cursor = more ? more.nextCursor : first.data?.nextCursor ?? null;
   const incomplete = mergeReadCoverage(first.data?.incomplete, more?.incomplete);
-  // Filters the list refused were applied in the browser, to the loaded pages only.
+  // Filters the list refused were applied in the browser, to the loaded pages
+  // only; once every page is loaded the filtered rows are complete.
   const browser = first.data?.browser ?? null;
-  const partial = Boolean(cursor || incomplete || browser);
+  const partial = Boolean(cursor || incomplete);
   const selectedCurrent = selected && rows.find((row) => sessionKey(row) === sessionKey(selected));
 
   async function loadMore() {

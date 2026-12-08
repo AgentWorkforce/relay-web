@@ -1,11 +1,13 @@
 // The Operator view's session list, on read services that don't take every
 // list filter yet. A self-hosted read service whose image doesn't support
 // since/until (or q) on /v1/sessions refuses them with 501 param_<name>. The
-// first page is then read once more without those filters, and the dropped
-// filters are applied to the loaded rows in the browser.
+// first page is then read again without the refused filters, and they are
+// applied to the loaded rows in the browser.
 import { ReadError } from "../api/client";
+import { sessionAgentNamesEnabled } from "../app-path";
 import { listSessions, type ListFilters, type SessionPage } from "../sessions/api";
 import type { SessionRow } from "../sessions/data";
+import { parseSessionQuery } from "../sessions/query";
 
 /** The filters to drop when the list refuses one as unsupported. */
 const REFUSED: Record<string, (keyof ListFilters)[]> = {
@@ -19,11 +21,19 @@ export type BrowserFilters = { since?: string; until?: string; q?: string };
 
 export type OperatorList = SessionPage & { browser: BrowserFilters | null };
 
+/** The filters a refusal names that this request still sent, or null when it can't be recovered. */
 function refusedFilters(error: unknown, filters: ListFilters): (keyof ListFilters)[] | null {
   if (!(error instanceof ReadError) || error.status !== 501 || !error.code) return null;
   const keys = REFUSED[error.code]?.filter((key) => filters[key]);
-  return keys?.length ? keys : null;
+  if (!keys?.length) return null;
+  // An `@agent` search can only be matched in the browser when rows carry
+  // recorded agent names; otherwise it would wrongly show nothing.
+  if (keys.includes("q") && agentTokens(filters.q!).length && !sessionAgentNamesEnabled()) return null;
+  return keys;
 }
+
+const agentTokens = (q: string) =>
+  parseSessionQuery(q).filters.filter((filter) => filter.field === "agent").map((filter) => filter.value);
 
 const time = (value: string | null) => (value ? Date.parse(value) : NaN);
 
@@ -37,12 +47,23 @@ export function matchesBrowserFilters(row: SessionRow, browser: BrowserFilters) 
     if (browser.until && at > Date.parse(browser.until)) return false;
   }
   if (browser.q) {
+    // The shared query grammar: a valid `@name` (or `@prefix*`) matches the
+    // recorded agent name; every other word must appear in the recorded text.
+    const parsed = parseSessionQuery(browser.q);
+    const agent = row.agentName?.toLowerCase() ?? null;
+    for (const name of agentTokens(browser.q)) {
+      if (!agent) return false;
+      if (name.endsWith("*") ? !agent.startsWith(name.slice(0, -1)) : agent !== name) return false;
+    }
     const haystack = [
       row.taskTitle, row.title, row.summary, row.shortSummary, row.project?.name,
       row.agentName, row.gitBranch, row.sessionId, row.source,
     ].filter(Boolean).join("\n").toLowerCase();
-    // Every word must appear; `@name` matches the recorded agent name or text.
-    const words = browser.q.toLowerCase().split(/\s+/).map((word) => word.replace(/^@+/, "")).filter(Boolean);
+    const words = [
+      ...parsed.text.split(/\s+/),
+      // Field tokens (`harness:…`) aren't filters here; search for them as written.
+      ...parsed.filters.filter((filter) => filter.field !== "agent").map((filter) => filter.raw),
+    ].map((word) => word.replace(/^"|"$/g, "").toLowerCase()).filter(Boolean);
     if (!words.every((word) => haystack.includes(word))) return false;
   }
   return true;
@@ -61,9 +82,10 @@ function applied(page: SessionPage, browser: BrowserFilters | null): OperatorLis
 
 /**
  * One page of the Operator list. A first page the list refuses with 501
- * param_since, param_until or param_q is read once more without those
- * filters; later pages keep reading without them (`browser` from the first
- * page). Any other refusal is unchanged.
+ * param_since, param_until or param_q is read again without the refused
+ * filters, at most once per filter group (dates, search), so a list that
+ * supports neither still loads. Later pages keep reading without them
+ * (`browser` from the first page). Any other refusal is unchanged.
  */
 export async function listOperatorSessions(
   workspace: string,
@@ -73,12 +95,16 @@ export async function listOperatorSessions(
   browser: BrowserFilters | null = null,
 ): Promise<OperatorList> {
   if (browser) return applied(await listSessions(workspace, without(filters, browser), cursor, signal), browser);
-  try {
-    return applied(await listSessions(workspace, filters, cursor, signal), null);
-  } catch (error) {
-    const keys = cursor === null ? refusedFilters(error, filters) : null;
-    if (!keys || signal.aborted) throw error;
-    const dropped: BrowserFilters = Object.fromEntries(keys.map((key) => [key, filters[key]]));
-    return applied(await listSessions(workspace, without(filters, dropped), null, signal), dropped);
+  let dropped: BrowserFilters = {};
+  for (;;) {
+    const sent = without(filters, dropped);
+    try {
+      return applied(await listSessions(workspace, sent, cursor, signal), Object.keys(dropped).length ? dropped : null);
+    } catch (error) {
+      // Each retry drops filters this request still sent, so this ends.
+      const keys = cursor === null && !signal.aborted ? refusedFilters(error, sent) : null;
+      if (!keys) throw error;
+      dropped = { ...dropped, ...Object.fromEntries(keys.map((key) => [key, filters[key]])) };
+    }
   }
 }
