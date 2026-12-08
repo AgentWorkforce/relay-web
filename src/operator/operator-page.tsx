@@ -7,7 +7,7 @@ import { FolderOpen, RefreshCw, Search } from "lucide-react";
 import { getAccount, SignedOut } from "../api/client";
 import { mergeReadCoverage } from "../api/read-coverage";
 import { loginHref, redirectBrowser } from "../app-path";
-import { listSessions, sessionActivity, type ListFilters, type SessionPage } from "../sessions/api";
+import { sessionActivity, type ListFilters } from "../sessions/api";
 import { harnessName, sessionActivity as activityOf, sessionKey, workStates, type SessionRow } from "../sessions/data";
 import { SessionModelSummary } from "../sessions/model-summary";
 import { sessionHref } from "../sessions/route";
@@ -15,6 +15,7 @@ import { useLoad } from "../sessions/use-load";
 import { useSessionSummary } from "../sessions/use-session-summary";
 import { Button, ButtonLink, Input } from "../shell/ui";
 import { AskChat } from "./ask-chat";
+import { listOperatorSessions, type OperatorList } from "./list-fallback";
 import { workGroupsViewEnabled } from "./work-groups-api";
 import { WorkGroupsTab } from "./work-groups-tab";
 import {
@@ -105,7 +106,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
   };
   const scope = JSON.stringify([accountId, workspace.id, query, period.key, anchor, attempt]);
   const first = useLoad(scope, async (signal) => ({
-    ...(await listSessions(workspace.id, filters, null, signal)),
+    ...(await listOperatorSessions(workspace.id, filters, null, signal)),
     fetchedAt: new Date().toISOString(),
   }));
   // Daily activity has no agent filter; for an @agent search it would count other sessions.
@@ -113,7 +114,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
   const activity = useLoad(range && !agentSearch ? `activity:${scope}` : null, (signal) =>
     sessionActivity(workspace.id, { ...range!, ...(query ? { q: query } : {}) }, signal),
   );
-  const [extra, setExtra] = useState<{ scope: string; page: SessionPage } | null>(null);
+  const [extra, setExtra] = useState<{ scope: string; page: OperatorList } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [moreError, setMoreError] = useState<{ scope: string; message: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -129,7 +130,9 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
   const rows = dedupeRows([...(first.data?.items ?? []), ...(more?.items ?? [])]);
   const cursor = more ? more.nextCursor : first.data?.nextCursor ?? null;
   const incomplete = mergeReadCoverage(first.data?.incomplete, more?.incomplete);
-  const partial = Boolean(cursor || incomplete);
+  // Filters the list refused were applied in the browser, to the loaded pages only.
+  const browser = first.data?.browser ?? null;
+  const partial = Boolean(cursor || incomplete || browser);
   const selectedCurrent = selected && rows.find((row) => sessionKey(row) === sessionKey(selected));
 
   async function loadMore() {
@@ -139,7 +142,7 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
     setPending(scope);
     setMoreError(null);
     try {
-      const page = await listSessions(workspace.id, filters, cursor, request.signal);
+      const page = await listOperatorSessions(workspace.id, filters, cursor, request.signal, first.data.browser);
       if (request.signal.aborted) return;
       setExtra({
         scope,
@@ -234,6 +237,15 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
             {range ? `${shortDay(range.first)} – ${shortDay(range.last)} UTC` : "all recorded history"}
             {first.data.now ? ` · backend clock ${when(first.data.now)}` : ""}
           </p>
+          {browser && (
+            <p className="operator-note">
+              {[browser.since || browser.until ? "Date filter" : null, browser.q ? "search" : null]
+                .filter(Boolean)
+                .join(" and ")
+                .replace(/^./, (letter) => letter.toUpperCase())}{" "}
+              applied in the browser; results limited to the loaded pages.
+            </p>
+          )}
           {incomplete && (
             <p role="status" className="operator-notice">
               Some session history is unavailable. Results and figures may be incomplete.
@@ -259,7 +271,8 @@ function WorkspaceOperator({ accountId, workspace }: { accountId: string; worksp
         />
       )}
       <div hidden={tab !== "ask"}>
-        <AskChat key={JSON.stringify([accountId, workspace.id])} workspaceId={workspace.id} workspaceName={workspace.name} />
+        {/* Control serves POST …/skip/chat; a backend that refuses it answers 403/404/501, which AskChat explains. */}
+        <AskChat key={JSON.stringify([accountId, workspace.id])} workspaceId={workspace.id} workspaceName={workspace.name} available />
       </div>
 
       {selectedCurrent && tab === "tasks" && (

@@ -178,3 +178,96 @@ it("maps Skip refusals to fixed messages", async () => {
       error instanceof SkipUnavailable && error.status === 404 && error.message === "Skip chat is not available on this backend.",
   );
 });
+
+describe("a list that refuses unsupported filters", () => {
+  const recent = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+  const rows = [
+    { ...first, lastTs: recent(1) },
+    { ...second, lastTs: recent(2) },
+    { ...first, sessionId: "synthetic-old", taskTitle: "Old migration work", lastTs: "2020-01-01T00:00:00Z" },
+  ];
+  const refusal = (reason: string) => Response.json({ error: reason, reason }, { status: 501 });
+
+  it("reads again without since/until after 501 param_since, and filters the range in the browser", async () => {
+    const requests = transport((url) =>
+      url.searchParams.has("since") ? refusal("param_since") : Response.json({ ...page, items: rows }),
+    );
+    render(<OperatorPage />);
+    expect(await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Write release notes" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Old migration work" })).toBeNull();
+    expect(screen.getByText("Date filter applied in the browser; results limited to the loaded pages.")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    const lists = requests.filter((url) => url.pathname.endsWith("/sessions"));
+    expect(lists).toHaveLength(2);
+    expect(lists[0]!.searchParams.get("since")).toMatch(/T00:00:00.000Z$/);
+    expect(lists[1]!.searchParams.has("since")).toBe(false);
+    expect(lists[1]!.searchParams.has("until")).toBe(false);
+  });
+
+  it("reads again without q after 501 param_q, and searches the loaded rows in the browser", async () => {
+    const requests = transport((url) =>
+      url.searchParams.has("q") ? refusal("param_q") : Response.json({ ...page, items: rows }),
+    );
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 });
+    fireEvent.change(screen.getByPlaceholderText("Search recorded work"), { target: { value: "release" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Search applied in the browser; results limited to the loaded pages.", {}, { timeout: 5_000 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Write release notes" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Fix the search filter" })).toBeNull();
+    const retry = requests.filter((url) => url.pathname.endsWith("/sessions")).at(-1)!;
+    expect(retry.searchParams.has("q")).toBe(false);
+    expect(retry.searchParams.get("since")).toMatch(/T00:00:00.000Z$/);
+  });
+
+  it("keeps the error for a 501 with another reason, without reading again", async () => {
+    const requests = transport(() => refusal("unsupported_by_backend"));
+    render(<OperatorPage />);
+    expect(await screen.findByRole("alert", {}, { timeout: 5_000 })).toHaveTextContent("Could not load recorded work. Try refreshing the view.");
+    expect(requests.filter((url) => url.pathname.endsWith("/sessions"))).toHaveLength(1);
+    expect(screen.queryByText(/applied in the browser/)).toBeNull();
+  });
+});
+
+describe("Ask on the Operator page", () => {
+  const answer = { message: "Two sessions moved the search fix forward.", actions: [], references: [], toolCalls: [] };
+  function withSkip(reply: () => Response) {
+    const requests = transport(() => Response.json(page));
+    const base = vi.mocked(fetch);
+    const chats: RequestInit[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+        if (String(input).endsWith("/skip/chat")) {
+          chats.push(init);
+          return reply();
+        }
+        return base(input, init);
+      }),
+    );
+    return { requests, chats };
+  }
+  async function ask(question: string) {
+    render(<OperatorPage />);
+    await screen.findByRole("link", { name: "Fix the search filter" }, { timeout: 5_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: question } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask Skip" }));
+  }
+
+  it("is enabled and sends the question to Control's skip chat", async () => {
+    const { chats } = withSkip(() => Response.json(answer));
+    await ask("What moved forward?");
+    expect(await screen.findByText(answer.message, {}, { timeout: 5_000 })).toBeVisible();
+    expect(screen.queryByText(/not available on this backend yet/)).toBeNull();
+    expect(chats).toHaveLength(1);
+    expect(JSON.parse(String(chats[0]!.body)).messages).toEqual([{ role: "user", content: "What moved forward?" }]);
+  });
+
+  it("explains a backend that refuses skip chat", async () => {
+    withSkip(() => Response.json({}, { status: 501 }));
+    await ask("What moved forward?");
+    expect(await screen.findByRole("alert", {}, { timeout: 5_000 })).toHaveTextContent("Skip chat is not available on this backend.");
+  });
+});
