@@ -85,6 +85,12 @@ type Panel = "events" | "turns" | "timing" | "catalog";
 
 /** Automatic re-reads of a still-uploading transcript, each after its Retry-After. */
 const MAX_UPLOADING_RETRIES = 10;
+/** Automatic re-reads of a briefly unavailable (503) read: one, after its Retry-After. */
+const MAX_BUSY_RETRIES = 1;
+const MAX_AUTO_RETRIES: Partial<Record<PanelFailure["kind"], number>> = {
+  uploading: MAX_UPLOADING_RETRIES,
+  busy: MAX_BUSY_RETRIES,
+};
 
 const PANEL_COPY: Record<Panel, { name: string; pending: string; unavailable: string }> = {
   events: {
@@ -114,6 +120,8 @@ function noticeCopy(panel: Panel, failure: PanelFailure) {
   switch (failure.kind) {
     case "uploading":
       return { title: "This session is still uploading", message: copy.pending };
+    case "busy":
+      return { title: `Couldn’t load ${copy.name}`, message: "Temporarily unavailable." };
     case "slow":
       return { title: `Couldn’t load ${copy.name}`, message: "Taking too long to load for a session this size." };
     case "unavailable":
@@ -158,6 +166,9 @@ export function SessionView({
   // Each panel retries on its own; a page-wide Retry reloads everything.
   const [retries, setRetries] = useState<Record<Panel, number>>({ events: 0, turns: 0, timing: 0, catalog: 0 });
   const retryPanel = useCallback((panel: Panel) => setRetries((value) => ({ ...value, [panel]: value[panel] + 1 })), []);
+  // Automatic re-reads are bounded per page load, panel and failure kind; a
+  // manual Retry never spends them.
+  const [autoRetries, setAutoRetries] = useState<{ key: string; counts: Record<string, number> } | null>(null);
   const [more, setMore] = useState(false);
   // A load-more failure belongs to the request key it was raised for.
   const [moreFailure, setMoreFailure] = useState<{
@@ -247,8 +258,9 @@ export function SessionView({
   const failures = {
     events: eventsLoad.error ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
-    timing: timingLoad.error ? panelFailure(timingLoad.error) : null,
-    catalog: catalogLoad.error ? panelFailure(catalogLoad.error) : null,
+    // Timing and catalog are enrichments: a Control without them stays quiet.
+    timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
+    catalog: catalogLoad.error ? panelFailure(catalogLoad.error, { enrichment: true }) : null,
   };
   // The page as a whole fails only when the session can't be found or opened,
   // or when nothing about it could be read.
@@ -324,7 +336,18 @@ export function SessionView({
         failure={failure}
         {...noticeCopy(panel, failure)}
         onRetry={() => retryPanel(panel)}
-        autoRetry={failure.kind === "uploading" && retries[panel] < MAX_UPLOADING_RETRIES}
+        onAutoRetry={() => {
+          const budget = `${panel}:${failure.kind}`;
+          setAutoRetries((value) => {
+            const counts = value?.key === key ? value.counts : {};
+            return { key, counts: { ...counts, [budget]: (counts[budget] ?? 0) + 1 } };
+          });
+          retryPanel(panel);
+        }}
+        autoRetry={
+          (autoRetries?.key === key ? autoRetries.counts[`${panel}:${failure.kind}`] ?? 0 : 0) <
+          (MAX_AUTO_RETRIES[failure.kind] ?? 0)
+        }
         className={className}
       />
     ) : null;
