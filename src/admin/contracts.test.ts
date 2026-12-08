@@ -44,3 +44,8 @@ it("still rejects an unknown status", () => {
     sessionErasureSchema.parse({ status: "verified", unreadable: true }),
   ).toThrow();
 });
+
+it("never reports a legacy-unverified receipt as verified, even when status says completed", () => {
+    const receipt = { status: "completed", verificationClass: "legacy_unverified", legacyResidual: "unverified" } as unknown as Parameters<typeof erasureOutcome>[0];
+    expect(erasureOutcome(receipt)).toBe("erased_unverified");
+  });

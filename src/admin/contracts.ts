@@ -72,7 +72,10 @@ export type ErasureOutcome = "erased" | "erased_unverified" | "failed" | "pendin
 export function erasureOutcome(receipt: SessionErasure): ErasureOutcome {
   switch (receipt.status) {
     case "completed":
-      return "erased";
+      // Never show a legacy-unverified erase as verified, even if a receipt says completed.
+      return receipt.verificationClass === "legacy_unverified" || receipt.legacyResidual === "unverified"
+        ? "erased_unverified"
+        : "erased";
     case "erased_unverified":
       return "erased_unverified";
     case "failed":
