@@ -97,6 +97,9 @@ const MESSAGES: Record<string, string> = {
   email_invalid: "Enter a valid email address.",
   csrf_rejected: "This page could not verify the request. Reload and try again.",
   signin_method_disabled: "Password sign-in is not enabled on this installation.",
+  password_change_required:
+    "You signed in with a temporary password. Choose your own password to continue.",
+  password_unchanged: "Choose a new password, not the temporary one.",
 };
 
 async function post(route: string, body: Record<string, string>): Promise<void> {
@@ -121,10 +124,16 @@ async function post(route: string, body: Record<string, string>): Promise<void> 
   if (response.ok) return;
   const payload = (await response.json().catch(() => null)) as {
     error?: string;
+    message?: string;
   } | null;
   const code = payload?.error ?? "";
+  // A password policy refusal (password_too_short, ...) carries relaycontrol's own explanation.
+  const policy =
+    response.status === 400 && code.startsWith("password_") && !MESSAGES[code]
+      ? payload?.message
+      : undefined;
   throw new SignInError(
-    MESSAGES[code] ?? "That request failed. Try again.",
+    MESSAGES[code] ?? policy ?? "That request failed. Try again.",
     code,
   );
 }
@@ -135,4 +144,7 @@ export const signInApi = {
   register: (email: string, invite: string | null) =>
     post("register", invite ? { email, invite } : { email }),
   requestReset: (email: string) => post("reset", { email }),
+  /** Replaces a temporary password (login answered password_change_required) and signs in. */
+  changeTemporary: (email: string, currentPassword: string, newPassword: string) =>
+    post("change", { email, currentPassword, newPassword }),
 };

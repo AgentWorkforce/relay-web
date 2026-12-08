@@ -262,3 +262,52 @@ it("requests a reset with a neutral confirmation", async () => {
     body: { email: "a@example.test" },
   });
 });
+
+it("a temporary password (403 password_change_required) opens the change-password form, which signs in", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = {
+    status: 403,
+    body: { error: "password_change_required", message: "x", email: "a@example.test" },
+  };
+  answers["/cloud/api/v1/auth/password/change"] = { status: 200, body: { userId: "u" } };
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  expect(await screen.findByText(/You signed in with a temporary password/)).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+  expect((screen.getByLabelText("Current password") as HTMLInputElement).value).toBe("temporary-secret-123");
+  expect(screen.getByLabelText("New password").getAttribute("minlength")).toBe("12");
+
+  // Mismatched confirmation is caught before any request.
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "something else" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
+  expect(posts.map((post) => post.path)).toEqual(["/cloud/api/v1/auth/password/login"]);
+
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
+  expect(posts[1]).toMatchObject({
+    path: "/cloud/api/v1/auth/password/change",
+    body: { email: "a@example.test", currentPassword: "temporary-secret-123", newPassword: "violet harbor lantern" },
+  });
+});
+
+it("the temporary-password change shows relaycontrol's policy message and can go back", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = { status: 403, body: { error: "password_change_required" } };
+  answers["/cloud/api/v1/auth/password/change"] = {
+    status: 400,
+    body: { error: "password_too_short", message: "Use at least 12 characters." },
+  };
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  await screen.findByText(/You signed in with a temporary password/);
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "short" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Set password and sign in" }).closest("form")!);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Use at least 12 characters.");
+  expect(navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+  expect(await screen.findByRole("button", { name: "Sign in with password" })).toBeInTheDocument();
+});

@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Settings } from "./settings";
+
+// Settings > Account: a signed-in person changes their own password.
+
+type Call = { method: string; path: string; body: unknown; init: RequestInit };
+type Reply = { status?: number; body?: unknown };
+
+const API = "/cloud/api/v1";
+let calls: Call[] = [];
+let methods: Record<string, unknown> = {};
+let change: Reply = { body: { status: "password_changed" } };
+
+function reply(call: Call): Reply {
+  if (call.path === `${API}/auth/whoami`)
+    return {
+      body: {
+        user: { id: "u1", email: "me@acme.test", name: "Me" },
+        currentOrganization: { id: "o1", name: "Acme", role: "member" },
+        currentWorkspace: { id: "w1", name: "Primary" },
+      },
+    };
+  if (call.path === `${API}/auth/methods`) return { body: methods };
+  if (call.path === `${API}/me/password` && call.method === "POST") return change;
+  return { status: 404, body: { error: "not_found", message: `No fake for ${call.method} ${call.path}` } };
+}
+
+beforeEach(() => {
+  calls = [];
+  change = { body: { status: "password_changed" } };
+  methods = {
+    oidc: null,
+    emailLink: false,
+    password: true,
+    passwordChange: true,
+    inviteEmail: false,
+    autoJoinDomains: [],
+    inviteTtlHours: 168,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init: RequestInit = {}) => {
+      const call: Call = {
+        method: init.method ?? "GET",
+        path: input,
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+        init,
+      };
+      calls.push(call);
+      const { status = 200, body } = reply(call);
+      return new Response(JSON.stringify(body), { status });
+    }),
+  );
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.location.hash = "";
+});
+
+function fill(current: string, next: string, confirm = next) {
+  const form = screen.getByRole("form", { name: "Change password" });
+  fireEvent.change(within(form).getByLabelText("Current password"), { target: { value: current } });
+  fireEvent.change(within(form).getByLabelText("New password"), { target: { value: next } });
+  fireEvent.change(within(form).getByLabelText("Confirm new password"), { target: { value: confirm } });
+  fireEvent.click(within(form).getByRole("button", { name: "Change password" }));
+}
+
+it("changes my password with the current one, as a same-origin JSON write", async () => {
+  render(<Settings section="account" />);
+  await screen.findByRole("form", { name: "Change password" });
+  expect(screen.getByText("me@acme.test")).toBeInTheDocument();
+  fill("my current password", "violet harbor lantern ninety");
+  expect(await screen.findByText(/Password changed\. Your other sessions were signed out/)).toBeInTheDocument();
+  const post = calls.find((call) => call.method === "POST" && call.path === `${API}/me/password`)!;
+  expect(post.body).toEqual({ currentPassword: "my current password", newPassword: "violet harbor lantern ninety" });
+  expect(post.init.credentials).toBe("same-origin");
+  expect((post.init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+  // The fields are cleared.
+  expect((screen.getByLabelText("Current password") as HTMLInputElement).value).toBe("");
+});
+
+it("a wrong current password is explained and does not sign me out; mismatched confirmation sends nothing", async () => {
+  change = { status: 403, body: { error: "invalid_credentials", message: "Incorrect current password." } };
+  render(<Settings section="account" />);
+  await screen.findByRole("form", { name: "Change password" });
+  fill("a", "violet harbor lantern ninety", "different");
+  expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
+  expect(calls.some((call) => call.path === `${API}/me/password`)).toBe(false);
+  fill("wrong", "violet harbor lantern ninety");
+  expect(await screen.findByRole("alert")).toHaveTextContent("That is not your current password.");
+  expect(window.location.hash).toBe("");
+});
+
+it("shows relaycontrol's policy message", async () => {
+  change = { status: 400, body: { error: "password_too_short", message: "Use at least 12 characters." } };
+  render(<Settings section="account" />);
+  await screen.findByRole("form", { name: "Change password" });
+  fill("my current password", "short");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Use at least 12 characters.");
+});
+
+it("on an older relaycontrol (no passwordChange) no form is offered", async () => {
+  methods = { oidc: null, emailLink: false, inviteEmail: false, autoJoinDomains: [], inviteTtlHours: 168 };
+  render(<Settings section="account" />);
+  expect(await screen.findByText(/does not support changing your password here yet/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Change password" })).toBeNull());
+});
