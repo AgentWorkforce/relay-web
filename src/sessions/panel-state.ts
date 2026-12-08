@@ -75,7 +75,8 @@ export function isSessionInaccessible(error: unknown, primary: boolean) {
 
 /**
  * What a failed read means for its panel. An `enrichment` (timing, catalog) that
- * isn't offered (404, 405, 501) or answers in an unknown shape is unavailable,
+ * isn't offered (404, 405, 501) or answers in an unknown shape (not JSON, or
+ * not the expected JSON) is unavailable,
  * not failed; other 5xx and network errors still fail.
  */
 export function panelFailure(error: unknown, options: { enrichment?: boolean } = {}): PanelFailure {
@@ -91,7 +92,11 @@ export function panelFailure(error: unknown, options: { enrichment?: boolean } =
     (error instanceof DOMException && error.name === "TimeoutError")
   )
     return { kind: "slow", retryAfterMs: wait === null ? null : clamp(wait) };
-  if (options.enrichment && (ENRICHMENT_UNSUPPORTED.has(status(error) ?? 0) || error instanceof ZodError))
+  // An unknown shape includes a 2xx that isn't JSON (an HTML fallback page).
+  if (
+    options.enrichment &&
+    (ENRICHMENT_UNSUPPORTED.has(status(error) ?? 0) || error instanceof ZodError || error instanceof SyntaxError)
+  )
     return { kind: "unavailable" };
   return { kind: "failed", retryAfterMs: wait === null ? null : clamp(wait) };
 }

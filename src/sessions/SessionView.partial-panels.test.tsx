@@ -444,6 +444,7 @@ it("classifies unsupported enrichment reads as unavailable, only for enrichments
   expect(panelFailure(new ReadError("x", null, 500), { enrichment: true }).kind).toBe("failed");
   expect(panelFailure(new TypeError("Failed to fetch"), { enrichment: true }).kind).toBe("failed");
   expect(panelFailure(new ZodError([]), { enrichment: true })).toEqual({ kind: "unavailable" });
+  expect(panelFailure(new SyntaxError("Unexpected token <"), { enrichment: true })).toEqual({ kind: "unavailable" });
   // The transcript reads keep failing loudly.
   expect(panelFailure(new ReadError("x", null, 404)).kind).toBe("failed");
   expect(panelFailure(new ZodError([])).kind).toBe("failed");
@@ -469,4 +470,13 @@ it("gives a 503 its own automatic retry after a still-uploading retry on the sam
   await act(() => vi.advanceTimersByTimeAsync(11_000));
   expect(await screen.findByText("Prompt from the turns read")).toBeInTheDocument();
   expect(reads("turns")).toBe(3);
+});
+
+it("keeps an enrichment quiet when a host answers it with a 200 HTML page", async () => {
+  serve({ catalog: () => new Response("<!doctype html><html></html>", { headers: { "Content-Type": "text/html" } }) });
+  view();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  const overview = details();
+  expect(await within(overview).findByText("Project and related sessions unavailable")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
