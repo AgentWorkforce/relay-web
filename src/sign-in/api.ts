@@ -112,10 +112,10 @@ const MESSAGES: Record<string, string> = {
     "This address already has a password. Sign in with it to accept the invite.",
   member_of_other_organizations:
     "This address already has an account here. Sign in with it to accept the invite.",
+  password_change_required:
+    "You signed in with a temporary password. Choose your own password to continue.",
+  password_unchanged: "Choose a new password, not the temporary one.",
 };
-
-/** Password policy refusals: relaycontrol's own message says what to fix. */
-const POLICY_CODE = /^password_/;
 
 async function post(route: string, body: Record<string, string>): Promise<void> {
   let response: Response;
@@ -142,10 +142,11 @@ async function post(route: string, body: Record<string, string>): Promise<void> 
     message?: string;
   } | null;
   const code = payload?.error ?? "";
+  // A password policy refusal (password_too_short, ...) carries relaycontrol's own explanation.
   const policy =
-    response.status === 400 && POLICY_CODE.test(code) && typeof payload?.message === "string"
-      ? payload.message
-      : null;
+    response.status === 400 && code.startsWith("password_") && !MESSAGES[code]
+      ? payload?.message
+      : undefined;
   throw new SignInError(
     MESSAGES[code] ?? policy ?? "That request failed. Try again.",
     code,
@@ -164,4 +165,7 @@ export const signInApi = {
    */
   acceptInvite: (invite: string, email: string, password: string) =>
     post("invite", { invite, email, password }),
+  /** Replaces a temporary password (login answered password_change_required) and signs in. */
+  changeTemporary: (email: string, currentPassword: string, newPassword: string) =>
+    post("change", { email, currentPassword, newPassword }),
 };

@@ -421,6 +421,12 @@ export const adminApi = {
     ),
   signInMethods: (signal?: AbortSignal) =>
     call("/v1/auth/methods", signInMethodsSchema, { signal }),
+  /** 403 `invalid_credentials` for a wrong current password (not 401: the session is fine). */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    call("/v1/me/password", null, {
+      method: "POST",
+      body: { currentPassword, newPassword },
+    }),
   workspaces: async (organization: string, signal?: AbortSignal) =>
     (
       await call(

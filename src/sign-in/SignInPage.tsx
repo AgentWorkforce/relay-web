@@ -88,6 +88,120 @@ const ASK_FOR_RESET_LINK =
 /** An older relaycontrol cannot create reset links: point people to an admin without promising one. */
 const ASK_FOR_HELP = "Forgot your password? Ask an owner or admin of your organization for help.";
 
+/**
+ * Login answered 403 password_change_required: the password was a temporary
+ * one an owner or admin set. The person chooses their own (current + new),
+ * which signs them in. No email is involved.
+ */
+function ChangeTemporaryPasswordForm(props: {
+  email: string;
+  current: string;
+  policy: { min_length: number; max_length: number } | null;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [current, setCurrent] = useState(props.current);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  /** Editing a field clears a stale error. */
+  const edited = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError("");
+  };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (password !== confirm) {
+      setError("The new passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await signInApi.changeTemporary(props.email, current, password);
+      props.onDone();
+    } catch (failure) {
+      setError(errorMessage(failure));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4" aria-label="Choose your password">
+      <p role="status" className={mutedClass}>
+        You signed in with a temporary password. Choose your own password to
+        continue
+        {props.policy
+          ? ` (${props.policy.min_length} to ${props.policy.max_length} characters)`
+          : ""}
+        .
+      </p>
+      {/* For password managers: which account this password belongs to. */}
+      <input type="hidden" name="username" autoComplete="username" value={props.email} readOnly />
+      <div>
+        <label htmlFor="change-current" className={labelClass}>
+          Current password
+        </label>
+        <input
+          id="change-current"
+          type="password"
+          required
+          value={current}
+          onChange={(event) => edited(setCurrent)(event.target.value)}
+          disabled={busy}
+          autoComplete="current-password"
+          className={inputClass}
+        />
+      </div>
+      <div>
+        <label htmlFor="change-new" className={labelClass}>
+          New password
+        </label>
+        <input
+          id="change-new"
+          type="password"
+          required
+          // No maxLength: the browser counts UTF-16 units and would cut a valid
+          // passphrase; relaycontrol counts code points and explains a refusal.
+          minLength={props.policy?.min_length}
+          value={password}
+          onChange={(event) => edited(setPassword)(event.target.value)}
+          disabled={busy}
+          autoComplete="new-password"
+          className={inputClass}
+        />
+      </div>
+      <div>
+        <label htmlFor="change-confirm" className={labelClass}>
+          Confirm new password
+        </label>
+        <input
+          id="change-confirm"
+          type="password"
+          required
+          value={confirm}
+          onChange={(event) => edited(setConfirm)(event.target.value)}
+          disabled={busy}
+          autoComplete="new-password"
+          className={inputClass}
+        />
+      </div>
+      {error && <ErrorLine text={error} />}
+      <button type="submit" disabled={busy} className={`${primaryAction} w-full`}>
+        {busy ? "Saving…" : "Set password and sign in"}
+      </button>
+      <p className={mutedClass}>
+        {/* Leaving cannot undo a change already sent, so wait for its answer. */}
+        <button type="button" className={linkClass} onClick={props.onCancel} disabled={busy}>
+          Back to sign in
+        </button>
+      </p>
+    </form>
+  );
+}
+
 function PasswordForm(props: {
   target: Target;
   navigate: (url: string) => void;
@@ -98,11 +212,14 @@ function PasswordForm(props: {
   invitePassword: boolean;
   /** Owners and admins can create reset links (login-config password_reset_links). */
   resetLinks: boolean;
+  policy: { min_length: number; max_length: number } | null;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Set when login answered password_change_required. */
+  const [mustChange, setMustChange] = useState<{ email: string; current: string } | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -112,6 +229,12 @@ function PasswordForm(props: {
       await signInApi.login(email, password);
       props.navigate(props.target.next);
     } catch (failure) {
+      if (failure instanceof SignInError && failure.code === "password_change_required") {
+        setMustChange({ email, current: password });
+        setPassword("");
+        setBusy(false);
+        return;
+      }
       setError(errorMessage(failure));
       if (failure instanceof SignInError && failure.code === "invalid_credentials")
         setPassword("");
@@ -119,7 +242,20 @@ function PasswordForm(props: {
     }
   }
 
-  // The JSON route takes no invite; relaycontrol's form route redeems it.
+  if (mustChange) {
+    return (
+      <ChangeTemporaryPasswordForm
+        email={mustChange.email}
+        current={mustChange.current}
+        policy={props.policy}
+        onDone={() => props.navigate(props.target.next)}
+        onCancel={() => setMustChange(null)}
+      />
+    );
+  }
+
+  // The JSON route takes no invite; relaycontrol's form route redeems it
+  // (and handles a temporary password itself).
   const invite = props.target.invite;
   const formProps = invite
     ? { method: "post", action: "/login/password" }
@@ -256,6 +392,7 @@ function SignInMethods(props: {
         selfService={config.password_self_service !== false}
         invitePassword={config.invite_password_setup === true}
         resetLinks={config.password_reset_links === true}
+        policy={config.password_policy}
       />
       {emailLink && (
         <>

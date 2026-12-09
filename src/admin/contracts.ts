@@ -179,6 +179,8 @@ export const signInMethodsSchema = z.object({
   invitePasswordSetup: z.boolean().optional(),
   /** Owners and admins can create a copyable password reset link for a member. */
   passwordResetLinks: z.boolean().optional(),
+  /** POST /v1/me/password: a signed-in person changes their own password. */
+  passwordChange: z.boolean().optional(),
   inviteEmail: z.boolean(),
   autoJoinDomains: z.array(z.string()),
   inviteTtlHours: z.number(),
