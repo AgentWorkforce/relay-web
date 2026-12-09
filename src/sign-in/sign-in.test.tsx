@@ -393,13 +393,22 @@ it("against an older relaycontrol (no invite_password_setup / password_reset_lin
   expect(posts.map((post) => post.path)).toEqual(["/cloud/api/v1/auth/password/reset"]);
 });
 
-it("the invite set-password form uses relaycontrol's length limits", async () => {
+it("the invite set-password form states relaycontrol's length limits without cutting a long passphrase", async () => {
   config = { status: 200, body: { ...linkConfig, password_self_service: false } };
+  answers["/cloud/api/v1/auth/password/invite"] = { status: 200, body: { userId: "u" } };
   show("register", INVITE);
   const input = await screen.findByLabelText("New password");
-  expect(input.getAttribute("maxlength")).toBe("128");
+  // The browser would count UTF-16 units; relaycontrol counts code points.
+  expect(input.hasAttribute("maxlength")).toBe(false);
   expect(input.getAttribute("minlength")).toBe("12");
   expect(screen.getByText(/choose a password of 12 to 128 characters/)).toBeInTheDocument();
+  // 100 code points, 200 UTF-16 units: within the policy, sent intact.
+  const passphrase = "\u{1F511}".repeat(100);
+  fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "new@example.test" } });
+  fireEvent.change(input, { target: { value: passphrase } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and join" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]!.body).toMatchObject({ password: passphrase });
 });
 
 it("the temporary-password form locks its fields while saving, so a late error cannot apply to edited values", async () => {

@@ -526,7 +526,8 @@ function InvitePasswordForm(props: {
           name="password"
           required
           minLength={props.minLength ?? undefined}
-          maxLength={props.maxLength ?? 1024}
+          // No maxLength: the browser counts UTF-16 units and would cut a valid
+          // passphrase; relaycontrol counts code points and explains a refusal.
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="new-password"
