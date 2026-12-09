@@ -147,6 +147,7 @@ export function AccountSection(props: { email?: string | null }) {
                 autoComplete="current-password"
                 value={current}
                 onChange={(event) => edited(setCurrent)(event.target.value)}
+                disabled={busy}
               />
             </label>
             <label className="flex flex-col gap-1 text-sm">
@@ -161,6 +162,7 @@ export function AccountSection(props: { email?: string | null }) {
                 aria-describedby={policy ? "account-password-policy" : undefined}
                 value={password}
                 onChange={(event) => edited(setPassword)(event.target.value)}
+                disabled={busy}
               />
             </label>
             {policy && (
@@ -176,6 +178,7 @@ export function AccountSection(props: { email?: string | null }) {
                 autoComplete="new-password"
                 value={confirm}
                 onChange={(event) => edited(setConfirm)(event.target.value)}
+                disabled={busy}
               />
             </label>
             <p className="text-xs text-muted-foreground">

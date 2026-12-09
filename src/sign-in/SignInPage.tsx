@@ -145,6 +145,7 @@ function ChangeTemporaryPasswordForm(props: {
           required
           value={current}
           onChange={(event) => edited(setCurrent)(event.target.value)}
+          disabled={busy}
           autoComplete="current-password"
           className={inputClass}
         />
@@ -162,6 +163,7 @@ function ChangeTemporaryPasswordForm(props: {
           minLength={props.policy?.min_length}
           value={password}
           onChange={(event) => edited(setPassword)(event.target.value)}
+          disabled={busy}
           autoComplete="new-password"
           className={inputClass}
         />
@@ -176,6 +178,7 @@ function ChangeTemporaryPasswordForm(props: {
           required
           value={confirm}
           onChange={(event) => edited(setConfirm)(event.target.value)}
+          disabled={busy}
           autoComplete="new-password"
           className={inputClass}
         />

@@ -12,6 +12,8 @@ let calls: Call[] = [];
 let methods: Record<string, unknown> = {};
 let change: Reply = { body: { status: "password_changed" } };
 let methodsFail = false;
+/** When set, the password change answers only once this resolves. */
+let changeGate: Promise<void> | null = null;
 
 function reply(call: Call): Reply {
   if (call.path === `${API}/auth/whoami`)
@@ -34,6 +36,7 @@ beforeEach(() => {
   calls = [];
   change = { body: { status: "password_changed" } };
   methodsFail = false;
+  changeGate = null;
   methods = {
     oidc: null,
     emailLink: false,
@@ -53,6 +56,7 @@ beforeEach(() => {
         init,
       };
       calls.push(call);
+      if (changeGate && call.path === `${API}/me/password`) await changeGate;
       const { status = 200, body } = reply(call);
       return new Response(JSON.stringify(body), { status });
     }),
@@ -103,6 +107,21 @@ it("a wrong current password is explained and does not sign me out; mismatched c
   // Not signed out: no redirect to the login page, and the form is still here.
   expect(replace).not.toHaveBeenCalled();
   expect(screen.getByRole("form", { name: "Change password" })).toBeInTheDocument();
+});
+
+it("locks the fields while a change is saving, so its answer cannot apply to edited values", async () => {
+  let open!: () => void;
+  changeGate = new Promise<void>((resolve) => (open = resolve));
+  change = { status: 403, body: { error: "invalid_credentials", message: "Incorrect current password." } };
+  render(<Settings section="account" />);
+  await screen.findByRole("form", { name: "Change password" });
+  fill("wrong", "violet harbor lantern ninety");
+  await waitFor(() => expect(screen.getByLabelText("Current password")).toBeDisabled());
+  expect(screen.getByLabelText("New password")).toBeDisabled();
+  expect(screen.getByLabelText("Confirm new password")).toBeDisabled();
+  open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("That is not your current password.");
+  expect(screen.getByLabelText("Current password")).toBeEnabled();
 });
 
 it("shows the password policy before submitting", async () => {
