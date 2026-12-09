@@ -1,7 +1,8 @@
 // Settings > Account: the signed-in person changes their own password
 // (current + new). No email is involved, so it works on an install without
 // working SMTP. Other sessions are signed out; this one stays.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { fetchLoginConfig, type LoginConfig } from "../sign-in/api";
 import { adminApi, ApiError } from "./api";
 import type { SignInMethods } from "./contracts";
 import { message, useLoad } from "./use-load";
@@ -19,7 +20,7 @@ function failureText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "invalid_credentials") return "That is not your current password.";
     if (error.code === "no_password")
-      return "Your account has no password yet (you sign in another way). Ask an owner or admin for a password reset link to set one.";
+      return "Your account has no password yet: you sign in another way, such as an email link or single sign-on. Ask an owner or admin if you need one.";
   }
   return message(error);
 }
@@ -35,6 +36,24 @@ export function AccountSection(props: { email?: string | null }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // The password policy, for the hint and minLength. Optional: without it
+  // relaycontrol still explains a refusal.
+  const [policy, setPolicy] = useState<LoginConfig["password_policy"]>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchLoginConfig(controller.signal).then((config) => {
+      if (!controller.signal.aborted) setPolicy(config?.password_policy ?? null);
+    });
+    return () => controller.abort();
+  }, []);
+  /** Editing a field clears a stale error or success message. */
+  function edited(set: (value: string) => void) {
+    return (value: string) => {
+      set(value);
+      setFailure(null);
+      setDone(false);
+    };
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -127,7 +146,7 @@ export function AccountSection(props: { email?: string | null }) {
                 required
                 autoComplete="current-password"
                 value={current}
-                onChange={(event) => setCurrent(event.target.value)}
+                onChange={(event) => edited(setCurrent)(event.target.value)}
               />
             </label>
             <label className="flex flex-col gap-1 text-sm">
@@ -136,10 +155,19 @@ export function AccountSection(props: { email?: string | null }) {
                 type="password"
                 required
                 autoComplete="new-password"
+                // No maxLength: the browser counts UTF-16 units and would cut a
+                // valid passphrase; relaycontrol counts code points.
+                minLength={policy?.min_length}
+                aria-describedby={policy ? "account-password-policy" : undefined}
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => edited(setPassword)(event.target.value)}
               />
             </label>
+            {policy && (
+              <p id="account-password-policy" className="-mt-2 text-xs text-muted-foreground">
+                {policy.min_length} to {policy.max_length} characters.
+              </p>
+            )}
             <label className="flex flex-col gap-1 text-sm">
               Confirm new password
               <Input
@@ -147,7 +175,7 @@ export function AccountSection(props: { email?: string | null }) {
                 required
                 autoComplete="new-password"
                 value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
+                onChange={(event) => edited(setConfirm)(event.target.value)}
               />
             </label>
             <p className="text-xs text-muted-foreground">

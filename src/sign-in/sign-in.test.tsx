@@ -276,6 +276,8 @@ it("a temporary password (403 password_change_required) opens the change-passwor
   expect(navigate).not.toHaveBeenCalled();
   expect((screen.getByLabelText("Current password") as HTMLInputElement).value).toBe("temporary-secret-123");
   expect(screen.getByLabelText("New password").getAttribute("minlength")).toBe("12");
+  // For password managers: the account the new password belongs to.
+  expect(document.querySelector('input[name="username"]')).toHaveAttribute("value", "a@example.test");
 
   // Mismatched confirmation is caught before any request.
   fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern" } });
@@ -285,6 +287,7 @@ it("a temporary password (403 password_change_required) opens the change-passwor
   expect(posts.map((post) => post.path)).toEqual(["/cloud/api/v1/auth/password/login"]);
 
   fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern" } });
+  expect(screen.queryByRole("alert"), "correcting a field clears the stale error").toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
   expect(posts[1]).toMatchObject({

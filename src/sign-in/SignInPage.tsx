@@ -100,6 +100,11 @@ function ChangeTemporaryPasswordForm(props: {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Editing a field clears a stale error. */
+  const edited = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError("");
+  };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -128,6 +133,8 @@ function ChangeTemporaryPasswordForm(props: {
           : ""}
         .
       </p>
+      {/* For password managers: which account this password belongs to. */}
+      <input type="hidden" name="username" autoComplete="username" value={props.email} readOnly />
       <div>
         <label htmlFor="change-current" className={labelClass}>
           Current password
@@ -137,7 +144,7 @@ function ChangeTemporaryPasswordForm(props: {
           type="password"
           required
           value={current}
-          onChange={(event) => setCurrent(event.target.value)}
+          onChange={(event) => edited(setCurrent)(event.target.value)}
           autoComplete="current-password"
           className={inputClass}
         />
@@ -154,7 +161,7 @@ function ChangeTemporaryPasswordForm(props: {
           // passphrase; relaycontrol counts code points and explains a refusal.
           minLength={props.policy?.min_length}
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(event) => edited(setPassword)(event.target.value)}
           autoComplete="new-password"
           className={inputClass}
         />
@@ -168,7 +175,7 @@ function ChangeTemporaryPasswordForm(props: {
           type="password"
           required
           value={confirm}
-          onChange={(event) => setConfirm(event.target.value)}
+          onChange={(event) => edited(setConfirm)(event.target.value)}
           autoComplete="new-password"
           className={inputClass}
         />

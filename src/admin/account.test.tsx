@@ -25,6 +25,8 @@ function reply(call: Call): Reply {
   if (call.path === `${API}/auth/methods`)
     return methodsFail ? { status: 503, body: { error: "unavailable", message: "Server busy." } } : { body: methods };
   if (call.path === `${API}/me/password` && call.method === "POST") return change;
+  if (call.path === `${API}/auth/login-config`)
+    return { body: { methods: ["password"], oidc: null, logo_url: null, password_policy: { min_length: 12, max_length: 256 } } };
   return { status: 404, body: { error: "not_found", message: `No fake for ${call.method} ${call.path}` } };
 }
 
@@ -88,12 +90,26 @@ it("a wrong current password is explained and does not sign me out; mismatched c
   change = { status: 403, body: { error: "invalid_credentials", message: "Incorrect current password." } };
   render(<Settings section="account" />);
   await screen.findByRole("form", { name: "Change password" });
+  const replace = vi.fn();
+  vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, replace } as Location);
   fill("a", "violet harbor lantern ninety", "different");
   expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
   expect(calls.some((call) => call.path === `${API}/me/password`)).toBe(false);
+  // Correcting a field clears the stale error.
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern ninety" } });
+  expect(screen.queryByRole("alert")).toBeNull();
   fill("wrong", "violet harbor lantern ninety");
   expect(await screen.findByRole("alert")).toHaveTextContent("That is not your current password.");
-  expect(window.location.hash).toBe("");
+  // Not signed out: no redirect to the login page, and the form is still here.
+  expect(replace).not.toHaveBeenCalled();
+  expect(screen.getByRole("form", { name: "Change password" })).toBeInTheDocument();
+});
+
+it("shows the password policy before submitting", async () => {
+  render(<Settings section="account" />);
+  await screen.findByRole("form", { name: "Change password" });
+  expect(await screen.findByText("12 to 256 characters.")).toBeInTheDocument();
+  expect(screen.getByLabelText("New password")).toHaveAttribute("minLength", "12");
 });
 
 it("shows relaycontrol's policy message", async () => {
