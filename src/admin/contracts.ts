@@ -174,6 +174,11 @@ export const signInMethodsSchema = z.object({
   emailLink: z.boolean(),
   // Optional: an older relaycontrol does not send these.
   password: z.boolean().optional(),
+  passwordSelfService: z.boolean().optional(),
+  /** An invite link lets its address choose a first password, no email. */
+  invitePasswordSetup: z.boolean().optional(),
+  /** Owners and admins can create a copyable password reset link for a member. */
+  passwordResetLinks: z.boolean().optional(),
   /** POST /v1/me/password: a signed-in person changes their own password. */
   passwordChange: z.boolean().optional(),
   inviteEmail: z.boolean(),
@@ -181,6 +186,14 @@ export const signInMethodsSchema = z.object({
   inviteTtlHours: z.number(),
 });
 export type SignInMethods = z.infer<typeof signInMethodsSchema>;
+/** A single-use password reset link for a member, returned once (no email). */
+export const passwordResetLinkSchema = z.object({
+  userId: z.string(),
+  email: z.string(),
+  resetUrl: z.string(),
+  expiresAt: z.string(),
+});
+export type PasswordResetLink = z.infer<typeof passwordResetLinkSchema>;
 
 export const workspaceSchema = z.object({
   id: z.string(),

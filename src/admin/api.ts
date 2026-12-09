@@ -35,6 +35,7 @@ import {
   invitationLinkSchema,
   invitationsSchema,
   signInMethodsSchema,
+  passwordResetLinkSchema,
   workspacesSchema,
   usageSchema,
   usagePeopleSchema,
@@ -367,6 +368,13 @@ export const adminApi = {
       `/v1/organizations/${enc(organization)}/invitations/${enc(id)}/link`,
       invitationLinkSchema,
       { method: "POST", body: { send } },
+    ),
+  /** Returned once: a working credential for 30 minutes, never stored here. */
+  passwordResetLink: (organization: string, userId: string) =>
+    call(
+      `/v1/organizations/${enc(organization)}/memberships/${enc(userId)}/password-reset-link`,
+      passwordResetLinkSchema,
+      { method: "POST", body: {} },
     ),
   revokeInvite: (organization: string, id: string) =>
     call(

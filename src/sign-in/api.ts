@@ -21,6 +21,14 @@ const loginConfigSchema = z.object({
   password_policy: z
     .object({ min_length: z.number(), max_length: z.number() })
     .nullable(),
+  // Register and reset (emailed links) are available. Optional: an older
+  // relaycontrol does not send it, and then they are assumed available.
+  password_self_service: z.boolean().optional(),
+  // An invite link sets a first password with no email, and owners and admins
+  // can create reset links. Optional: an older relaycontrol does not send
+  // them, and then neither is offered.
+  invite_password_setup: z.boolean().optional(),
+  password_reset_links: z.boolean().optional(),
 });
 export type LoginConfig = z.infer<typeof loginConfigSchema>;
 
@@ -97,6 +105,13 @@ const MESSAGES: Record<string, string> = {
   email_invalid: "Enter a valid email address.",
   csrf_rejected: "This page could not verify the request. Reload and try again.",
   signin_method_disabled: "Password sign-in is not enabled on this installation.",
+  invite_invalid:
+    "This invite link has expired, was canceled or was already used. Ask for a new invite.",
+  invite_email_mismatch: "This invite was sent to a different email address.",
+  password_already_set:
+    "This address already has a password. Sign in with it to accept the invite.",
+  member_of_other_organizations:
+    "This address already has an account here. Sign in with it to accept the invite.",
   password_change_required:
     "You signed in with a temporary password. Choose your own password to continue.",
   password_unchanged: "Choose a new password, not the temporary one.",
@@ -144,6 +159,12 @@ export const signInApi = {
   register: (email: string, invite: string | null) =>
     post("register", invite ? { email, invite } : { email }),
   requestReset: (email: string) => post("reset", { email }),
+  /**
+   * Chooses a first password from an invite link (no email): the invite is
+   * the proof, spent once, and the session cookie comes back.
+   */
+  acceptInvite: (invite: string, email: string, password: string) =>
+    post("invite", { invite, email, password }),
   /** Replaces a temporary password (login answered password_change_required) and signs in. */
   changeTemporary: (email: string, currentPassword: string, newPassword: string) =>
     post("change", { email, currentPassword, newPassword }),
