@@ -309,6 +309,35 @@ it.each([
   expect(navigate).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["Email address", "other@example.test"],
+  ["New password", "a different passphrase entirely"],
+])("the invite set-password form clears a stale error when %s is edited, and a retry submits", async (label, value) => {
+  config = { status: 200, body: { ...linkConfig, password_self_service: false } };
+  answers["/cloud/api/v1/auth/password/invite"] = {
+    status: 403,
+    body: { error: "invite_email_mismatch", message: "x" },
+  };
+  show("register", INVITE);
+  fireEvent.change(await screen.findByLabelText("Email address"), {
+    target: { value: "new@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("New password"), {
+    target: { value: "violet harbor lantern ninety" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and join" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/sent to a different email address/);
+
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  answers["/cloud/api/v1/auth/password/invite"] = { status: 200, body: { userId: "u" } };
+  fireEvent.click(screen.getByRole("button", { name: "Set password and join" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
+  expect(posts).toHaveLength(2);
+  expect(posts[1]!.body).toMatchObject(label === "Email address" ? { email: value } : { password: value });
+});
+
 it("a password policy refusal shows relaycontrol's message", async () => {
   config = { status: 200, body: { ...linkConfig, password_self_service: false } };
   answers["/cloud/api/v1/auth/password/invite"] = {

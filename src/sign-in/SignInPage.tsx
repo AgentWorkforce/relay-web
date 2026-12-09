@@ -484,6 +484,11 @@ function InvitePasswordForm(props: {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Editing a field clears a stale error. */
+  const edited = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError("");
+  };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -513,7 +518,7 @@ function InvitePasswordForm(props: {
       <EmailField
         id="invite-email"
         value={email}
-        onChange={setEmail}
+        onChange={edited(setEmail)}
         autoComplete="username"
       />
       <div>
@@ -529,7 +534,7 @@ function InvitePasswordForm(props: {
           // No maxLength: the browser counts UTF-16 units and would cut a valid
           // passphrase; relaycontrol counts code points and explains a refusal.
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(event) => edited(setPassword)(event.target.value)}
           autoComplete="new-password"
           className={inputClass}
         />
