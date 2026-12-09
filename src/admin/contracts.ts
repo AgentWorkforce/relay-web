@@ -172,6 +172,10 @@ export const signInMethodsSchema = z.object({
     .object({ displayName: z.string(), allowedDomains: z.array(z.string()) })
     .nullable(),
   emailLink: z.boolean(),
+  // Optional: an older relaycontrol does not send these.
+  password: z.boolean().optional(),
+  /** POST /v1/me/password: a signed-in person changes their own password. */
+  passwordChange: z.boolean().optional(),
   inviteEmail: z.boolean(),
   autoJoinDomains: z.array(z.string()),
   inviteTtlHours: z.number(),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi, canManage, SignedOut } from "./api";
+import { AccountSection } from "./account";
 import { CodingAgentsSection } from "./coding-agents";
 import { RemoteAgentsSection } from "./remote-agents";
 import { DesktopDownloads } from "./downloads";
@@ -18,6 +19,7 @@ import { loginHref } from "../app-path";
 import {
   BarChart3,
   Building2,
+  CircleUserRound,
   KeyRound,
   LockKeyhole,
   Plug,
@@ -39,6 +41,13 @@ export const SETTINGS_SECTIONS = [
     group: "Preferences",
     adminOnly: false,
     icon: SunMoon,
+  },
+  {
+    id: "account",
+    label: "Account",
+    group: "Preferences",
+    adminOnly: false,
+    icon: CircleUserRound,
   },
   {
     id: "workspace",
@@ -102,6 +111,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 const DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: "Make Relay feel right for you.",
+  account: "How you sign in.",
   workspace: "Your workspace and the agents connected to it.",
   connections: "Coding agents and model accounts available to your workspace.",
   tokens: "Keys that give your tools access to this workspace.",
@@ -258,6 +268,7 @@ export function Settings(props: {
                   <DesktopDownloads />
                 </>
               )}
+              {active === "account" && <AccountSection email={context.user.email} />}
               {active === "connections" && (
                 // Hosted SettingsPageView connections slot: one padded column.
                 // Hosted's "Free runs with Agent Relay tokens" card (Agent

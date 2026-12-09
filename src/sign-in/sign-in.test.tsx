@@ -23,12 +23,15 @@ const fullConfig = {
 let config: Answer;
 let answers: Record<string, Answer>;
 let posts: Array<{ path: string; body: unknown; init: RequestInit }>;
+/** When set, a request to this path answers only once the promise resolves. */
+let gate: { path: string; until: Promise<void> } | null = null;
 const navigate = vi.fn();
 
 beforeEach(() => {
   config = { status: 200, body: { ...fullConfig } };
   answers = {};
   posts = [];
+  gate = null;
   navigate.mockReset();
   vi.stubGlobal(
     "fetch",
@@ -36,6 +39,7 @@ beforeEach(() => {
       if (input === "/cloud/api/v1/auth/login-config")
         return new Response(JSON.stringify(config.body), { status: config.status });
       posts.push({ path: input, body: JSON.parse(init.body as string), init });
+      if (gate?.path === input) await gate.until;
       const answer = answers[input] ?? { status: 202, body: { status: "ok" } };
       return new Response(JSON.stringify(answer.body), { status: answer.status });
     }),
@@ -261,4 +265,97 @@ it("requests a reset with a neutral confirmation", async () => {
     path: "/cloud/api/v1/auth/password/reset",
     body: { email: "a@example.test" },
   });
+});
+
+it("the temporary-password form locks its fields while saving, so a late error cannot apply to edited values", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = {
+    status: 403,
+    body: { error: "password_change_required", message: "x", email: "a@example.test" },
+  };
+  answers["/cloud/api/v1/auth/password/change"] = { status: 400, body: { error: "password_too_short", message: "Too short." } };
+  let open!: () => void;
+  gate = { path: "/cloud/api/v1/auth/password/change", until: new Promise<void>((resolve) => (open = resolve)) };
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  await screen.findByText(/You signed in with a temporary password/);
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  await waitFor(() => expect(screen.getByLabelText("New password")).toBeDisabled());
+  expect(screen.getByLabelText("Current password")).toBeDisabled();
+  expect(screen.getByLabelText("Confirm new password")).toBeDisabled();
+  open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Too short.");
+  expect(screen.getByLabelText("New password")).toBeEnabled();
+});
+
+it("a temporary password (403 password_change_required) opens the change-password form, which signs in", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = {
+    status: 403,
+    body: { error: "password_change_required", message: "x", email: "a@example.test" },
+  };
+  answers["/cloud/api/v1/auth/password/change"] = { status: 200, body: { userId: "u" } };
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  expect(await screen.findByText(/You signed in with a temporary password/)).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+  expect((screen.getByLabelText("Current password") as HTMLInputElement).value).toBe("temporary-secret-123");
+  expect(screen.getByLabelText("New password").getAttribute("minlength")).toBe("12");
+  // For password managers: the account the new password belongs to.
+  expect(document.querySelector('input[name="username"]')).toHaveAttribute("value", "a@example.test");
+
+  // Mismatched confirmation is caught before any request.
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "something else" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
+  expect(posts.map((post) => post.path)).toEqual(["/cloud/api/v1/auth/password/login"]);
+
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern" } });
+  expect(screen.queryByRole("alert"), "correcting a field clears the stale error").toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
+  expect(posts[1]).toMatchObject({
+    path: "/cloud/api/v1/auth/password/change",
+    body: { email: "a@example.test", currentPassword: "temporary-secret-123", newPassword: "violet harbor lantern" },
+  });
+});
+
+it("the temporary-password change shows relaycontrol's policy message and can go back", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = { status: 403, body: { error: "password_change_required" } };
+  answers["/cloud/api/v1/auth/password/change"] = {
+    status: 400,
+    body: { error: "password_too_short", message: "Use at least 12 characters." },
+  };
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  await screen.findByText(/You signed in with a temporary password/);
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "short" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Set password and sign in" }).closest("form")!);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Use at least 12 characters.");
+  expect(navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+  expect(await screen.findByRole("button", { name: "Sign in with password" })).toBeInTheDocument();
+});
+
+it("the temporary-password form keeps long passphrases intact and cannot be left while saving", async () => {
+  answers["/cloud/api/v1/auth/password/login"] = { status: 403, body: { error: "password_change_required" } };
+  let release: (value: Response) => void = () => {};
+  show("sign-in");
+  await screen.findByRole("button", { name: "Sign in with password" });
+  fillSignIn("temporary-secret-123");
+  await screen.findByText(/You signed in with a temporary password/);
+  expect(screen.getByLabelText("New password").hasAttribute("maxlength")).toBe(false);
+  const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "violet harbor lantern" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set password and sign in" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Back to sign in" })).toBeDisabled());
+  release(new Response(JSON.stringify({ userId: "u" }), { status: 200 }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/#/settings"));
 });
