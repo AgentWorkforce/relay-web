@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { appPath, loginHref, serverLoginHref, sessionVisualizationsEnabled, sessionAgentNamesEnabled } from "./app-path";
+import { appPath, loginHref, serverLoginHref, sessionVisualizationsEnabled, sessionAgentNamesEnabled, operatorViewEnabled } from "./app-path";
 
 afterEach(() => {
   delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
@@ -46,4 +46,12 @@ it("enables recorded-agent requests only for the operator's strict runtime boole
   expect(sessionAgentNamesEnabled()).toBe(false);
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionAgentNames: true };
   expect(sessionAgentNamesEnabled()).toBe(true);
+});
+
+it("keeps the Operator view on hosted builds and off only when runtime config says false", () => {
+  expect(operatorViewEnabled()).toBe(true);
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: true };
+  expect(operatorViewEnabled()).toBe(true);
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  expect(operatorViewEnabled()).toBe(false);
 });

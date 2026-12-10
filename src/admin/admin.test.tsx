@@ -639,6 +639,31 @@ it("the retired #/downloads link lands on Settings > Workspace with the download
   await waitFor(() => expect(window.location.hash).toBe("#/settings/workspace"));
 });
 
+it("#/operator lands on Sessions while the Operator view is off, and never reads its data", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  try {
+    window.location.hash = "#/operator";
+    render(<App />);
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(await screen.findByRole("heading", { name: "Sessions" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Operator" })).toBeNull();
+    expect(screen.queryByText(/Could not load recorded work/)).toBeNull();
+    // Following the link again (or with a query) is rewritten again.
+    window.location.hash = "#/operator?tab=usage";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(calls.some((call) => /[?&](since|until)=/.test(call.path))).toBe(false);
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("#/operator still opens the Operator view when runtime config leaves it on", async () => {
+  window.location.hash = "#/operator";
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Operator" })).toBeInTheDocument();
+  expect(window.location.hash).toBe("#/operator");
+});
+
 it("organization rename sends the trimmed name and reports the result", async () => {
   extra = (call) =>
     call.method === "PATCH" && call.path === "/cloud/api/v1/organizations/o1"

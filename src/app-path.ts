@@ -14,6 +14,7 @@ type RuntimeConfig = {
   coordinationOverlaps?: unknown;
   analyticsEnabled?: unknown;
   sessionWorkGroups?: unknown;
+  operatorView?: unknown;
 };
 
 declare global {
@@ -100,6 +101,16 @@ export function sessionAgentFilterEnabled(): boolean {
 /** Recorded short summaries in the session list: the reader's includeShortSummary=recorded opt-in. */
 export function sessionShortSummariesEnabled(): boolean {
   return runtimeConfig().sessionShortSummaries === true;
+}
+
+/**
+ * The Operator view (nav item and `#/operator`). Hosted builds publish no
+ * runtime config and keep it; the self-host image always writes
+ * `operatorView` (off unless DASHBOARD_OPERATOR_VIEW_ENABLED=true), so a
+ * self-hosted install hides it until its backend serves the view's reads.
+ */
+export function operatorViewEnabled(): boolean {
+  return runtimeConfig().operatorView !== false;
 }
 
 /** Explicit operator opt-in; no URL, storage or hosted-key override. */
