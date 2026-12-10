@@ -5,7 +5,7 @@ import { FlowsApp, parseFlowsRoute } from "./flows/flows-app";
 import { Settings } from "./admin/settings";
 import { USAGE_RANGES, type UsageRange } from "./admin/usage";
 import { isDownloadsPath } from "./admin/downloads";
-import { appPath, operatorViewEnabled } from "./app-path";
+import { appPath, approvalsViewEnabled, operatorViewEnabled } from "./app-path";
 import { DevicePage } from "./device/DevicePage";
 import { userCodeFromHash } from "./device/api";
 import { SignInPage } from "./sign-in/SignInPage";
@@ -39,9 +39,13 @@ function isDownloadsLink(hash: string): boolean {
   return hash === "#/downloads" || (!hash && isDownloadsPath(window.location.pathname));
 }
 
-/** `#/operator` (with or without a query) while the Operator view is off. */
-function isHiddenOperatorLink(hash: string): boolean {
-  return (hash.split("?")[0] ?? hash) === "#/operator" && !operatorViewEnabled();
+/** `#/operator` or `#/approvals` (with or without a query) while that view is off. */
+function isHiddenViewLink(hash: string): boolean {
+  const feature = hash.split("?")[0] ?? hash;
+  return (
+    (feature === "#/operator" && !operatorViewEnabled()) ||
+    (feature === "#/approvals" && !approvalsViewEnabled())
+  );
 }
 
 /**
@@ -53,11 +57,12 @@ function currentHash(notify = false): string {
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
   }
-  // The Operator view is off (self-host default): its link lands on Sessions.
+  // A view that is off (self-host default: Operator, Needs your input): its
+  // link lands on Sessions.
   // Dropping the query too: a session detail's `?session=` must not survive.
   // Views that route on the query (Dashboard) re-read it on popstate; never
   // dispatched during render (the initial read needs no notice).
-  if (isHiddenOperatorLink(window.location.hash)) {
+  if (isHiddenViewLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", appPath());
     if (notify) window.dispatchEvent(new PopStateEvent("popstate"));
   }
@@ -72,7 +77,7 @@ function route(hash: string) {
   const featureHash = hash.split("?")[0] ?? hash;
   if (featureHash === "#/operator" && operatorViewEnabled())
     return { page: "operator" as const, path: "", section: "" };
-  if (featureHash === "#/approvals")
+  if (featureHash === "#/approvals" && approvalsViewEnabled())
     return { page: "approvals" as const, path: "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };

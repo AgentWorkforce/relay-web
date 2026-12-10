@@ -24,7 +24,7 @@ import {
   Inbox,
   LayoutList,
 } from "lucide-react";
-import { appPath, operatorViewEnabled } from "../app-path";
+import { appPath, approvalsViewEnabled, operatorViewEnabled } from "../app-path";
 import { fetchLoginConfig } from "../sign-in/api";
 import { BrandLockup } from "./brand";
 import { branding } from "./branding";
@@ -278,7 +278,9 @@ export function WorkspaceChrome({
     ...(operatorViewEnabled()
       ? [{ href: "#/operator", label: "Operator", icon: LayoutList, rail: "Agents" as const }]
       : []),
-    { href: "#/approvals", label: "Needs your input", icon: Inbox, rail: "Agents" },
+    ...(approvalsViewEnabled()
+      ? [{ href: "#/approvals", label: "Needs your input", icon: Inbox, rail: "Agents" as const }]
+      : []),
     ...(capabilities.flows
       ? [
           {

@@ -121,6 +121,34 @@ it("routes /dashboard/approvals/<id>?workspace= to the decision page", async () 
   expect(await screen.findByText("acme/web#7:comment")).toBeInTheDocument();
 });
 
+it("keeps the approve deep link working while the inbox is off, without linking to the inbox", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { approvalsView: false };
+  try {
+    window.history.replaceState(null, "", `/dashboard/approvals/${REQUEST_ID}?workspace=w1`);
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Approval request" })).toBeInTheDocument();
+    expect(await screen.findByText("acme/web#7:comment")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Everything waiting for you" })).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("#/approvals lands on Sessions while the inbox is off, and never reads the inbox", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { approvalsView: false };
+  try {
+    window.location.hash = "#/approvals";
+    render(<App />);
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(screen.queryByRole("heading", { name: "Needs your input" })).toBeNull();
+    window.location.hash = "#/approvals?x=1";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(calls.some((call) => call.path.includes("/delegates/inbox"))).toBe(false);
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
 it("shows the exact actions and approves with a same-origin JSON POST", async () => {
   render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
   const actions = await screen.findByRole("list", { name: "Requested actions" });

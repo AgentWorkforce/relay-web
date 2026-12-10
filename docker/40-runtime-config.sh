@@ -87,6 +87,15 @@ case "$operator_view" in
   true|false) ;;
   *) echo "40-runtime-config: DASHBOARD_OPERATOR_VIEW_ENABLED must be true or false" >&2; exit 1 ;;
 esac
+# The "Needs your input" inbox (nav item and #/approvals). Off by default on
+# self-host, where owner approvals are not active yet; with it off,
+# #/approvals lands on Sessions. The approve deep link
+# (/dashboard/approvals/<id>) is not gated. Hosted keeps it.
+approvals_view="${DASHBOARD_APPROVALS_VIEW_ENABLED-false}"
+case "$approvals_view" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_APPROVALS_VIEW_ENABLED must be true or false" >&2; exit 1 ;;
+esac
 app_path="${DASHBOARD_APP_PATH:-/}"
 api_base_path="${DASHBOARD_API_BASE_PATH:-/cloud/api}"
 login_path="${DASHBOARD_LOGIN_PATH:-/login}"
@@ -135,6 +144,7 @@ tmp="${target}.tmp.$$"
   printf '  sessionShortSummaries: %s,\n' "$session_short_summaries"
   printf '  coordinationOverlaps: %s,\n' "$coordination_overlaps"
   printf '  operatorView: %s,\n' "$operator_view"
+  printf '  approvalsView: %s,\n' "$approvals_view"
   printf '  appPath: %s,\n' "$(json_string "$app_path" DASHBOARD_APP_PATH)"
   printf '  apiBasePath: %s,\n' "$(json_string "$api_base_path" DASHBOARD_API_BASE_PATH)"
   printf '  loginPath: %s,\n' "$(json_string "$login_path" DASHBOARD_LOGIN_PATH)"
