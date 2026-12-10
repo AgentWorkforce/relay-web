@@ -742,6 +742,7 @@ export function SessionView({
                   workspaceId={workspaceId}
                   source={source}
                   sessionId={sessionId}
+                  owners={owners}
                   onDeleted={() => window.location.assign(backHref(from))}
                   onSignedOut={onSignedOut}
                 />

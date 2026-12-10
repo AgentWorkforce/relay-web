@@ -1,5 +1,6 @@
-// Operator-only hard delete of one session. relaycontrol enforces the role;
-// hiding the control from members is only presentation.
+// Hard delete of one session: owners/admins for any session, a member for a
+// session they own. relaycontrol and the session pipeline enforce both; which
+// control is shown here is only presentation.
 import {
   useEffect,
   useId,
@@ -26,6 +27,8 @@ type DeleteSessionProps = {
   workspaceId: string;
   source: string;
   sessionId: string;
+  /** User ids recorded on the session's transcript; a member sees the control only when this is exactly them. */
+  owners?: readonly string[];
   onDeleted: () => void;
   onSignedOut?: () => void;
 };
@@ -34,8 +37,13 @@ export function DeleteSession(props: DeleteSessionProps) {
   const { status, capabilities } = useProductCapabilities();
   // Only a server capability admits this control. Unmount it (and any
   // confirmation) when Control revokes availability; role checks stay inside.
-  return status === "ready" && capabilities.session_delete ? (
-    <DeleteSessionControl {...props} />
+  return status === "ready" &&
+    (capabilities.session_delete || capabilities.session_delete_own) ? (
+    <DeleteSessionControl
+      {...props}
+      operatorDelete={capabilities.session_delete}
+      ownDelete={capabilities.session_delete_own}
+    />
   ) : null;
 }
 
@@ -43,10 +51,17 @@ function DeleteSessionControl({
   workspaceId,
   source,
   sessionId,
+  owners = [],
+  operatorDelete,
+  ownDelete,
   onDeleted,
   onSignedOut,
-}: DeleteSessionProps) {
-  const [organization, setOrganization] = useState<string | null>(null);
+}: DeleteSessionProps & { operatorDelete: boolean; ownDelete: boolean }) {
+  const [caller, setCaller] = useState<{
+    organization: string;
+    userId: string;
+    manager: boolean;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,17 +92,31 @@ function DeleteSessionControl({
   useEffect(() => {
     const abort = new AbortController();
     adminApi.context(abort.signal).then(
-      (context) => {
-        if (canManage(context.currentOrganization.role)) {
-          setOrganization(context.currentOrganization.id);
-        }
-      },
+      (context) =>
+        setCaller({
+          organization: context.currentOrganization.id,
+          userId: context.user.id,
+          manager: canManage(context.currentOrganization.role),
+        }),
       () => undefined,
     );
     return () => abort.abort();
   }, []);
 
-  if (!organization) return null;
+  // Owners/admins delete any session; a member only one recorded as theirs
+  // alone. The server re-checks both: a member's delete goes to the pipeline's
+  // owner-only erase, which refuses a session they do not own.
+  const own =
+    !!caller &&
+    !caller.manager &&
+    ownDelete &&
+    owners.length === 1 &&
+    owners[0] === caller.userId;
+  const organization =
+    caller && ((caller.manager && operatorDelete) || own)
+      ? caller.organization
+      : null;
+  if (!organization && !started && !unverified) return null;
 
   async function erase(id: string) {
     // Closing/reopening the dialog must not start a second request while the
@@ -195,16 +224,16 @@ function DeleteSessionControl({
           descriptionId={descriptionId}
         >
           <CardDescription id={descriptionId}>
-            Permanently delete this session and everything derived from it for
-            your whole organization? This can&apos;t be undone. The person who
-            ran it stays a member.
+            {own
+              ? "Permanently delete your session and everything derived from it? Nobody in your organization will be able to see it again. This can't be undone."
+              : "Permanently delete this session and everything derived from it for your whole organization? This can't be undone. The person who ran it stays a member."}
           </CardDescription>
           <div className="mt-4 flex gap-2">
             <Button
               variant="destructive"
               size="sm"
               disabled={busy || !!started}
-              onClick={() => void erase(organization)}
+              onClick={() => organization && void erase(organization)}
             >
               Yes, delete session
             </Button>

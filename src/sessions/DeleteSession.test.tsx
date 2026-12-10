@@ -154,7 +154,7 @@ it("closes an open confirmation and hides the control when the capability is rev
   ).toBe(false);
 });
 
-it("is not offered to members", async () => {
+it("is not offered to members without session_delete_own", async () => {
   const fetch = stub("member", Response.json({}));
   render(<DeleteSession {...target} onDeleted={vi.fn()} />);
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
@@ -465,4 +465,50 @@ it("still treats a verified completed receipt with the new fields as erased", as
   fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
   await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
   expect(screen.queryByText(/re-checked automatically/)).toBeNull();
+});
+
+it("offers a member deletion of a session recorded as theirs alone", async () => {
+  const fetch = stub(
+    "member",
+    Response.json({ status: "completed", unreadable: true }),
+    { session_delete: true, session_delete_own: true },
+  );
+  const onDeleted = vi.fn();
+  render(<DeleteSession {...target} owners={["u1"]} onDeleted={onDeleted} />);
+  const modal = await openConfirm();
+  expect(within(modal).getByText(/delete your session/)).toBeInTheDocument();
+  fireEvent.click(
+    within(modal).getByRole("button", { name: "Yes, delete session" }),
+  );
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+  const [url, init] = fetch.mock.calls.at(-1) as unknown as [
+    string,
+    RequestInit,
+  ];
+  expect(init.method).toBe("DELETE");
+  expect(url).toContain("/organizations/org%2F1/sessions/s1");
+});
+
+it.each([
+  ["someone else's session", ["u2"], { session_delete: true, session_delete_own: true }],
+  ["a shared session", ["u1", "u2"], { session_delete: true, session_delete_own: true }],
+  ["a session with no recorded person", [], { session_delete: true, session_delete_own: true }],
+  ["own session without session_delete_own", ["u1"], { session_delete: true, session_delete_own: false }],
+])("is not offered to a member for %s", async (_label, owners, extra) => {
+  const fetch = stub("member", Response.json({}), extra);
+  render(<DeleteSession {...target} owners={owners} onDeleted={vi.fn()} />);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(async () => undefined);
+  expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+});
+
+it("needs session_delete, not session_delete_own, for an owner's operator delete", async () => {
+  const fetch = stub("owner", Response.json({}), {
+    session_delete: false,
+    session_delete_own: true,
+  });
+  render(<DeleteSession {...target} owners={["u2"]} onDeleted={vi.fn()} />);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(async () => undefined);
+  expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
 });
