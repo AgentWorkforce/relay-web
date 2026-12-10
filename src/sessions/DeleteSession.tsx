@@ -13,6 +13,7 @@ import { Trash2 } from "lucide-react";
 import { adminApi, canManage, SignedOut } from "../admin/api";
 import { erasureOutcome } from "../admin/contracts";
 import { useProductCapabilities } from "../features/product-capabilities";
+import { setFlashNotice } from "../shell/flash-notice";
 import {
   Button,
   Card,
@@ -21,6 +22,11 @@ import {
   CardHeader,
   CardTitle,
 } from "../shell/ui";
+
+/** How long the dialog shows an accepted erase before closing by itself. */
+export const DELETE_CONFIRMATION_MS = 2_500;
+const HIDDEN_NOTICE =
+  "This session is now hidden from everyone. Stored data is still being erased, which can take up to 48 hours.";
 
 type DeleteSessionProps = {
   workspaceId: string;
@@ -51,6 +57,8 @@ function DeleteSessionControl({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState<string | null>(null);
+  // The accepted erase already hides the session, so its page is left.
+  const [hidden, setHidden] = useState(false);
   const [unverified, setUnverified] = useState(false);
   const [requestId, setRequestId] = useState<string | null>(null);
   const warning = useRef<HTMLParagraphElement>(null);
@@ -66,6 +74,26 @@ function DeleteSessionControl({
   const deleteButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const descriptionId = useId();
+  const leave = useRef(onDeleted);
+  useEffect(() => {
+    leave.current = onDeleted;
+  }, [onDeleted]);
+
+  // An accepted erase: the dialog shows the confirmation briefly, then closes
+  // by itself. A hidden session's page is left for the list, with the
+  // confirmation carried over as a notice. Unmounting cancels the timer, so
+  // someone who already moved on is never navigated.
+  useEffect(() => {
+    if (!started || !confirming) return;
+    const timer = window.setTimeout(() => {
+      setConfirming(false);
+      if (hidden) {
+        setFlashNotice(started);
+        leave.current();
+      }
+    }, DELETE_CONFIRMATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [started, confirming, hidden]);
 
   useEffect(() => {
     mounted.current = true;
@@ -107,6 +135,7 @@ function DeleteSessionControl({
         // Never navigate someone who has already moved on to another page.
         if (mounted.current) {
           setConfirming(false);
+          setFlashNotice("Session deleted.");
           onDeleted();
         }
         return;
@@ -124,11 +153,8 @@ function DeleteSessionControl({
         return;
       }
       // "Hidden" and "erased" are different states; only completed means erased.
-      setStarted(
-        receipt.unreadable
-          ? "This session is now hidden from everyone. Stored data is still being erased, which can take up to 48 hours."
-          : "Deletion is in progress.",
-      );
+      setHidden(receipt.unreadable);
+      setStarted(receipt.unreadable ? HIDDEN_NOTICE : "Deletion is in progress.");
     } catch (failure) {
       if (failure instanceof SignedOut) {
         onSignedOut?.();
@@ -174,6 +200,11 @@ function DeleteSessionControl({
   function close() {
     setConfirming(false);
     setError(null);
+    // Closing an accepted erase early leaves the hidden session's page now.
+    if (started && hidden) {
+      setFlashNotice(started);
+      onDeleted();
+    }
   }
 
   return (

@@ -79,6 +79,14 @@ case "$coordination_overlaps" in
   true|false) ;;
   *) echo "40-runtime-config: DASHBOARD_COORDINATION_OVERLAPS_ENABLED must be true or false" >&2; exit 1 ;;
 esac
+# The Operator view (nav item and #/operator). Off by default on self-host
+# until the self-hosted read path serves its reads; with it off, #/operator
+# lands on Sessions. Hosted builds publish no runtime config and keep it.
+operator_view="${DASHBOARD_OPERATOR_VIEW_ENABLED-false}"
+case "$operator_view" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_OPERATOR_VIEW_ENABLED must be true or false" >&2; exit 1 ;;
+esac
 app_path="${DASHBOARD_APP_PATH:-/}"
 api_base_path="${DASHBOARD_API_BASE_PATH:-/cloud/api}"
 login_path="${DASHBOARD_LOGIN_PATH:-/login}"
@@ -126,6 +134,7 @@ tmp="${target}.tmp.$$"
   printf '  sessionAgentFilter: %s,\n' "$session_agent_filter"
   printf '  sessionShortSummaries: %s,\n' "$session_short_summaries"
   printf '  coordinationOverlaps: %s,\n' "$coordination_overlaps"
+  printf '  operatorView: %s,\n' "$operator_view"
   printf '  appPath: %s,\n' "$(json_string "$app_path" DASHBOARD_APP_PATH)"
   printf '  apiBasePath: %s,\n' "$(json_string "$api_base_path" DASHBOARD_API_BASE_PATH)"
   printf '  loginPath: %s,\n' "$(json_string "$login_path" DASHBOARD_LOGIN_PATH)"
