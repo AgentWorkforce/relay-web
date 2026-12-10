@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "../app";
+import { ApprovalRequestPage } from "./ApprovalRequestPage";
+import { approvalHref, approvalRoute } from "./api";
+
+type Call = { method: string; path: string; body: Record<string, unknown> | undefined; init: RequestInit };
+type Answer = { status: number; body: unknown };
+let calls: Call[] = [];
+let signedIn = true;
+let read: () => Answer;
+let decide: (body: Record<string, unknown>) => Answer;
+let inbox: () => Answer;
+let answer: (body: Record<string, unknown>) => Answer;
+
+const REQUEST_ID = "apq_abcdef123456";
+const QUESTION_ID = "huq_abcdef123456";
+const REQUEST_PATH = `/cloud/api/v1/workspaces/w1/delegates/approval-requests/${REQUEST_ID}`;
+
+const view = (over: Record<string, unknown> = {}) => ({
+  request_id: REQUEST_ID,
+  status: "pending",
+  actions: [{ class: "pr_ops", target: "acme/web#7:comment", conditions: [{ type: "not_before", at: "2026-12-09T00:00:00Z" }] }],
+  note: "Post the release note",
+  single_use: true,
+  severity: "urgent",
+  requester: { agent_id: "a1", name: "builder" },
+  approval_id: null,
+  expires_at: "2026-12-10T12:00:00.000Z",
+  created_at: "2026-12-10T11:00:00.000Z",
+  decided_at: null,
+  ...over,
+});
+
+beforeEach(() => {
+  calls = [];
+  signedIn = true;
+  read = () => ({ status: 200, body: view() });
+  decide = (body) =>
+    body.decision === "approve"
+      ? { status: 200, body: view({ status: "approved", approval_id: "apv_abcdef123456", decided_at: "2026-12-10T11:05:00.000Z" }) }
+      : { status: 200, body: view({ status: "denied", decided_at: "2026-12-10T11:05:00.000Z" }) };
+  inbox = () => ({
+    status: 200,
+    body: {
+      items: [
+        {
+          kind: "question",
+          request_id: QUESTION_ID,
+          requester: { agent_id: "a2", name: "asker" },
+          question: "Which branch?",
+          severity: "blocking",
+          status: "pending",
+          answer: null,
+          created_at: "2026-12-10T10:00:00.000Z",
+          answered_at: null,
+          expires_at: null,
+        },
+        { kind: "approval", ...view() },
+        { kind: "something_new", request_id: "zzz" },
+      ],
+      truncated: false,
+    },
+  });
+  answer = (body) => ({ status: 200, body: { request_id: QUESTION_ID, status: "answered", answer: body.answer } });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init: RequestInit = {}) => {
+      const call: Call = {
+        method: init.method ?? "GET",
+        path: input,
+        body: init.body ? JSON.parse(init.body as string) : undefined,
+        init,
+      };
+      calls.push(call);
+      let result: Answer = { status: 404, body: { error: "not_found" } };
+      if (input.startsWith("/cloud/api/auth/session")) {
+        result = signedIn
+          ? {
+              status: 200,
+              body: { authenticated: true, user: { id: "u1", name: "Owner" }, currentWorkspace: { id: "w1", name: "Primary" } },
+            }
+          : { status: 401, body: { authenticated: false } };
+      } else if (!signedIn) {
+        result = { status: 401, body: {} };
+      } else if (input === REQUEST_PATH) {
+        result = call.method === "POST" ? decide(call.body!) : read();
+      } else if (input === "/cloud/api/v1/workspaces/w1/delegates/inbox?limit=200") {
+        result = inbox();
+      } else if (input === `/cloud/api/v1/workspaces/w1/delegates/inbox/questions/${QUESTION_ID}`) {
+        result = answer(call.body!);
+      }
+      return new Response(JSON.stringify(result.body), { status: result.status });
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+it("matches the approve link relay-control hands out", () => {
+  expect(approvalRoute({ pathname: `/dashboard/approvals/${REQUEST_ID}`, search: "?workspace=w1" })).toEqual({
+    requestId: REQUEST_ID,
+    workspace: "w1",
+  });
+  expect(approvalRoute({ pathname: `/dashboard/approvals/${REQUEST_ID}/`, search: "" })).toEqual({
+    requestId: REQUEST_ID,
+    workspace: null,
+  });
+  expect(approvalRoute({ pathname: "/dashboard/approvals/", search: "" })).toBeNull();
+  expect(approvalRoute({ pathname: "/dashboard/approvals/a/b", search: "" })).toBeNull();
+  expect(approvalRoute({ pathname: "/", search: "" })).toBeNull();
+  expect(approvalHref("w 1", REQUEST_ID)).toBe(`/dashboard/approvals/${REQUEST_ID}?workspace=w%201`);
+});
+
+it("routes /dashboard/approvals/<id>?workspace= to the decision page", async () => {
+  window.history.replaceState(null, "", `/dashboard/approvals/${REQUEST_ID}?workspace=w1`);
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Approval request" })).toBeInTheDocument();
+  expect(await screen.findByText("acme/web#7:comment")).toBeInTheDocument();
+});
+
+it("shows the exact actions and approves with a same-origin JSON POST", async () => {
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  const actions = await screen.findByRole("list", { name: "Requested actions" });
+  expect(within(actions).getByText("pr ops")).toBeInTheDocument();
+  expect(within(actions).getByText(/Only if not before/)).toBeInTheDocument();
+  expect(screen.getByText(/Post the release note/)).toBeInTheDocument();
+  expect(screen.getByText(/not verified/)).toBeInTheDocument();
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText(/You approved this/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  const post = calls.find((call) => call.method === "POST")!;
+  expect(post.path).toBe(REQUEST_PATH);
+  expect(post.body).toEqual({ decision: "approve" });
+  expect(post.init.credentials).toBe("same-origin");
+  expect((post.init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+});
+
+it("denies", async () => {
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Deny" }));
+  expect(await screen.findByText(/You denied this/)).toBeInTheDocument();
+  expect(calls.find((call) => call.method === "POST")!.body).toEqual({ decision: "deny" });
+});
+
+it("shows the current state when the request was already decided (409)", async () => {
+  decide = () => ({ status: 409, body: { error: "This request was already decided", code: "decided", request: view({ status: "denied" }) } });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByText(/You denied this/)).toBeInTheDocument();
+});
+
+it("surfaces a policy refusal and keeps the request pending", async () => {
+  decide = () => ({ status: 403, body: { error: "Delegation is off in this workspace", code: "not_enabled" } });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Delegation is off in this workspace");
+  expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+});
+
+it("says nothing about a request that is not the viewer's (404)", async () => {
+  read = () => ({ status: 404, body: { error: "Not found" } });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("does not exist, or it was not sent to you");
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
+it("refuses a malformed id without calling Control", async () => {
+  render(<ApprovalRequestPage requestId="not-an-id" workspace="w1" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("does not exist");
+  expect(calls.some((call) => call.path.includes("approval-requests"))).toBe(false);
+});
+
+it("falls back to the signed-in workspace when the link has none", async () => {
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace={null} />);
+  expect(await screen.findByText("acme/web#7:comment")).toBeInTheDocument();
+  expect(calls.some((call) => call.path === REQUEST_PATH)).toBe(true);
+});
+
+it("warns that hard-limit classes may still need a code owner's own go", async () => {
+  read = () => ({ status: 200, body: view({ actions: [{ class: "deploy", target: "staging" }] }) });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  expect(await screen.findByRole("note")).toHaveTextContent(/code owner’s own direct go/);
+});
+
+it("sends a signed-out person through sign-in and back to the same link", async () => {
+  signedIn = false;
+  window.history.replaceState(null, "", `/dashboard/approvals/${REQUEST_ID}?workspace=w1`);
+  const navigate = vi.fn();
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" navigate={navigate} />);
+  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  const target = new URL(navigate.mock.calls[0]![0] as string, "https://dash.test");
+  expect(target.searchParams.get("next")).toBe(`/dashboard/approvals/${REQUEST_ID}?workspace=w1`);
+  expect(calls.some((call) => call.path.includes("approval-requests"))).toBe(false);
+});
+
+it("lists the owner's inbox at #/approvals, answers a question and links approvals to their page", async () => {
+  window.location.hash = "#/approvals";
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Needs your input" })).toBeInTheDocument();
+  const list = await screen.findByRole("list", { name: "Waiting for you" });
+  // The unknown kind from a newer Control is skipped.
+  expect(list.children).toHaveLength(2);
+  expect(within(list).getByText("Which branch?")).toBeInTheDocument();
+  const decideLink = within(list).getByRole("link", { name: "Review and decide" });
+  expect(decideLink).toHaveAttribute("href", `/dashboard/approvals/${REQUEST_ID}?workspace=w1`);
+
+  fireEvent.change(within(list).getByLabelText("Your answer"), { target: { value: "main" } });
+  fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.includes("/inbox/questions/"))?.body).toEqual({ answer: "main" }),
+  );
+  // The inbox is read again after an answer.
+  await waitFor(() => expect(calls.filter((call) => call.path.includes("/delegates/inbox?")).length).toBe(2));
+});
+
+it("says when nothing is waiting", async () => {
+  inbox = () => ({ status: 200, body: { items: [], truncated: false } });
+  window.location.hash = "#/approvals";
+  render(<App />);
+  expect(await screen.findByText("Nothing is waiting for you.")).toBeInTheDocument();
+});
+
+it("shows an expired question's refusal inline", async () => {
+  answer = () => ({ status: 409, body: { error: "expired", message: "This question has expired" } });
+  window.location.hash = "#/approvals";
+  render(<App />);
+  const list = await screen.findByRole("list", { name: "Waiting for you" });
+  fireEvent.change(within(list).getByLabelText("Your answer"), { target: { value: "main" } });
+  fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
+  expect(await within(list).findByRole("alert")).toHaveTextContent("This question has expired");
+});

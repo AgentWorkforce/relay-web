@@ -13,6 +13,9 @@ import { signInRoute } from "./sign-in/api";
 import { parseRoute } from "./sessions/route";
 import { Shell } from "./shell/shell";
 import { ChiefPage } from "./chief/chief-page";
+import { ApprovalRequestPage } from "./approvals/ApprovalRequestPage";
+import { InboxPage } from "./approvals/InboxPage";
+import { approvalRoute } from "./approvals/api";
 import {
   ProductCapabilitiesProvider,
   ProductFeature,
@@ -56,6 +59,8 @@ function route(hash: string) {
   const featureHash = hash.split("?")[0] ?? hash;
   if (featureHash === "#/operator")
     return { page: "operator" as const, path: "", section: "" };
+  if (featureHash === "#/approvals")
+    return { page: "approvals" as const, path: "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
   // Device approval (relaycontrol redirects verification_uri here).
@@ -87,6 +92,8 @@ function route(hash: string) {
 function chrome(current: ReturnType<typeof route>) {
   if (current.page === "operator")
     return { rail: "Agents" as const, label: "Operator" };
+  if (current.page === "approvals")
+    return { rail: "Agents" as const, label: "Needs your input" };
   if (current.page === "chief")
     return { rail: "Chief" as const, label: "Chief" };
   if (current.page === "flows") {
@@ -132,6 +139,17 @@ export function App() {
   }, []);
   const signIn = signInRoute(hash);
   if (signIn) return <SignInPage key={signIn.next} {...signIn} />;
+  // The approve link relay-control hands out is a path, not a hash route:
+  // `/dashboard/approvals/<id>?workspace=<ws>` (nginx serves the SPA for it).
+  const approval = hash ? null : approvalRoute(window.location);
+  if (approval)
+    return (
+      <ApprovalRequestPage
+        key={`${approval.requestId}:${approval.workspace ?? ""}`}
+        requestId={approval.requestId}
+        workspace={approval.workspace}
+      />
+    );
   const current = route(hash);
   if (current.page === "device") {
     const code = userCodeFromHash(hash);
@@ -142,7 +160,7 @@ export function App() {
   return (
     <ProductCapabilitiesProvider>
       {/* Operator has no page-view analytics value yet; it is not counted as Sessions. */}
-      <Shell rail={rail} label={label} {...(current.page === "operator" ? { page: null } : {})}>
+      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" ? { page: null } : {})}>
         {current.page === "chief" && (
           <ProductFeature feature="chief">
             <ChiefPage path={current.path} />
@@ -161,6 +179,7 @@ export function App() {
           />
         )}
         {current.page === "operator" && <OperatorPage />}
+        {current.page === "approvals" && <InboxPage />}
         {current.page === "sessions" && <Dashboard />}
       </Shell>
     </ProductCapabilitiesProvider>

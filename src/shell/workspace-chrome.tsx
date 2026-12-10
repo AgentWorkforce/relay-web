@@ -21,6 +21,7 @@ import {
   Settings2,
   X,
   Compass,
+  Inbox,
   LayoutList,
 } from "lucide-react";
 import { appPath } from "../app-path";
@@ -275,6 +276,7 @@ export function WorkspaceChrome({
   const views: ViewLink[] = [
     { href: appPath(), label: "Sessions", icon: SessionsIcon, rail: "Agents" },
     { href: "#/operator", label: "Operator", icon: LayoutList, rail: "Agents" },
+    { href: "#/approvals", label: "Needs your input", icon: Inbox, rail: "Agents" },
     ...(capabilities.flows
       ? [
           {
