@@ -89,7 +89,15 @@ function WorkspaceInbox({ workspace }: { workspace: { id: string; name: string }
         </p>
       )}
       {!inbox.data && !inbox.error && <p role="status">Loading…</p>}
-      {inbox.data && items.length === 0 && (
+      {inbox.data && inbox.data.unreadable > 0 && (
+        <p role="alert" className="mb-4 text-sm text-[var(--status-danger)]">
+          {inbox.data.unreadable === 1
+            ? "1 request waiting for you couldn’t be shown here."
+            : `${inbox.data.unreadable} requests waiting for you couldn’t be shown here.`}{" "}
+          Open the Agent Relay app to see it, or reload to try again.
+        </p>
+      )}
+      {inbox.data && items.length === 0 && inbox.data.unreadable === 0 && (
         <p role="status" className="text-sm text-[var(--text-secondary)]">
           Nothing is waiting for you.
         </p>

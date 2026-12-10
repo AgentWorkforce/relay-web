@@ -225,6 +225,17 @@ it("says when nothing is waiting", async () => {
   expect(await screen.findByText("Nothing is waiting for you.")).toBeInTheDocument();
 });
 
+it("never says nothing is waiting when a known item can't be read", async () => {
+  inbox = () => ({
+    status: 200,
+    body: { items: [{ kind: "approval", request_id: REQUEST_ID }, { kind: "something_new" }], truncated: false },
+  });
+  window.location.hash = "#/approvals";
+  render(<App />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("1 request waiting for you couldn’t be shown here.");
+  expect(screen.queryByText("Nothing is waiting for you.")).not.toBeInTheDocument();
+});
+
 it("shows an expired question's refusal inline", async () => {
   answer = () => ({ status: 409, body: { error: "expired", message: "This question has expired" } });
   window.location.hash = "#/approvals";

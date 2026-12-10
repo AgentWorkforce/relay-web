@@ -76,18 +76,30 @@ export type InboxQuestion = z.infer<typeof inboxQuestionSchema>;
 export type InboxApproval = z.infer<typeof inboxApprovalSchema>;
 export type InboxItem = InboxQuestion | InboxApproval;
 
-/** Unknown kinds (a newer Control) are skipped, not fatal. */
-const inboxSchema = z.object({
-  items: z.array(z.unknown()).transform((items) =>
-    items.flatMap((item): InboxItem[] => {
-      const approval = inboxApprovalSchema.safeParse(item);
-      if (approval.success) return [approval.data];
-      const question = inboxQuestionSchema.safeParse(item);
-      return question.success ? [question.data] : [];
-    }),
-  ),
-  truncated: z.boolean(),
-});
+/**
+ * Unknown kinds (a newer Control) are skipped, not fatal. A question or
+ * approval this page can't read is counted in `unreadable`, so the page never
+ * says nothing is waiting while it hides a pending decision.
+ */
+const inboxSchema = z
+  .object({ items: z.array(z.unknown()), truncated: z.boolean() })
+  .transform(({ items, truncated }) => {
+    const read: InboxItem[] = [];
+    let unreadable = 0;
+    for (const item of items) {
+      const kind = (item as { kind?: unknown } | null)?.kind;
+      const parsed =
+        kind === "approval"
+          ? inboxApprovalSchema.safeParse(item)
+          : kind === "question"
+            ? inboxQuestionSchema.safeParse(item)
+            : null;
+      if (!parsed) continue;
+      if (parsed.success) read.push(parsed.data);
+      else unreadable += 1;
+    }
+    return { items: read, truncated, unreadable };
+  });
 export type Inbox = z.infer<typeof inboxSchema>;
 
 const APPROVAL_REQUEST_ID = /^apq_[A-Za-z0-9]{8,64}$/;
