@@ -1,7 +1,8 @@
 import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
-import { sessionVisualizationsEnabled } from "../app-path";
+import { sessionVisualizationsEnabled, transcriptSearchEnabled } from "../app-path";
 // Sessions list, transcript search, and team activity, following the hosted
-// dashboard: free text goes to RelayHistory; `harness:`, `project:`, `is:`,
+// dashboard: free text matches recorded session metadata and, on self-host,
+// transcript text (transcript-search.ts, ranked first); `harness:`, `project:`, `is:`,
 // `person:`, `updated:`, and `created:` tokens filter rows (hosted applies
 // person and status in the browser too).
 import {
@@ -108,6 +109,7 @@ type SessionSort = {
   column: (typeof COLUMNS)[number]["id"];
   direction: "ascending" | "descending";
 };
+const DEFAULT_SORT: SessionSort = { column: "updated", direction: "descending" };
 const STATUS_ORDER = { active: 0, idle: 1, finished: 2 } as const;
 
 /** Hosted sortSessions(): one column, ascending or descending, stable. */
@@ -528,10 +530,9 @@ function SessionList({
     key: string;
     error: Error;
   } | null>(null);
-  const [sort, setSort] = useState<SessionSort>({
-    column: "updated",
-    direction: "descending",
-  });
+  // The column the person picked; until then, Updated (newest first), or the
+  // search's own ranking while free text also searches transcripts.
+  const [pickedSort, setSort] = useState<SessionSort | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [copyStatus, setCopyStatus] = useState("");
   // Project ids seen in any page, so a facet pick can be matched exactly.
@@ -728,14 +729,14 @@ function SessionList({
   }
 
   const people = new Map(members.map((member) => [member.id, member.name]));
-  const visible = sortRows(
-    // Facets filter loaded rows at once (the undebounced query); only free
-    // text and dates wait for the server.
-    rows.filter((row) => matchesSessionFilters(row, liveQuery, now)),
-    sort,
-    now,
-    people,
-  );
+  // Transcript matches arrive ranked (transcript-search.ts); keep that order
+  // until a column is picked.
+  const ranked = !pickedSort && Boolean(filters.q) && !filters.agent && transcriptSearchEnabled();
+  const sort: SessionSort | null = pickedSort ?? (ranked ? null : DEFAULT_SORT);
+  // Facets filter loaded rows at once (the undebounced query); only free
+  // text and dates wait for the server.
+  const matching = rows.filter((row) => matchesSessionFilters(row, liveQuery, now));
+  const visible = sort ? sortRows(matching, sort, now, people) : matching;
   // A pick whose rows are not loaded yet (a server-filtered project) keeps the
   // previous list on screen, dimmed, until its request returns, instead of
   // flashing "No sessions match".
@@ -972,7 +973,7 @@ function SessionList({
                     key={column.id}
                     scope="col"
                     aria-sort={
-                      sort.column === column.id ? sort.direction : undefined
+                      sort?.column === column.id ? sort.direction : undefined
                     }
                     className="h-9 px-3 text-left text-xs font-medium"
                   >
@@ -982,23 +983,26 @@ function SessionList({
                       className="-ml-1.5 max-w-full"
                       aria-label={`Sort by ${column.label}`}
                       onClick={() =>
-                        setSort((current) => ({
-                          column: column.id,
-                          direction:
-                            current.column === column.id
-                              ? current.direction === "ascending"
-                                ? "descending"
-                                : "ascending"
-                              : column.id === "updated" || column.id === "events"
-                                ? "descending"
-                                : "ascending",
-                        }))
+                        setSort((picked) => {
+                          const current = picked ?? sort;
+                          return {
+                            column: column.id,
+                            direction:
+                              current?.column === column.id
+                                ? current.direction === "ascending"
+                                  ? "descending"
+                                  : "ascending"
+                                : column.id === "updated" || column.id === "events"
+                                  ? "descending"
+                                  : "ascending",
+                          };
+                        })
                       }
                     >
                       <span className="truncate">{column.label}</span>
-                      {sort.column !== column.id ? (
+                      {sort?.column !== column.id ? (
                         <ArrowUpDown aria-hidden="true" />
-                      ) : sort.direction === "ascending" ? (
+                      ) : sort?.direction === "ascending" ? (
                         <ArrowUp aria-hidden="true" />
                       ) : (
                         <ArrowDown aria-hidden="true" />

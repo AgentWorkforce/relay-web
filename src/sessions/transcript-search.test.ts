@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { listSessions } from "./api";
+import { matchExcerpt, rankTranscriptHits } from "./transcript-search";
+
+const WS = "w1";
+const signal = () => new AbortController().signal;
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+const metaRow = (sessionId: string, extra: Record<string, unknown> = {}) => ({
+  sessionId,
+  source: "claude",
+  title: `meta ${sessionId}`,
+  lastTs: "2026-12-01T00:00:00.000Z",
+  ...extra,
+});
+const match = (sessionId: string, ts: string, content: string, extra: Record<string, unknown> = {}) => ({
+  eventId: `${sessionId}-${ts}`,
+  ts,
+  sessionId,
+  source: "claude",
+  kind: "message",
+  content,
+  citationPath: `/dashboard/sessions/${sessionId}?source=claude`,
+  ...extra,
+});
+
+let searchReply: () => Response;
+let calls: string[];
+beforeEach(() => {
+  calls = [];
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/" };
+  searchReply = () =>
+    json({
+      matches: [
+        match("hit-a", "2026-12-05T00:00:00.000Z", "started the sandbox E2E run on main"),
+        match("hit-b", "2026-12-06T00:00:00.000Z", "a sandbox E2E run failed", { taskTitle: "Fix E2E" }),
+        match("hit-a", "2026-12-04T00:00:00.000Z", "sandbox E2E run again"),
+        match("meta-1", "2026-12-03T00:00:00.000Z", "the sandbox E2E run passed"),
+      ],
+      members: [],
+      nextCursor: null,
+    });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      calls.push(input);
+      if (input.includes("/sessions/search?")) return searchReply();
+      return json({
+        items: [metaRow("meta-1"), metaRow("meta-2")],
+        members: [],
+        nextCursor: "page-2",
+        error: false,
+        now: "2026-12-10T00:00:00.000Z",
+      });
+    }),
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+});
+
+it("sends the documented transcript search request with the list's filters", async () => {
+  await listSessions(WS, { q: "sandbox E2E run", source: "claude", since: "2026-12-01", until: "2026-12-10" }, null, signal());
+  const search = calls.find((url) => url.includes("/sessions/search?"))!;
+  const url = new URL(search, "https://x.test");
+  expect(url.pathname).toBe("/cloud/api/v1/workspaces/w1/sessions/search");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    q: "sandbox E2E run",
+    limit: "50",
+    source: "claude",
+    since: "2026-12-01",
+    until: "2026-12-10",
+  });
+});
+
+it("unions transcript and metadata matches: transcript sessions ranked first with an excerpt, then metadata", async () => {
+  const page = await listSessions(WS, { q: "sandbox E2E run" }, null, signal());
+  expect(page.items.map((row) => row.sessionId)).toEqual(["hit-a", "hit-b", "meta-1", "meta-2"]);
+  const [a, b, meta1, meta2] = page.items;
+  // Two matches outrank one; ties go to the newest match.
+  expect(a!.search).toEqual({ snippet: "started the sandbox E2E run on main", matchedBy: ["transcript"] });
+  expect(a!.lastTs).toBe("2026-12-05T00:00:00.000Z");
+  // A session in both keeps its metadata row and gains the excerpt.
+  expect(meta1!.title).toBe("meta meta-1");
+  expect(meta1!.search?.snippet).toBe("the sandbox E2E run passed");
+  expect(b!.taskTitle).toBe("Fix E2E");
+  expect(meta2!.search).toBeNull();
+  // Paging continues the metadata list.
+  expect(page.nextCursor).toBe("page-2");
+});
+
+it.each([
+  ["501 unsupported", () => json({ error: "unsupported_by_backend", reason: "search_not_configured" }, 501)],
+  ["503", () => json({ error: "unavailable" }, 503)],
+  ["an unexpected shape", () => json({ sessions: [] })],
+  ["a network failure", () => { throw new TypeError("network"); }],
+])("falls back to metadata matches without an error on %s", async (_label, reply) => {
+  searchReply = reply;
+  const page = await listSessions(WS, { q: "sandbox" }, null, signal());
+  expect(page.items.map((row) => row.sessionId)).toEqual(["meta-1", "meta-2"]);
+});
+
+it("sends no transcript search on hosted builds (no runtime config), for agent filters, later pages, or when turned off", async () => {
+  delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  await listSessions(WS, { q: "sandbox" }, null, signal());
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/" };
+  await listSessions(WS, { q: "sandbox", agent: "bot" }, null, signal());
+  await listSessions(WS, { q: "sandbox" }, "page-2", signal());
+  await listSessions(WS, {}, null, signal());
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", sessionTranscriptSearch: false };
+  await listSessions(WS, { q: "sandbox" }, null, signal());
+  expect(calls.filter((url) => url.includes("/sessions/search"))).toEqual([]);
+});
+
+it("ignores malformed matches and builds a one-line excerpt around the query", () => {
+  expect(
+    rankTranscriptHits([{ sessionId: "x" }, null, match("ok", "2026-12-01T00:00:00Z", "x")], "x").map((hit) => hit.sessionId),
+  ).toEqual(["ok"]);
+  const long = `${"a ".repeat(200)}the   sandbox\nE2E run ${"b ".repeat(200)}`;
+  const excerpt = matchExcerpt(long, "sandbox E2E run")!;
+  expect(excerpt).toContain("sandbox E2E run");
+  expect(excerpt.startsWith("…") && excerpt.endsWith("…")).toBe(true);
+  expect(excerpt.length).toBeLessThanOrEqual(162);
+  expect(matchExcerpt("   ", "x")).toBeNull();
+});

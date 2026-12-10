@@ -15,6 +15,7 @@ type RuntimeConfig = {
   analyticsEnabled?: unknown;
   sessionWorkGroups?: unknown;
   operatorView?: unknown;
+  sessionTranscriptSearch?: unknown;
   approvalsView?: unknown;
 };
 
@@ -124,6 +125,17 @@ export function operatorViewEnabled(): boolean {
 export function approvalsViewEnabled(): boolean {
   if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return true;
   return runtimeConfig().approvalsView === true;
+}
+
+/**
+ * Transcript search in the Sessions list (relay-control's
+ * `/v1/workspaces/:ws/sessions/search`). Hosted builds publish no runtime
+ * config and keep their metadata search (hosted Cloud serves no such route).
+ * Self-host: on unless the runtime config sets it to false.
+ */
+export function transcriptSearchEnabled(): boolean {
+  if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return false;
+  return runtimeConfig().sessionTranscriptSearch !== false;
 }
 
 /** Explicit operator opt-in; no URL, storage or hosted-key override. */
