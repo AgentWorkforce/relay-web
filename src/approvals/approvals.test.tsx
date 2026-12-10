@@ -197,6 +197,34 @@ it("goes to sign-in when the session ends before the deadline check", async () =
   expect(reads).toBe(2);
 });
 
+it("keeps an approval made on the page when an older deadline read comes back pending", async () => {
+  // Approve is clicked just before the browser's deadline; the deadline read
+  // starts while the POST is in flight and answers pending after it.
+  read = () => ({ status: 200, body: view({ expires_at: new Date(Date.now() + 200).toISOString() }) });
+  let releasePost: (() => void) | null = null;
+  let releaseRead: (() => void) | null = null;
+  let gets = 0;
+  const realFetch = globalThis.fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init: RequestInit = {}) => {
+      if (input === REQUEST_PATH && init.method === "POST") await new Promise<void>((resolve) => (releasePost = resolve));
+      if (input === REQUEST_PATH && (init.method ?? "GET") === "GET" && ++gets === 2)
+        await new Promise<void>((resolve) => (releaseRead = resolve));
+      return realFetch(input, init);
+    }),
+  );
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(releaseRead).not.toBeNull());
+  releasePost!();
+  expect(await screen.findByText(/You approved this/)).toBeInTheDocument();
+  releaseRead!();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByText(/You approved this/)).toBeInTheDocument();
+  expect(screen.queryByText(/Checking whether it was decided/)).not.toBeInTheDocument();
+});
+
 it("does not re-read in a tight loop when Control still says pending past the browser's deadline", async () => {
   let reads = 0;
   read = () => {

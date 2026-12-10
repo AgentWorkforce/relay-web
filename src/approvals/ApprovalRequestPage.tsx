@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import { getAccount, SignedOut } from "../api/client";
 import type { Account } from "../api/contracts";
@@ -55,6 +55,8 @@ export function ApprovalRequestPage(props: {
   // open: which request, and how many reads have been asked for.
   const [check, setCheck] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
   const lapsed = check.n > 0 ? check.id : null;
+  // Bumped when a decision starts: a deadline read begun before it is stale.
+  const decisions = useRef(0);
   const workspace = props.workspace ?? account?.currentWorkspace?.id ?? null;
   // A malformed id or no workspace at all is never sent to Control.
   const answerable = isApprovalRequestId(props.requestId) && workspace !== null;
@@ -116,13 +118,17 @@ export function ApprovalRequestPage(props: {
   useEffect(() => {
     if (check.n === 0 || !check.id || !workspace) return;
     const attempt = new AbortController();
+    const started = decisions.current;
+    const stale = () => attempt.signal.aborted || started !== decisions.current;
     approvalsApi
       .getRequest(workspace, check.id, attempt.signal)
       .then((value) => {
-        if (!attempt.signal.aborted) setRequest(value);
+        if (stale()) return;
+        // A decided request never goes back to pending on an older read.
+        setRequest((shown) => (shown && shown.status !== "pending" && value.status === "pending" ? shown : value));
       })
       .catch((reason: unknown) => {
-        if (attempt.signal.aborted) return;
+        if (stale()) return;
         if (reason instanceof ApprovalsSignedOut) setSignedOut(true);
         else {
           if (reason instanceof ApprovalsError && (reason.status === 404 || reason.code === "unreadable")) setRequest(null);
@@ -134,6 +140,7 @@ export function ApprovalRequestPage(props: {
 
   async function decide(decision: "approve" | "deny") {
     if (!request || !workspace) return;
+    decisions.current += 1;
     setBusy(true);
     setError(null);
     try {
