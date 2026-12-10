@@ -63,7 +63,11 @@ the API at `/cloud/api` on its own origin, so route that prefix to relaycontrol
 (`apiBasePath` in the config is informational). `DASHBOARD_RUNTIME_CONFIG_URL` adds the config script to
 `index.html`; leave it unset for hosted builds. Routes are `#/flows…`,
 `#/settings/<section>`, and query parameters for sessions, so no history
-fallback is needed.
+fallback is needed. The approve link relay-control hands out,
+`/dashboard/approvals/<request_id>?workspace=<id>`, is an additional path
+route (beside the session paths and the legacy `/downloads`): the self-host
+nginx image serves the app shell for any unknown path, so it needs nothing
+extra there; a static host without a fallback must serve `index.html` for it.
 
 ### Customer profile (enterprise branding)
 
@@ -299,6 +303,29 @@ confirmation. Tab-return refreshes retain the shared capability provider's behav
 described above: a network failure preserves the previous valid server answer.
 This is availability discovery only: Control still authorizes every DELETE, and
 the pipeline can refuse a particular session or report a runtime outage.
+
+### Owner approvals and the decision inbox
+
+`/dashboard/approvals/<request_id>?workspace=<id>` is the page a delegate's
+`request_owner_approval` links its owner to (Cloud's
+`app/dashboard/approvals/[requestId]`). It reads and decides the request with
+relay-control's `GET|POST /cloud/api/v1/workspaces/:id/delegates/approval-requests/:requestId`
+(`{decision: "approve" | "deny"}`) under the signed-in session. Control answers
+only the request's owner (anyone else gets 404) and mints the tier O approval
+itself on approve; the page never mints anything. Without `?workspace=` it uses
+the signed-in workspace. A signed-out visitor goes through sign-in and returns
+to the same link.
+
+`#/approvals` (**Needs your input**) lists the signed-in person's pending
+questions and approval requests in the current workspace from
+`GET /cloud/api/v1/workspaces/:id/delegates/inbox`, in Control's severity
+order. Questions are answered in place with
+`POST .../delegates/inbox/questions/:questionId {answer}`; approval requests
+open their decision page. Item kinds the page does not know are skipped.
+
+relay-control offers `request_owner_approval` and `ask_owner_question` only
+when `SELFHOST_APPROVALS_PAGE=true`; turn that on once a dashboard with this
+page is deployed.
 
 `#/chief` provides project setup (project, operating policy, review) and the chief
 detail view: readiness, assignments, verification, reservations and decisions.
