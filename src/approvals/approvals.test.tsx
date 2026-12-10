@@ -214,6 +214,9 @@ it("lists the owner's inbox at #/approvals, answers a question and links approva
   await waitFor(() =>
     expect(calls.find((call) => call.path.includes("/inbox/questions/"))?.body).toEqual({ answer: "main" }),
   );
+  // Answered while the list reloads: the form is gone, so it can't be sent twice.
+  expect(await within(list).findByText(/^Answered\./)).toBeInTheDocument();
+  expect(within(list).queryByRole("button", { name: "Send answer" })).not.toBeInTheDocument();
   // The inbox is read again after an answer.
   await waitFor(() => expect(calls.filter((call) => call.path.includes("/delegates/inbox?")).length).toBe(2));
 });

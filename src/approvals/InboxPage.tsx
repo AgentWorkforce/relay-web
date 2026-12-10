@@ -169,6 +169,7 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
 function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion; workspace: string; onDone: () => void }) {
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = `answer-${question.request_id}`;
 
@@ -179,6 +180,8 @@ function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion
     setError(null);
     try {
       await approvalsApi.answer(workspace, question.request_id, text);
+      // Stays answered while the list reloads, so it can't be sent twice.
+      setAnswered(true);
       onDone();
     } catch (reason) {
       if (reason instanceof ApprovalsSignedOut) redirectBrowser(loginHref());
@@ -188,6 +191,15 @@ function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion
     }
   }
 
+  if (answered)
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="whitespace-pre-wrap break-words text-sm">{question.question}</p>
+        <p role="status" className="text-sm text-[var(--text-secondary)]">
+          Answered. @{question.requester.name} gets your answer when it next checks.
+        </p>
+      </div>
+    );
   return (
     <form
       className="flex flex-col gap-3"
