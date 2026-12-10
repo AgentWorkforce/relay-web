@@ -12,6 +12,7 @@ import {
 import { getAccount } from "../api/client";
 import type { Account } from "../api/contracts";
 import { AccountMenu } from "./account-menu";
+import { FlashNotice } from "./flash-notice";
 import { WorkspaceChrome, type RailSection } from "./workspace-chrome";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { analytics, type AnalyticsPage } from "../analytics";
@@ -84,6 +85,7 @@ export function Shell({
       >
         {children}
       </WorkspaceChrome>
+      <FlashNotice />
     </AccountContext.Provider>
   );
 }
