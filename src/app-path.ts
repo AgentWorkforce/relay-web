@@ -105,12 +105,13 @@ export function sessionShortSummariesEnabled(): boolean {
 
 /**
  * The Operator view (nav item and `#/operator`). Hosted builds publish no
- * runtime config and keep it; the self-host image always writes
- * `operatorView` (off unless DASHBOARD_OPERATOR_VIEW_ENABLED=true), so a
- * self-hosted install hides it until its backend serves the view's reads.
+ * runtime config and keep it. Where a runtime config is published (the
+ * self-host image always writes one), only a literal `operatorView: true`
+ * shows it: a missing or malformed value hides it, failing closed.
  */
 export function operatorViewEnabled(): boolean {
-  return runtimeConfig().operatorView !== false;
+  if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return true;
+  return runtimeConfig().operatorView === true;
 }
 
 /** Explicit operator opt-in; no URL, storage or hosted-key override. */

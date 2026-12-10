@@ -49,13 +49,17 @@ function isHiddenOperatorLink(hash: string): boolean {
  * home (replaceState, so history stays clean). Every read goes through here,
  * so following the same old link again is rewritten again.
  */
-function currentHash(): string {
+function currentHash(notify = false): string {
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
   }
   // The Operator view is off (self-host default): its link lands on Sessions.
+  // Dropping the query too: a session detail's `?session=` must not survive.
+  // Views that route on the query (Dashboard) re-read it on popstate; never
+  // dispatched during render (the initial read needs no notice).
   if (isHiddenOperatorLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", appPath());
+    if (notify) window.dispatchEvent(new PopStateEvent("popstate"));
   }
   return window.location.hash;
 }
@@ -136,7 +140,7 @@ export function App() {
   const [, setSearch] = useState(() => window.location.search);
   useEffect(() => {
     const update = () => {
-      setHash(currentHash());
+      setHash(currentHash(true));
       setSearch(window.location.search);
     };
     window.addEventListener("hashchange", update);

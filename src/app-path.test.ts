@@ -48,10 +48,14 @@ it("enables recorded-agent requests only for the operator's strict runtime boole
   expect(sessionAgentNamesEnabled()).toBe(true);
 });
 
-it("keeps the Operator view on hosted builds and off only when runtime config says false", () => {
+it("keeps the Operator view on hosted builds; a published runtime config shows it only on a literal true", () => {
   expect(operatorViewEnabled()).toBe(true);
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: true };
   expect(operatorViewEnabled()).toBe(true);
-  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  for (const value of [false, "true", "false", null, 1, undefined]) {
+    window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: value };
+    expect(operatorViewEnabled()).toBe(false);
+  }
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/" };
   expect(operatorViewEnabled()).toBe(false);
 });

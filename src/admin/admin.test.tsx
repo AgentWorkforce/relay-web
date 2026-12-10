@@ -651,9 +651,34 @@ it("#/operator lands on Sessions while the Operator view is off, and never reads
     // Following the link again (or with a query) is rewritten again.
     window.location.hash = "#/operator?tab=usage";
     await waitFor(() => expect(window.location.hash).toBe(""));
+    // The Operator view's own reads: its dated session list and daily activity.
     expect(calls.some((call) => /[?&](since|until)=/.test(call.path))).toBe(false);
+    expect(calls.some((call) => call.path.includes("/sessions/activity"))).toBe(false);
+    expect(screen.queryByText(/Loading recorded work|Loading your workspace/)).toBeNull();
   } finally {
     delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("a hidden #/operator link from a session detail drops the session query and tells query-routed views", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  window.history.replaceState(null, "", "/?session=s1&source=cli");
+  const seen: string[] = [];
+  // Dashboard routes on the query and re-reads it on popstate.
+  const onPop = () => seen.push(window.location.search);
+  window.addEventListener("popstate", onPop);
+  try {
+    render(<App />);
+    window.location.hash = "#/operator";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(window.location.search).toBe("");
+    // The browser's own popstate for the hash change still sees the old query;
+    // the last one a query-routed view reads is the list.
+    await waitFor(() => expect(seen.at(-1)).toBe(""));
+  } finally {
+    window.removeEventListener("popstate", onPop);
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
   }
 });
 
