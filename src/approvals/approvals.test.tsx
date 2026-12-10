@@ -162,12 +162,28 @@ it("surfaces a policy refusal and keeps the request pending", async () => {
   expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
 });
 
-it("turns a pending request expired when its deadline passes on an open page", async () => {
-  read = () => ({ status: 200, body: view({ expires_at: new Date(Date.now() + 50).toISOString() }) });
+it("reads the request again when its deadline passes on an open page", async () => {
+  let reads = 0;
+  read = () =>
+    ++reads === 1
+      ? { status: 200, body: view({ expires_at: new Date(Date.now() + 50).toISOString() }) }
+      : { status: 200, body: view({ status: "expired", decided_at: new Date().toISOString() }) };
   render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
   expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
   expect(await screen.findByText(/expired before it was decided/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  expect(reads).toBe(2);
+});
+
+it("shows an approval made elsewhere, not expiry, once the deadline passes", async () => {
+  let reads = 0;
+  read = () =>
+    ++reads === 1
+      ? { status: 200, body: view({ expires_at: new Date(Date.now() + 50).toISOString() }) }
+      : { status: 200, body: view({ status: "approved", approval_id: "apv_abcdef123456" }) };
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  expect(await screen.findByText(/You approved this/)).toBeInTheDocument();
+  expect(screen.queryByText(/expired before it was decided/)).not.toBeInTheDocument();
 });
 
 it("drops the request when the decision answers 404", async () => {

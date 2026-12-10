@@ -20,7 +20,8 @@ import {
 const secondaryAction =
   "inline-flex min-h-10 items-center justify-center rounded-md border border-[#496174] bg-transparent px-4 text-sm font-medium text-[#e8f0f7] transition-colors hover:bg-[#24394b] active:bg-[#1c3041] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#80bfe5] disabled:cursor-not-allowed disabled:opacity-50";
 
-const STATUS_TEXT: Record<ApprovalRequest["status"], string> = {
+const STATUS_TEXT: Record<ApprovalRequest["status"] | "lapsed", string> = {
+  lapsed: "This request’s time is up. Checking whether it was decided…",
   pending: "Waiting for your decision.",
   approved: "You approved this. The requester can now use it for these exact actions.",
   denied: "You denied this. Nothing was approved.",
@@ -90,15 +91,31 @@ export function ApprovalRequestPage(props: {
     return () => attempt.abort();
   }, [account, answerable, workspace, props.requestId]);
 
-  // A pending request left open past its expiry turns expired here too, so no
-  // doomed Approve is offered; Control refuses a late decision regardless.
+  // A pending request left open past its expiry offers no doomed Approve
+  // (Control refuses a late decision regardless). It may have been decided
+  // elsewhere meanwhile, so the page reads its final state again rather than
+  // claiming it expired.
   useEffect(() => {
-    if (request?.status !== "pending") return;
+    if (request?.status !== "pending" || !workspace) return;
     const id = request.request_id;
+    const attempt = new AbortController();
     const wait = Math.min(Math.max(0, Date.parse(request.expires_at) - Date.now()), 2_147_483_647);
-    const timer = window.setTimeout(() => setLapsed(id), wait);
-    return () => window.clearTimeout(timer);
-  }, [request]);
+    const timer = window.setTimeout(() => {
+      setLapsed(id);
+      approvalsApi
+        .getRequest(workspace, id, attempt.signal)
+        .then((value) => {
+          if (!attempt.signal.aborted) setRequest(value);
+        })
+        .catch(() => {
+          /* Keeps the "checking" state; a reload reads it again. */
+        });
+    }, wait);
+    return () => {
+      window.clearTimeout(timer);
+      attempt.abort();
+    };
+  }, [request, workspace]);
 
   async function decide(decision: "approve" | "deny") {
     if (!request || !workspace) return;
@@ -119,9 +136,10 @@ export function ApprovalRequestPage(props: {
   }
 
   const name = request ? `@${request.requester.name}` : null;
-  const status: ApprovalRequest["status"] | null = request
+  // Past its deadline but not yet read again: neither pending nor known.
+  const status: ApprovalRequest["status"] | "lapsed" | null = request
     ? request.status === "pending" && lapsed === request.request_id
-      ? "expired"
+      ? "lapsed"
       : request.status
     : null;
 
@@ -211,7 +229,7 @@ export function ApprovalRequestPage(props: {
                 )}
               </p>
               <div role="status" className="flex items-start gap-3">
-                {status !== "pending" && (
+                {status !== "pending" && status !== "lapsed" && (
                   <span
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#203e55] text-[#80bfe5]"
                     aria-hidden="true"
