@@ -63,8 +63,9 @@ the API at `/cloud/api` on its own origin, so route that prefix to relaycontrol
 (`apiBasePath` in the config is informational). `DASHBOARD_RUNTIME_CONFIG_URL` adds the config script to
 `index.html`; leave it unset for hosted builds. Routes are `#/flows…`,
 `#/settings/<section>`, and query parameters for sessions, so no history
-fallback is needed. The one path route is the approve link relay-control
-hands out, `/dashboard/approvals/<request_id>?workspace=<id>`: the self-host
+fallback is needed. The approve link relay-control hands out,
+`/dashboard/approvals/<request_id>?workspace=<id>`, is an additional path
+route (beside the session paths and the legacy `/downloads`): the self-host
 nginx image serves the app shell for any unknown path, so it needs nothing
 extra there; a static host without a fallback must serve `index.html` for it.
 

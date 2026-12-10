@@ -132,7 +132,8 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
           From @{item.requester.name}
           {item.expires_at && (
             <>
-              {" · "}answer before{" "}
+              {" · "}
+              {item.kind === "question" ? "answer" : "decide"} before{" "}
               <time dateTime={item.expires_at}>{new Date(item.expires_at).toLocaleString()}</time>
             </>
           )}
@@ -144,10 +145,10 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
         ) : (
           <div className="flex flex-col gap-3">
             <ul className="flex flex-col gap-1 text-sm" aria-label="Requested actions">
-              {item.actions.map((action) => {
+              {item.actions.map((action, index) => {
                 const only = conditionsText(action.conditions);
                 return (
-                  <li key={`${action.class}:${action.target}`}>
+                  <li key={index}>
                     <span className="font-medium">{action.class.replaceAll("_", " ")}</span>{" "}
                     <span className="break-all font-mono">{action.target}</span>
                     {only && <span className="text-[var(--text-secondary)]"> · {only}</span>}

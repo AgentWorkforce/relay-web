@@ -44,16 +44,19 @@ const severitySchema = z
   .catch("normal");
 export type Severity = z.infer<typeof severitySchema>;
 
+const timestamp = z.string().refine((value) => Number.isFinite(Date.parse(value)), "Invalid timestamp");
+
 export const approvalRequestSchema = z.object({
   request_id: z.string(),
   status: z.enum(["pending", "approved", "denied", "expired"]),
-  actions: z.array(actionSchema),
+  // Control always asks for at least one action; an empty list is malformed.
+  actions: z.array(actionSchema).min(1),
   note: z.string().nullable(),
   single_use: z.boolean(),
   severity: severitySchema.optional(),
   requester: requesterSchema,
   approval_id: z.string().nullable(),
-  expires_at: z.string(),
+  expires_at: timestamp,
   created_at: z.string().optional(),
   decided_at: z.string().nullable(),
 });
@@ -70,7 +73,7 @@ const inboxQuestionSchema = z.object({
   severity: severitySchema,
   status: z.string(),
   created_at: z.string(),
-  expires_at: z.string().nullable(),
+  expires_at: timestamp.nullable(),
 });
 export type InboxQuestion = z.infer<typeof inboxQuestionSchema>;
 export type InboxApproval = z.infer<typeof inboxApprovalSchema>;
@@ -144,12 +147,19 @@ function failure(status: number, body: unknown, fallback: string): ApprovalsErro
   return new ApprovalsError(status, code, fallback, body);
 }
 
+/** A request this page can't show completely is never offered for a decision. */
+function readable(body: unknown): ApprovalRequest {
+  const parsed = approvalRequestSchema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  throw new ApprovalsError(200, "unreadable", "This request couldn’t be read. Open it in the Agent Relay app, or reload to try again.");
+}
+
 export const NOT_YOURS = "This approval request does not exist, or it was not sent to you.";
 
 export const approvalsApi = {
   async getRequest(workspace: string, requestId: string, signal?: AbortSignal): Promise<ApprovalRequest> {
     const { status, body } = await call(`${ws(workspace)}/approval-requests/${enc(requestId)}`, { signal });
-    if (status === 200) return approvalRequestSchema.parse(body);
+    if (status === 200) return readable(body);
     throw failure(status, body, status === 404 ? NOT_YOURS : "Couldn’t load this request. Try again.");
   },
 
@@ -162,7 +172,7 @@ export const approvalsApi = {
       method: "POST",
       body: { decision },
     });
-    if (status === 200) return approvalRequestSchema.parse(body);
+    if (status === 200) return readable(body);
     if (status === 409) {
       const current = approvalRequestSchema.safeParse((body as { request?: unknown } | null)?.request);
       if (current.success) return current.data;
@@ -178,7 +188,12 @@ export const approvalsApi = {
   async inbox(workspace: string, signal?: AbortSignal): Promise<Inbox> {
     const { status, body } = await call(`${ws(workspace)}/inbox?limit=200`, { signal });
     if (status === 200) return inboxSchema.parse(body);
-    throw failure(status, body, "Couldn’t load your inbox. Try again.");
+    throw failure(
+      status,
+      body,
+      // An older Control has no inbox route.
+      status === 404 ? "The decision inbox isn’t available on this install yet." : "Couldn’t load your inbox. Try again.",
+    );
   },
 
   async answer(workspace: string, questionId: string, answer: string): Promise<void> {

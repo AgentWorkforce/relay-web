@@ -8,6 +8,7 @@ import { BrandLockup } from "../shell/brand";
 import { branding } from "../shell/branding";
 import {
   approvalsApi,
+  ApprovalsError,
   ApprovalsSignedOut,
   conditionsText,
   HARD_LIMIT_CLASSES,
@@ -46,6 +47,8 @@ export function ApprovalRequestPage(props: {
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
   const [failure, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The request whose expiry passed while this page was open.
+  const [lapsed, setLapsed] = useState<string | null>(null);
   const workspace = props.workspace ?? account?.currentWorkspace?.id ?? null;
   // A malformed id or no workspace at all is never sent to Control.
   const answerable = isApprovalRequestId(props.requestId) && workspace !== null;
@@ -87,6 +90,16 @@ export function ApprovalRequestPage(props: {
     return () => attempt.abort();
   }, [account, answerable, workspace, props.requestId]);
 
+  // A pending request left open past its expiry turns expired here too, so no
+  // doomed Approve is offered; Control refuses a late decision regardless.
+  useEffect(() => {
+    if (request?.status !== "pending") return;
+    const id = request.request_id;
+    const wait = Math.min(Math.max(0, Date.parse(request.expires_at) - Date.now()), 2_147_483_647);
+    const timer = window.setTimeout(() => setLapsed(id), wait);
+    return () => window.clearTimeout(timer);
+  }, [request]);
+
   async function decide(decision: "approve" | "deny") {
     if (!request || !workspace) return;
     setBusy(true);
@@ -95,13 +108,22 @@ export function ApprovalRequestPage(props: {
       setRequest(await approvalsApi.decide(workspace, request.request_id, decision));
     } catch (reason) {
       if (reason instanceof ApprovalsSignedOut) setSignedOut(true);
-      else setError(reason instanceof Error ? reason.message : "That didn’t go through. Try again.");
+      else {
+        // Gone, or not this person's: nothing is left to decide here.
+        if (reason instanceof ApprovalsError && reason.status === 404) setRequest(null);
+        setError(reason instanceof Error ? reason.message : "That didn’t go through. Try again.");
+      }
     } finally {
       setBusy(false);
     }
   }
 
   const name = request ? `@${request.requester.name}` : null;
+  const status: ApprovalRequest["status"] | null = request
+    ? request.status === "pending" && lapsed === request.request_id
+      ? "expired"
+      : request.status
+    : null;
 
   return (
     <div className="min-h-dvh bg-[#101c29] text-[#e8f0f7]">
@@ -153,11 +175,11 @@ export function ApprovalRequestPage(props: {
           {request && (
             <div className="space-y-5">
               <ul className="flex flex-col gap-2" aria-label="Requested actions">
-                {request.actions.map((action) => {
+                {request.actions.map((action, index) => {
                   const only = conditionsText(action.conditions);
                   return (
                     <li
-                      key={`${action.class}:${action.target}`}
+                      key={index}
                       className="rounded-md border border-[#30485e] bg-[#101c29] p-3"
                     >
                       <div className="font-medium">{action.class.replaceAll("_", " ")}</div>
@@ -181,7 +203,7 @@ export function ApprovalRequestPage(props: {
               )}
               <p className="text-sm text-[#a9bdce]">
                 {request.single_use ? "Each action can be used once. " : ""}
-                {request.status === "pending" && (
+                {status === "pending" && (
                   <>
                     Decide before{" "}
                     <time dateTime={request.expires_at}>{new Date(request.expires_at).toLocaleString()}</time>.
@@ -189,21 +211,21 @@ export function ApprovalRequestPage(props: {
                 )}
               </p>
               <div role="status" className="flex items-start gap-3">
-                {request.status !== "pending" && (
+                {status !== "pending" && (
                   <span
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#203e55] text-[#80bfe5]"
                     aria-hidden="true"
                   >
-                    {request.status === "approved" ? (
+                    {status === "approved" ? (
                       <Check size={16} strokeWidth={2.5} />
                     ) : (
                       <X size={16} strokeWidth={2.5} />
                     )}
                   </span>
                 )}
-                <p className="text-sm leading-7">{STATUS_TEXT[request.status]}</p>
+                <p className="text-sm leading-7">{STATUS_TEXT[status!]}</p>
               </div>
-              {request.status === "pending" && (
+              {status === "pending" && (
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <button
                     type="button"

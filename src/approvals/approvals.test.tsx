@@ -26,7 +26,7 @@ const view = (over: Record<string, unknown> = {}) => ({
   severity: "urgent",
   requester: { agent_id: "a1", name: "builder" },
   approval_id: null,
-  expires_at: "2026-12-10T12:00:00.000Z",
+  expires_at: "2099-12-10T12:00:00.000Z",
   created_at: "2026-12-10T11:00:00.000Z",
   decided_at: null,
   ...over,
@@ -162,6 +162,30 @@ it("surfaces a policy refusal and keeps the request pending", async () => {
   expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
 });
 
+it("turns a pending request expired when its deadline passes on an open page", async () => {
+  read = () => ({ status: 200, body: view({ expires_at: new Date(Date.now() + 50).toISOString() }) });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
+  expect(await screen.findByText(/expired before it was decided/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
+it("drops the request when the decision answers 404", async () => {
+  decide = () => ({ status: 404, body: { error: "Not found", code: "not_found" } });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("does not exist, or it was not sent to you");
+  expect(screen.queryByText("acme/web#7:comment")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
+it("never offers a decision on a request it can't read completely", async () => {
+  read = () => ({ status: 200, body: view({ actions: [] }) });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be read");
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
 it("says nothing about a request that is not the viewer's (404)", async () => {
   read = () => ({ status: 404, body: { error: "Not found" } });
   render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
@@ -206,6 +230,7 @@ it("lists the owner's inbox at #/approvals, answers a question and links approva
   // The unknown kind from a newer Control is skipped.
   expect(list.children).toHaveLength(2);
   expect(within(list).getByText("Which branch?")).toBeInTheDocument();
+  expect(within(list).getByText(/decide before/)).toBeInTheDocument();
   const decideLink = within(list).getByRole("link", { name: "Review and decide" });
   expect(decideLink).toHaveAttribute("href", `/dashboard/approvals/${REQUEST_ID}?workspace=w1`);
 
