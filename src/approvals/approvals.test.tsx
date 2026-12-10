@@ -175,6 +175,20 @@ it("reads the request again when its deadline passes on an open page", async () 
   expect(reads).toBe(2);
 });
 
+it("does not re-read in a tight loop when Control still says pending past the browser's deadline", async () => {
+  let reads = 0;
+  read = () => {
+    reads += 1;
+    return { status: 200, body: view({ expires_at: new Date(Date.now() - 1_000).toISOString() }) };
+  };
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  expect(await screen.findByText(/Checking whether it was decided/)).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  // The first load and one deadline check; the next waits RECHECK_MS.
+  expect(reads).toBe(2);
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
 it("shows an approval made elsewhere, not expiry, once the deadline passes", async () => {
   let reads = 0;
   read = () =>

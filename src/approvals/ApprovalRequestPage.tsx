@@ -20,6 +20,9 @@ import {
 const secondaryAction =
   "inline-flex min-h-10 items-center justify-center rounded-md border border-[#496174] bg-transparent px-4 text-sm font-medium text-[#e8f0f7] transition-colors hover:bg-[#24394b] active:bg-[#1c3041] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#80bfe5] disabled:cursor-not-allowed disabled:opacity-50";
 
+/** How long a lapsed request waits before it is read again, after the first read. */
+const RECHECK_MS = 5_000;
+
 const STATUS_TEXT: Record<ApprovalRequest["status"] | "lapsed", string> = {
   lapsed: "This request’s time is up. Checking whether it was decided…",
   pending: "Waiting for your decision.",
@@ -99,7 +102,10 @@ export function ApprovalRequestPage(props: {
     if (request?.status !== "pending" || !workspace) return;
     const id = request.request_id;
     const attempt = new AbortController();
-    const wait = Math.min(Math.max(0, Date.parse(request.expires_at) - Date.now()), 2_147_483_647);
+    // A browser clock ahead of Control's can read it back still pending: check
+    // again no sooner than RECHECK_MS, never in a tight loop.
+    const due = Math.max(0, Date.parse(request.expires_at) - Date.now());
+    const wait = Math.min(lapsed === id ? Math.max(due, RECHECK_MS) : due, 2_147_483_647);
     const timer = window.setTimeout(() => {
       setLapsed(id);
       approvalsApi
@@ -115,7 +121,7 @@ export function ApprovalRequestPage(props: {
       window.clearTimeout(timer);
       attempt.abort();
     };
-  }, [request, workspace]);
+  }, [request, workspace, lapsed]);
 
   async function decide(decision: "approve" | "deny") {
     if (!request || !workspace) return;
