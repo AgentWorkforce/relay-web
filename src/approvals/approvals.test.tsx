@@ -175,6 +175,28 @@ it("reads the request again when its deadline passes on an open page", async () 
   expect(reads).toBe(2);
 });
 
+it("drops the request when a 409's current state can't be read", async () => {
+  decide = () => ({ status: 409, body: { error: "This request was already decided", code: "decided", request: { status: "approved" } } });
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be read");
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
+it("goes to sign-in when the session ends before the deadline check", async () => {
+  let reads = 0;
+  read = () => {
+    reads += 1;
+    return reads === 1
+      ? { status: 200, body: view({ expires_at: new Date(Date.now() + 50).toISOString() }) }
+      : { status: 401, body: {} };
+  };
+  const navigate = vi.fn();
+  render(<ApprovalRequestPage requestId={REQUEST_ID} workspace="w1" navigate={navigate} />);
+  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  expect(reads).toBe(2);
+});
+
 it("does not re-read in a tight loop when Control still says pending past the browser's deadline", async () => {
   let reads = 0;
   read = () => {

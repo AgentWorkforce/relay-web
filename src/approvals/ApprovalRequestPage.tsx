@@ -51,8 +51,10 @@ export function ApprovalRequestPage(props: {
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
   const [failure, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The request whose expiry passed while this page was open.
-  const [lapsed, setLapsed] = useState<string | null>(null);
+  // Deadline checks for a request whose expiry passed while this page was
+  // open: which request, and how many reads have been asked for.
+  const [check, setCheck] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
+  const lapsed = check.n > 0 ? check.id : null;
   const workspace = props.workspace ?? account?.currentWorkspace?.id ?? null;
   // A malformed id or no workspace at all is never sent to Control.
   const answerable = isApprovalRequestId(props.requestId) && workspace !== null;
@@ -98,30 +100,37 @@ export function ApprovalRequestPage(props: {
   // (Control refuses a late decision regardless). It may have been decided
   // elsewhere meanwhile, so the page reads its final state again rather than
   // claiming it expired.
+  // The timer only asks for a read; the read below runs on its own, so a
+  // re-render while it is in flight never cancels it.
   useEffect(() => {
-    if (request?.status !== "pending" || !workspace) return;
+    if (request?.status !== "pending") return;
     const id = request.request_id;
-    const attempt = new AbortController();
     // A browser clock ahead of Control's can read it back still pending: check
     // again no sooner than RECHECK_MS, never in a tight loop.
     const due = Math.max(0, Date.parse(request.expires_at) - Date.now());
     const wait = Math.min(lapsed === id ? Math.max(due, RECHECK_MS) : due, 2_147_483_647);
-    const timer = window.setTimeout(() => {
-      setLapsed(id);
-      approvalsApi
-        .getRequest(workspace, id, attempt.signal)
-        .then((value) => {
-          if (!attempt.signal.aborted) setRequest(value);
-        })
-        .catch(() => {
-          /* Keeps the "checking" state; a reload reads it again. */
-        });
-    }, wait);
-    return () => {
-      window.clearTimeout(timer);
-      attempt.abort();
-    };
-  }, [request, workspace, lapsed]);
+    const timer = window.setTimeout(() => setCheck((last) => ({ id, n: last.n + 1 })), wait);
+    return () => window.clearTimeout(timer);
+  }, [request, lapsed]);
+
+  useEffect(() => {
+    if (check.n === 0 || !check.id || !workspace) return;
+    const attempt = new AbortController();
+    approvalsApi
+      .getRequest(workspace, check.id, attempt.signal)
+      .then((value) => {
+        if (!attempt.signal.aborted) setRequest(value);
+      })
+      .catch((reason: unknown) => {
+        if (attempt.signal.aborted) return;
+        if (reason instanceof ApprovalsSignedOut) setSignedOut(true);
+        else {
+          if (reason instanceof ApprovalsError && (reason.status === 404 || reason.code === "unreadable")) setRequest(null);
+          setError(reason instanceof Error ? reason.message : "Couldn’t check this request. Reload to try again.");
+        }
+      });
+    return () => attempt.abort();
+  }, [check, workspace]);
 
   async function decide(decision: "approve" | "deny") {
     if (!request || !workspace) return;
@@ -132,8 +141,8 @@ export function ApprovalRequestPage(props: {
     } catch (reason) {
       if (reason instanceof ApprovalsSignedOut) setSignedOut(true);
       else {
-        // Gone, or not this person's: nothing is left to decide here.
-        if (reason instanceof ApprovalsError && reason.status === 404) setRequest(null);
+        // Gone, not this person's, or unreadable: nothing is left to decide here.
+        if (reason instanceof ApprovalsError && (reason.status === 404 || reason.code === "unreadable")) setRequest(null);
         setError(reason instanceof Error ? reason.message : "That didn’t go through. Try again.");
       }
     } finally {

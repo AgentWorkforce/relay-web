@@ -148,10 +148,10 @@ function failure(status: number, body: unknown, fallback: string): ApprovalsErro
 }
 
 /** A request this page can't show completely is never offered for a decision. */
-function readable(body: unknown): ApprovalRequest {
+function readable(body: unknown, status = 200): ApprovalRequest {
   const parsed = approvalRequestSchema.safeParse(body);
   if (parsed.success) return parsed.data;
-  throw new ApprovalsError(200, "unreadable", "This request couldn’t be read. Open it in the Agent Relay app, or reload to try again.");
+  throw new ApprovalsError(status, "unreadable", "This request couldn’t be read. Open it in the Agent Relay app, or reload to try again.");
 }
 
 export const NOT_YOURS = "This approval request does not exist, or it was not sent to you.";
@@ -174,8 +174,9 @@ export const approvalsApi = {
     });
     if (status === 200) return readable(body);
     if (status === 409) {
-      const current = approvalRequestSchema.safeParse((body as { request?: unknown } | null)?.request);
-      if (current.success) return current.data;
+      // Already decided or expired: Control sends the current state, which must
+      // be readable too, or nothing is left to decide on this page.
+      return readable((body as { request?: unknown } | null)?.request, 409);
     }
     const message = (body as { error?: unknown } | null)?.error;
     throw failure(
