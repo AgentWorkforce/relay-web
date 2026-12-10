@@ -85,6 +85,93 @@ it("a refused search remains an error with no zero-result or partial-success cla
   expect(screen.queryByText(notice)).not.toBeInTheDocument(); expect(screen.queryByText("0 sessions loaded")).not.toBeInTheDocument();
 });
 
+const searchNotReady = "Some session history isn’t ready for search. Browse sessions or retry.";
+const refusedSearch = (reason: string, status = 501) => Response.json({
+  error: "unsupported_by_backend", reason,
+  message: "Private backend detail: excluded-private-session", sessions: ["excluded-private-session"],
+}, { status });
+
+it.each(["", "   "])("an already unfiltered refusal offers retry without promising a browse action (%j)", async query => {
+  route(() => refusedSearch("session_partial"));
+  render(show(query));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Some session history isn’t ready for search. Retry.");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(screen.queryByText(/Browse sessions or retry/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Browse all sessions" })).not.toBeInTheDocument();
+});
+
+it.each(["session_partial", "session_partial_unbounded"])("%s explains refused search and lets the user browse in the same workspace", async reason => {
+  const calls = route(url => url.searchParams.has("q") ? refusedSearch(reason)
+    : Response.json({ ...empty, items: [row] }));
+  render(show("needle harness:codex"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(searchNotReady);
+  expect(document.body.textContent).not.toMatch(/session_partial|excluded-private-session|Private backend detail/);
+  expect(screen.queryByText(/0 sessions|No sessions|No results/)).not.toBeInTheDocument();
+  expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  const beforeBrowse = calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Browse all sessions" }));
+  expect(await screen.findByRole("link", { name: /needle visible work/ })).toBeVisible();
+  expect(calls.slice(beforeBrowse).length).toBeGreaterThan(0);
+  expect(calls.every(url => url.pathname === "/cloud/api/v1/workspaces/fake-workspace/sessions")).toBe(true);
+  expect(calls.slice(beforeBrowse).every(url => !url.searchParams.has("q") && !url.searchParams.has("source"))).toBe(true);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Remove filter harness:codex" })).not.toBeInTheDocument();
+  expect(new URLSearchParams(window.location.search).has("q")).toBe(false);
+});
+
+it("retrying refused search preserves the query and harness filter", async () => {
+  let ready = false;
+  const calls = route(() => ready ? Response.json({ ...empty, items: [row] }) : refusedSearch("session_partial"));
+  render(show("needle harness:codex"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(searchNotReady);
+  const beforeRetry = calls.length;
+  ready = true;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("link", { name: /needle visible work/ })).toBeVisible();
+  expect(calls.slice(beforeRetry).some(url => url.searchParams.get("q") === "needle" && url.searchParams.get("source") === "codex")).toBe(true);
+  expect(calls.every(url => url.searchParams.get("q") === "needle")).toBe(true);
+  expect(screen.getByRole("button", { name: "Remove filter harness:codex" })).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("a refused cursor page keeps loaded rows and retry requests the same cursor", async () => {
+  let ready = false;
+  const calls = route(url => url.searchParams.has("cursor")
+    ? ready ? Response.json(empty) : refusedSearch("session_partial_unbounded")
+    : Response.json({ ...empty, items: [row], nextCursor: "next" }));
+  render(show());
+  fireEvent.click(await screen.findByRole("button", { name: "Older sessions" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(searchNotReady);
+  expect(screen.getByRole("link", { name: /needle visible work/ })).toBeVisible();
+  const beforeRetry = calls.length;
+  ready = true;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(calls.slice(beforeRetry).map(url => [url.searchParams.get("q"), url.searchParams.get("cursor")])).toEqual([["needle", "next"]]);
+});
+
+it.each([
+  [501, "param_project"], [501, "unknown_reason"],
+  [503, "session_partial"], [503, "session_partial_unbounded"],
+])("status %s / %s stays a generic read failure", async (status, reason) => {
+  route(() => refusedSearch(reason, status));
+  render(show());
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load your sessions");
+  expect(screen.queryByText(searchNotReady)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Browse all sessions" })).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/excluded-private-session|Private backend detail/);
+});
+
+it("a 401 remains a sign-in failure even if its body claims partial search", async () => {
+  route(() => refusedSearch("session_partial", 401));
+  const onSignedOut = vi.fn();
+  render(<SessionsPage workspaceId="fake-workspace" initialQuery="needle" tab="sessions" onSignedOut={onSignedOut} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Taking you to sign in…");
+  expect(onSignedOut).toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Browse all sessions" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
 
 it("malformed coverage shows a safe read error without claiming a complete empty search", async () => {
   route(() => Response.json({ ...empty, incomplete: { reason: "excluded-private-session" } }));
