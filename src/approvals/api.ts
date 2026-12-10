@@ -9,7 +9,6 @@
 // Control answers only the request's owner; anyone else gets 404. Approving
 // mints the tier O approval server-side; this client never mints anything.
 import { z } from "zod";
-import { appPath } from "../app-path";
 
 export class ApprovalsSignedOut extends Error {}
 export class ApprovalsError extends Error {
@@ -191,29 +190,26 @@ export const approvalsApi = {
 
 /**
  * The approve link relay-control hands out: `<origin>/dashboard/approvals/<id>?workspace=<ws>`
- * (approveUrl in its delegation/approval-requests.ts, as Cloud's). Also matched
- * under the app path, for an install that mounts the dashboard below `/`.
+ * (approveUrl in its delegation/approval-requests.ts, as Cloud's). Control
+ * always builds it at the origin root, whatever the app path.
  */
 export function approvalRoute(location: Pick<Location, "pathname" | "search">): {
   requestId: string;
   workspace: string | null;
 } | null {
+  const prefix = "/dashboard/approvals/";
   const pathname = location.pathname.replace(/\/+$/, "");
-  const prefixes = ["/dashboard/approvals/", `${appPath()}approvals/`];
-  for (const prefix of prefixes) {
-    if (!pathname.startsWith(prefix)) continue;
-    const rest = pathname.slice(prefix.length);
-    if (!rest || rest.includes("/")) return null;
-    let requestId: string;
-    try {
-      requestId = decodeURIComponent(rest);
-    } catch {
-      return null;
-    }
-    const workspace = new URLSearchParams(location.search).get("workspace")?.trim() || null;
-    return { requestId, workspace };
+  if (!pathname.startsWith(prefix)) return null;
+  const rest = pathname.slice(prefix.length);
+  if (!rest || rest.includes("/")) return null;
+  let requestId: string;
+  try {
+    requestId = decodeURIComponent(rest);
+  } catch {
+    return null;
   }
-  return null;
+  const workspace = new URLSearchParams(location.search).get("workspace")?.trim() || null;
+  return { requestId, workspace };
 }
 
 /** The decision page for one request, as relay-control links it. */
