@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import { getAccount, SignedOut } from "../api/client";
 import type { Account } from "../api/contracts";
-import { appPath, loginHref } from "../app-path";
+import { appPath, approvalsViewEnabled, loginHref } from "../app-path";
 import { primaryAction } from "../device/DevicePage";
 import { BrandLockup } from "../shell/brand";
 import { branding } from "../shell/branding";
@@ -293,11 +293,14 @@ export function ApprovalRequestPage(props: {
             </p>
           )}
         </section>
-        <p className="mt-6 text-sm text-[#a9bdce]">
-          <a href={`${appPath()}#/approvals`} className="underline underline-offset-4 hover:text-[#e8f0f7]">
-            Everything waiting for you
-          </a>
-        </p>
+        {/* The inbox link only where the inbox is shown (off by default on self-host). */}
+        {approvalsViewEnabled() && (
+          <p className="mt-6 text-sm text-[#a9bdce]">
+            <a href={`${appPath()}#/approvals`} className="underline underline-offset-4 hover:text-[#e8f0f7]">
+              Everything waiting for you
+            </a>
+          </p>
+        )}
       </main>
     </div>
   );

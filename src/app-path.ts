@@ -15,6 +15,7 @@ type RuntimeConfig = {
   analyticsEnabled?: unknown;
   sessionWorkGroups?: unknown;
   operatorView?: unknown;
+  approvalsView?: unknown;
 };
 
 declare global {
@@ -112,6 +113,17 @@ export function sessionShortSummariesEnabled(): boolean {
 export function operatorViewEnabled(): boolean {
   if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return true;
   return runtimeConfig().operatorView === true;
+}
+
+/**
+ * The "Needs your input" inbox (nav item and `#/approvals`), on the same
+ * terms as the Operator view: on without a runtime config (hosted); with one,
+ * only a literal `approvalsView: true`. The approve deep link
+ * (`/dashboard/approvals/<id>`) is not gated.
+ */
+export function approvalsViewEnabled(): boolean {
+  if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return true;
+  return runtimeConfig().approvalsView === true;
 }
 
 /** Explicit operator opt-in; no URL, storage or hosted-key override. */
