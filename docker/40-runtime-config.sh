@@ -96,6 +96,15 @@ case "$approvals_view" in
   true|false) ;;
   *) echo "40-runtime-config: DASHBOARD_APPROVALS_VIEW_ENABLED must be true or false" >&2; exit 1 ;;
 esac
+# Transcript search in the Sessions list: free text also reads
+# relay-control's /v1/workspaces/:ws/sessions/search, merged with the
+# metadata matches. On by default; a backend without it answers 501 and the
+# list keeps its metadata matches. Set false to send no transcript search.
+session_transcript_search="${DASHBOARD_SESSION_TRANSCRIPT_SEARCH_ENABLED-true}"
+case "$session_transcript_search" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_SESSION_TRANSCRIPT_SEARCH_ENABLED must be true or false" >&2; exit 1 ;;
+esac
 app_path="${DASHBOARD_APP_PATH:-/}"
 api_base_path="${DASHBOARD_API_BASE_PATH:-/cloud/api}"
 login_path="${DASHBOARD_LOGIN_PATH:-/login}"
@@ -144,6 +153,7 @@ tmp="${target}.tmp.$$"
   printf '  sessionShortSummaries: %s,\n' "$session_short_summaries"
   printf '  coordinationOverlaps: %s,\n' "$coordination_overlaps"
   printf '  operatorView: %s,\n' "$operator_view"
+  printf '  sessionTranscriptSearch: %s,\n' "$session_transcript_search"
   printf '  approvalsView: %s,\n' "$approvals_view"
   printf '  appPath: %s,\n' "$(json_string "$app_path" DASHBOARD_APP_PATH)"
   printf '  apiBasePath: %s,\n' "$(json_string "$api_base_path" DASHBOARD_API_BASE_PATH)"
