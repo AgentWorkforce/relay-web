@@ -614,3 +614,31 @@ it("closes an open confirmation when permission goes away, and never reopens it 
   ).toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
+
+it("keeps a member's in-flight delete and its failure visible when permission changes mid-request", async () => {
+  let finish: (response: Response) => void = () => undefined;
+  const fetch = vi.fn((url: string) =>
+    url.endsWith("/capabilities")
+      ? Promise.resolve(capabilityReply({ session_delete: false, session_delete_own: true }))
+      : url.endsWith("/auth/whoami")
+        ? Promise.resolve(Response.json(context("member")))
+        : new Promise<Response>((resolve) => {
+            finish = resolve;
+          }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const view = render(<DeleteSession {...target} owners={["u1"]} onDeleted={vi.fn()} />);
+  const modal = await openConfirm();
+  fireEvent.click(within(modal).getByRole("button", { name: "Yes, delete session" }));
+  // A later page shows another person while the request is in flight.
+  view.rerender(
+    <ProductCapabilitiesProvider>
+      <DeleteSession {...target} owners={["u1", "u2"]} onDeleted={vi.fn()} />
+    </ProductCapabilitiesProvider>,
+  );
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  await act(async () => finish(Response.json({ status: "failed", unreadable: false })));
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be fully erased");
+  const confirm = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, delete session" });
+  expect((confirm as HTMLButtonElement).disabled).toBe(true);
+});

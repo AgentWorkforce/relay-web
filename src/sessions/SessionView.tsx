@@ -542,6 +542,11 @@ export function SessionView({
         .filter((id): id is string => !!id),
     ),
   ];
+  // A user turn with no recorded person could be anyone's: never treat the
+  // session as one member's alone while such a turn exists.
+  const unattributedUser = replay.some(
+    (row) => messageRole(row) === "user" && !row.userId,
+  );
   const models = [
     ...new Set(
       replay
@@ -745,6 +750,8 @@ export function SessionView({
                   // Only a complete history can show the session is this
                   // member's alone; while pages are missing, offer nothing.
                   owners={
+                    !historySettled ||
+                    unattributedUser ||
                     historyPending ||
                     data.turnsError ||
                     moreError ||

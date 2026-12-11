@@ -147,8 +147,10 @@ function DeleteSessionControl({
   // Permission gone (capability revoked, role or recorded people changed):
   // close any open confirmation, so it cannot reopen by itself if permission
   // comes back. Adjusting state during render, as React recommends.
-  if (!organization && confirming) setConfirming(false);
-  if (!organization && !started && !unverified) return null;
+  // A request already sent keeps its dialog, result and navigation.
+  const settled = !busy && !started && !error;
+  if (!organization && confirming && settled) setConfirming(false);
+  if (!organization && !unverified && settled) return null;
 
   async function erase(id: string) {
     // Closing/reopening the dialog must not start a second request while the
@@ -267,7 +269,7 @@ function DeleteSessionControl({
             <Button
               variant="destructive"
               size="sm"
-              disabled={busy || !!started}
+              disabled={busy || !!started || !organization}
               onClick={() => organization && void erase(organization)}
             >
               Yes, delete session
