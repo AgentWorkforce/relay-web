@@ -65,12 +65,17 @@ const whoamiSeen = () =>
   waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/auth/whoami"))).toBe(true));
 
 it("offers nothing while the turns read is still in flight", async () => {
+  let turnsAsked = false;
   serve(
     async () => Response.json({ events: [prompt("e1", "u1", "2026-12-07T10:00:00Z")], members: [], nextCursor: null, error: false }),
-    () => new Promise<Response>(() => undefined),
+    () => {
+      turnsAsked = true;
+      return new Promise<Response>(() => undefined);
+    },
   );
   view();
   expect((await screen.findAllByText("Prompt e1")).length).toBeGreaterThan(0);
+  await waitFor(() => expect(turnsAsked).toBe(true));
   await whoamiSeen();
   await act(async () => undefined);
   expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();

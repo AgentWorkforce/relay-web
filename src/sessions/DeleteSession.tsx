@@ -147,7 +147,9 @@ function DeleteSessionControl({
   // Permission gone (capability revoked, role or recorded people changed):
   // close any open confirmation, so it cannot reopen by itself if permission
   // comes back. Adjusting state during render, as React recommends.
-  // A request already sent keeps its dialog, result and navigation.
+  // When the role or the recorded people change, a request already sent keeps
+  // its dialog, result and navigation. (A capability revoked by Control
+  // unmounts the whole control in DeleteSession, by design.)
   const settled = !busy && !started && !error;
   if (!organization && confirming && settled) setConfirming(false);
   if (!organization && !unverified && settled) return null;
