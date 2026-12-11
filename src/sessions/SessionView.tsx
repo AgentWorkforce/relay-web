@@ -742,7 +742,16 @@ export function SessionView({
                   workspaceId={workspaceId}
                   source={source}
                   sessionId={sessionId}
-                  owners={owners}
+                  // Only a complete history can show the session is this
+                  // member's alone; while pages are missing, offer nothing.
+                  owners={
+                    historyPending ||
+                    data.turnsError ||
+                    moreError ||
+                    historyIncomplete
+                      ? undefined
+                      : owners
+                  }
                   onDeleted={() => window.location.assign(backHref(from))}
                   onSignedOut={onSignedOut}
                 />

@@ -144,6 +144,10 @@ function DeleteSessionControl({
     caller && ((caller.manager && operatorDelete) || own)
       ? caller.organization
       : null;
+  // Permission gone (capability revoked, role or recorded people changed):
+  // close any open confirmation, so it cannot reopen by itself if permission
+  // comes back. Adjusting state during render, as React recommends.
+  if (!organization && confirming) setConfirming(false);
   if (!organization && !started && !unverified) return null;
 
   async function erase(id: string) {
