@@ -154,7 +154,7 @@ it("closes an open confirmation and hides the control when the capability is rev
   ).toBe(false);
 });
 
-it("is not offered to members", async () => {
+it("is not offered to members without session_delete_own", async () => {
   const fetch = stub("member", Response.json({}));
   render(<DeleteSession {...target} onDeleted={vi.fn()} />);
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
@@ -467,6 +467,52 @@ it("still treats a verified completed receipt with the new fields as erased", as
   expect(screen.queryByText(/re-checked automatically/)).toBeNull();
 });
 
+it("offers a member deletion of a session recorded as theirs alone", async () => {
+  const fetch = stub(
+    "member",
+    Response.json({ status: "completed", unreadable: true }),
+    { session_delete: false, session_delete_own: true },
+  );
+  const onDeleted = vi.fn();
+  render(<DeleteSession {...target} owners={["u1"]} onDeleted={onDeleted} />);
+  const modal = await openConfirm();
+  expect(within(modal).getByText(/delete your session/)).toBeInTheDocument();
+  fireEvent.click(
+    within(modal).getByRole("button", { name: "Yes, delete session" }),
+  );
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+  const [url, init] = fetch.mock.calls.at(-1) as unknown as [
+    string,
+    RequestInit,
+  ];
+  expect(init.method).toBe("DELETE");
+  expect(url).toContain("/organizations/org%2F1/sessions/s1");
+});
+
+it.each([
+  ["someone else's session", ["u2"], { session_delete: true, session_delete_own: true }],
+  ["a shared session", ["u1", "u2"], { session_delete: true, session_delete_own: true }],
+  ["a session with no recorded person", [], { session_delete: true, session_delete_own: true }],
+  ["own session without session_delete_own", ["u1"], { session_delete: true, session_delete_own: false }],
+])("is not offered to a member for %s", async (_label, owners, extra) => {
+  const fetch = stub("member", Response.json({}), extra);
+  render(<DeleteSession {...target} owners={owners} onDeleted={vi.fn()} />);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(async () => undefined);
+  expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+});
+
+it("needs session_delete, not session_delete_own, for an owner's operator delete", async () => {
+  const fetch = stub("owner", Response.json({}), {
+    session_delete: false,
+    session_delete_own: true,
+  });
+  render(<DeleteSession {...target} owners={["u2"]} onDeleted={vi.fn()} />);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await act(async () => undefined);
+  expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+});
+
 describe("after an accepted erase", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -542,4 +588,57 @@ describe("after an accepted erase", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(onDeleted).not.toHaveBeenCalled();
   });
+});
+
+it("closes an open confirmation when permission goes away, and never reopens it by itself", async () => {
+  stub("member", Response.json({}), { session_delete: true, session_delete_own: true });
+  const { rerender } = render(
+    <DeleteSession {...target} owners={["u1"]} onDeleted={vi.fn()} />,
+  );
+  await openConfirm();
+  // A later page shows someone else: the member may no longer delete it.
+  rerender(
+    <ProductCapabilitiesProvider>
+      <DeleteSession {...target} owners={["u1", "u2"]} onDeleted={vi.fn()} />
+    </ProductCapabilitiesProvider>,
+  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+  rerender(
+    <ProductCapabilitiesProvider>
+      <DeleteSession {...target} owners={["u1"]} onDeleted={vi.fn()} />
+    </ProductCapabilitiesProvider>,
+  );
+  expect(
+    await screen.findByRole("button", { name: "Delete session" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("keeps a member's in-flight delete and its failure visible when permission changes mid-request", async () => {
+  let finish: (response: Response) => void = () => undefined;
+  const fetch = vi.fn((url: string) =>
+    url.endsWith("/capabilities")
+      ? Promise.resolve(capabilityReply({ session_delete: false, session_delete_own: true }))
+      : url.endsWith("/auth/whoami")
+        ? Promise.resolve(Response.json(context("member")))
+        : new Promise<Response>((resolve) => {
+            finish = resolve;
+          }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const view = render(<DeleteSession {...target} owners={["u1"]} onDeleted={vi.fn()} />);
+  const modal = await openConfirm();
+  fireEvent.click(within(modal).getByRole("button", { name: "Yes, delete session" }));
+  // A later page shows another person while the request is in flight.
+  view.rerender(
+    <ProductCapabilitiesProvider>
+      <DeleteSession {...target} owners={["u1", "u2"]} onDeleted={vi.fn()} />
+    </ProductCapabilitiesProvider>,
+  );
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  await act(async () => finish(Response.json({ status: "failed", unreadable: false })));
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be fully erased");
+  const confirm = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, delete session" });
+  expect((confirm as HTMLButtonElement).disabled).toBe(true);
 });
