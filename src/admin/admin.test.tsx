@@ -639,6 +639,56 @@ it("the retired #/downloads link lands on Settings > Workspace with the download
   await waitFor(() => expect(window.location.hash).toBe("#/settings/workspace"));
 });
 
+it("#/operator lands on Sessions while the Operator view is off, and never reads its data", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  try {
+    window.location.hash = "#/operator";
+    render(<App />);
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(await screen.findByRole("heading", { name: "Sessions" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Operator" })).toBeNull();
+    expect(screen.queryByText(/Could not load recorded work/)).toBeNull();
+    // Following the link again (or with a query) is rewritten again.
+    window.location.hash = "#/operator?tab=usage";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    // The Operator view's own reads: its dated session list and daily activity.
+    expect(calls.some((call) => /[?&](since|until)=/.test(call.path))).toBe(false);
+    expect(calls.some((call) => call.path.includes("/sessions/activity"))).toBe(false);
+    expect(screen.queryByText(/Loading recorded work|Loading your workspace/)).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("a hidden #/operator link from a session detail drops the session query and tells query-routed views", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  window.history.replaceState(null, "", "/?session=s1&source=cli");
+  const seen: string[] = [];
+  // Dashboard routes on the query and re-reads it on popstate.
+  const onPop = () => seen.push(window.location.search);
+  window.addEventListener("popstate", onPop);
+  try {
+    render(<App />);
+    window.location.hash = "#/operator";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(window.location.search).toBe("");
+    // The browser's own popstate for the hash change still sees the old query;
+    // the last one a query-routed view reads is the list.
+    await waitFor(() => expect(seen.at(-1)).toBe(""));
+  } finally {
+    window.removeEventListener("popstate", onPop);
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("#/operator still opens the Operator view when runtime config leaves it on", async () => {
+  window.location.hash = "#/operator";
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Operator" })).toBeInTheDocument();
+  expect(window.location.hash).toBe("#/operator");
+});
+
 it("organization rename sends the trimmed name and reports the result", async () => {
   extra = (call) =>
     call.method === "PATCH" && call.path === "/cloud/api/v1/organizations/o1"

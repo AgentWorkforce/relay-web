@@ -6,8 +6,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { DeleteSession } from "./DeleteSession";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE_CONFIRMATION_MS, DeleteSession } from "./DeleteSession";
 import type { ReactNode } from "react";
 import {
   ProductCapabilitiesProvider,
@@ -471,7 +471,7 @@ it("offers a member deletion of a session recorded as theirs alone", async () =>
   const fetch = stub(
     "member",
     Response.json({ status: "completed", unreadable: true }),
-    { session_delete: true, session_delete_own: true },
+    { session_delete: false, session_delete_own: true },
   );
   const onDeleted = vi.fn();
   render(<DeleteSession {...target} owners={["u1"]} onDeleted={onDeleted} />);
@@ -511,4 +511,106 @@ it("needs session_delete, not session_delete_own, for an owner's operator delete
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   await act(async () => undefined);
   expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+});
+
+describe("after an accepted erase", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    window.sessionStorage.clear();
+  });
+
+  it("shows the hidden confirmation briefly, then closes and leaves for the list with a notice", async () => {
+    stub("owner", Response.json({ status: "in_progress", unreadable: true }, { status: 202 }));
+    const onDeleted = vi.fn();
+    render(<DeleteSession {...target} onDeleted={onDeleted} />);
+    await openConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("status").textContent).toMatch(/hidden from everyone/),
+    );
+    act(() => vi.advanceTimersByTime(DELETE_CONFIRMATION_MS - 100));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(onDeleted).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(100));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem("agentrelay-flash-notice")).toMatch(
+      /hidden from everyone.*up to 48 hours/,
+    );
+  });
+
+  it("cancels the close timer on unmount, so a page already left is never navigated", async () => {
+    stub("owner", Response.json({ status: "in_progress", unreadable: true }, { status: 202 }));
+    const onDeleted = vi.fn();
+    const { unmount } = render(<DeleteSession {...target} onDeleted={onDeleted} />);
+    await openConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toMatch(/hidden from everyone/),
+    );
+    unmount();
+    act(() => vi.advanceTimersByTime(DELETE_CONFIRMATION_MS * 2));
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem("agentrelay-flash-notice")).toBeNull();
+  });
+
+  it("closes a still-visible in-progress erase in place, without leaving the session", async () => {
+    stub("owner", Response.json({ status: "in_progress", unreadable: false }, { status: 202 }));
+    const onDeleted = vi.fn();
+    render(<DeleteSession {...target} onDeleted={onDeleted} />);
+    await openConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+    await waitFor(() =>
+      expect(within(screen.getByRole("alertdialog")).getAllByRole("status").at(-1)!.textContent).toBe(
+        "Deletion is in progress.",
+      ),
+    );
+    act(() => vi.advanceTimersByTime(DELETE_CONFIRMATION_MS));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Deletion is in progress.");
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open with the error after a failed erase", async () => {
+    stub("owner", Response.json({ status: "failed", unreadable: false }));
+    const onDeleted = vi.fn();
+    render(<DeleteSession {...target} onDeleted={onDeleted} />);
+    await openConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete session" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/could not be fully erased/);
+    act(() => vi.advanceTimersByTime(DELETE_CONFIRMATION_MS * 2));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+});
+
+it("closes an open confirmation when permission goes away, and never reopens it by itself", async () => {
+  stub("member", Response.json({}), { session_delete: true, session_delete_own: true });
+  const { rerender } = render(
+    <DeleteSession {...target} owners={["u1"]} onDeleted={vi.fn()} />,
+  );
+  await openConfirm();
+  // A later page shows someone else: the member may no longer delete it.
+  rerender(
+    <ProductCapabilitiesProvider>
+      <DeleteSession {...target} owners={["u1", "u2"]} onDeleted={vi.fn()} />
+    </ProductCapabilitiesProvider>,
+  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull();
+  rerender(
+    <ProductCapabilitiesProvider>
+      <DeleteSession {...target} owners={["u1"]} onDeleted={vi.fn()} />
+    </ProductCapabilitiesProvider>,
+  );
+  expect(
+    await screen.findByRole("button", { name: "Delete session" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });

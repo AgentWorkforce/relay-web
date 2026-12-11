@@ -14,6 +14,9 @@ type RuntimeConfig = {
   coordinationOverlaps?: unknown;
   analyticsEnabled?: unknown;
   sessionWorkGroups?: unknown;
+  operatorView?: unknown;
+  sessionTranscriptSearch?: unknown;
+  approvalsView?: unknown;
 };
 
 declare global {
@@ -100,6 +103,39 @@ export function sessionAgentFilterEnabled(): boolean {
 /** Recorded short summaries in the session list: the reader's includeShortSummary=recorded opt-in. */
 export function sessionShortSummariesEnabled(): boolean {
   return runtimeConfig().sessionShortSummaries === true;
+}
+
+/**
+ * The Operator view (nav item and `#/operator`). Hosted builds publish no
+ * runtime config and keep it. Where a runtime config is published (the
+ * self-host image always writes one), only a literal `operatorView: true`
+ * shows it: a missing or malformed value hides it, failing closed.
+ */
+export function operatorViewEnabled(): boolean {
+  if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return true;
+  return runtimeConfig().operatorView === true;
+}
+
+/**
+ * The "Needs your input" inbox (nav item and `#/approvals`), on the same
+ * terms as the Operator view: on without a runtime config (hosted); with one,
+ * only a literal `approvalsView: true`. The approve deep link
+ * (`/dashboard/approvals/<id>`) is not gated.
+ */
+export function approvalsViewEnabled(): boolean {
+  if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return true;
+  return runtimeConfig().approvalsView === true;
+}
+
+/**
+ * Transcript search in the Sessions list (relay-control's
+ * `/v1/workspaces/:ws/sessions/search`). Hosted builds publish no runtime
+ * config and keep their metadata search (hosted Cloud serves no such route).
+ * Self-host: on unless the runtime config sets it to false.
+ */
+export function transcriptSearchEnabled(): boolean {
+  if (typeof window === "undefined" || !window.__AGENT_RELAY_DASHBOARD_CONFIG__) return false;
+  return runtimeConfig().sessionTranscriptSearch !== false;
 }
 
 /** Explicit operator opt-in; no URL, storage or hosted-key override. */

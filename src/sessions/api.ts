@@ -7,6 +7,7 @@ import { sessionAgentNamesEnabled, sessionShortSummariesEnabled } from "../app-p
 import { markAgentFilterNotReady } from "./agent-readiness";
 import { isSessionInaccessible, isSessionPartial } from "./panel-state";
 import { harnessSources, sessionGroup, sessionRow, tools, type Member, type SessionGroup, type SessionRow } from "./data";
+import { mergeTranscriptHits, searchTranscripts } from "./transcript-search";
 import {
   fromDirectCursor,
   ReadApiUnavailable,
@@ -110,6 +111,16 @@ export async function listSessions(
       () => listDirect(workspace, filters.source, next, signal),
       () => listViaControl(workspace, filters, next, signal),
     );
+  }
+  // Free text: the list matches recorded metadata only, so the first page
+  // also searches transcripts and shows the union (transcript-search.ts).
+  // Later pages are metadata pages; a transcript failure never fails the list.
+  if (next === null && filters.q?.trim() && !filters.agent) {
+    const [page, hits] = await Promise.all([
+      listViaControl(workspace, filters, next, signal),
+      searchTranscripts(workspace, filters, signal),
+    ]);
+    return hits ? mergeTranscriptHits(page, hits) : page;
   }
   return listViaControl(workspace, filters, next, signal);
 }

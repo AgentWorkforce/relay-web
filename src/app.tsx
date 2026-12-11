@@ -5,7 +5,7 @@ import { FlowsApp, parseFlowsRoute } from "./flows/flows-app";
 import { Settings } from "./admin/settings";
 import { USAGE_RANGES, type UsageRange } from "./admin/usage";
 import { isDownloadsPath } from "./admin/downloads";
-import { appPath } from "./app-path";
+import { appPath, approvalsViewEnabled, operatorViewEnabled } from "./app-path";
 import { DevicePage } from "./device/DevicePage";
 import { userCodeFromHash } from "./device/api";
 import { SignInPage } from "./sign-in/SignInPage";
@@ -39,14 +39,32 @@ function isDownloadsLink(hash: string): boolean {
   return hash === "#/downloads" || (!hash && isDownloadsPath(window.location.pathname));
 }
 
+/** `#/operator` or `#/approvals` (with or without a query) while that view is off. */
+function isHiddenViewLink(hash: string): boolean {
+  const feature = hash.split("?")[0] ?? hash;
+  return (
+    (feature === "#/operator" && !operatorViewEnabled()) ||
+    (feature === "#/approvals" && !approvalsViewEnabled())
+  );
+}
+
 /**
  * The location's hash, after rewriting a retired Downloads link to its new
  * home (replaceState, so history stays clean). Every read goes through here,
  * so following the same old link again is rewritten again.
  */
-function currentHash(): string {
+function currentHash(notify = false): string {
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
+  }
+  // A view that is off (self-host default: Operator, Needs your input): its
+  // link lands on Sessions.
+  // Dropping the query too: a session detail's `?session=` must not survive.
+  // Views that route on the query (Dashboard) re-read it on popstate; never
+  // dispatched during render (the initial read needs no notice).
+  if (isHiddenViewLink(window.location.hash)) {
+    window.history.replaceState(window.history.state, "", appPath());
+    if (notify) window.dispatchEvent(new PopStateEvent("popstate"));
   }
   return window.location.hash;
 }
@@ -57,9 +75,9 @@ function route(hash: string) {
   if (isDownloadsLink(hash))
     return { page: "settings" as const, path: "", section: "workspace" };
   const featureHash = hash.split("?")[0] ?? hash;
-  if (featureHash === "#/operator")
+  if (featureHash === "#/operator" && operatorViewEnabled())
     return { page: "operator" as const, path: "", section: "" };
-  if (featureHash === "#/approvals")
+  if (featureHash === "#/approvals" && approvalsViewEnabled())
     return { page: "approvals" as const, path: "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
@@ -127,7 +145,7 @@ export function App() {
   const [, setSearch] = useState(() => window.location.search);
   useEffect(() => {
     const update = () => {
-      setHash(currentHash());
+      setHash(currentHash(true));
       setSearch(window.location.search);
     };
     window.addEventListener("hashchange", update);
