@@ -130,7 +130,15 @@ own origin when that origin qualifies; a dashboard served over plain `http`
 `https` origin. Invalid fields fall back on their own. The hosted build shows no
 Desktop links here.
 
-`npm run check` runs lint, tests and the production build. Licensed under FSL-1.1-ALv2 (see LICENSE and NOTICE).
+`npm run check` runs lint, tests and the production build. Licensed under BUSL-1.1 (see LICENSE and NOTICE).
+
+Non-production use is free at any scale. Internal production use is free
+for up to <<SEAT_CAP_TBD>> active human members across the organization and
+its affiliates. Above that cap, for other production use or for a competing
+offering at any scale, contact founders@agentrelay.com for a commercial
+license. Each version converts to Apache-2.0 <<CHANGE_YEARS_TBD>> years
+after first availability or on the fourth anniversary of its first public
+distribution under BUSL-1.1, whichever comes first.
 
 ### Remote coding agents
 
