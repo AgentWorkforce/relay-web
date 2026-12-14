@@ -45,6 +45,13 @@ case "$session_read_api" in
   true|false) ;;
   *) echo "40-runtime-config: DASHBOARD_SESSION_READ_API_ENABLED must be true or false" >&2; exit 1 ;;
 esac
+# The Operator page's Work groups view. Off by default even when the read API
+# serves /v1/session-intel/work-groups.
+session_work_groups="${DASHBOARD_SESSION_WORK_GROUPS_ENABLED-false}"
+case "$session_work_groups" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_SESSION_WORK_GROUPS_ENABLED must be true or false" >&2; exit 1 ;;
+esac
 session_agent_names="${DASHBOARD_SESSION_AGENT_NAMES_ENABLED-false}"
 case "$session_agent_names" in
   true|false) ;;
@@ -71,6 +78,32 @@ coordination_overlaps="${DASHBOARD_COORDINATION_OVERLAPS_ENABLED-false}"
 case "$coordination_overlaps" in
   true|false) ;;
   *) echo "40-runtime-config: DASHBOARD_COORDINATION_OVERLAPS_ENABLED must be true or false" >&2; exit 1 ;;
+esac
+# The Operator view (nav item and #/operator). Off by default on self-host
+# until the self-hosted read path serves its reads; with it off, #/operator
+# lands on Sessions. Hosted builds publish no runtime config and keep it.
+operator_view="${DASHBOARD_OPERATOR_VIEW_ENABLED-false}"
+case "$operator_view" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_OPERATOR_VIEW_ENABLED must be true or false" >&2; exit 1 ;;
+esac
+# The "Needs your input" inbox (nav item and #/approvals). Off by default on
+# self-host, where owner approvals are not active yet; with it off,
+# #/approvals lands on Sessions. The approve deep link
+# (/dashboard/approvals/<id>) is not gated. Hosted keeps it.
+approvals_view="${DASHBOARD_APPROVALS_VIEW_ENABLED-false}"
+case "$approvals_view" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_APPROVALS_VIEW_ENABLED must be true or false" >&2; exit 1 ;;
+esac
+# Transcript search in the Sessions list: free text also reads
+# relay-control's /v1/workspaces/:ws/sessions/search, merged with the
+# metadata matches. On by default; a backend without it answers 501 and the
+# list keeps its metadata matches. Set false to send no transcript search.
+session_transcript_search="${DASHBOARD_SESSION_TRANSCRIPT_SEARCH_ENABLED-true}"
+case "$session_transcript_search" in
+  true|false) ;;
+  *) echo "40-runtime-config: DASHBOARD_SESSION_TRANSCRIPT_SEARCH_ENABLED must be true or false" >&2; exit 1 ;;
 esac
 app_path="${DASHBOARD_APP_PATH:-/}"
 api_base_path="${DASHBOARD_API_BASE_PATH:-/cloud/api}"
@@ -114,10 +147,14 @@ tmp="${target}.tmp.$$"
   printf '  analyticsEnabled: %s,\n' "$analytics_enabled"
   printf '  sessionVisualizations: %s,\n' "$session_visualizations"
   printf '  sessionReadApi: %s,\n' "$session_read_api"
+  printf '  sessionWorkGroups: %s,\n' "$session_work_groups"
   printf '  sessionAgentNames: %s,\n' "$session_agent_names"
   printf '  sessionAgentFilter: %s,\n' "$session_agent_filter"
   printf '  sessionShortSummaries: %s,\n' "$session_short_summaries"
   printf '  coordinationOverlaps: %s,\n' "$coordination_overlaps"
+  printf '  operatorView: %s,\n' "$operator_view"
+  printf '  sessionTranscriptSearch: %s,\n' "$session_transcript_search"
+  printf '  approvalsView: %s,\n' "$approvals_view"
   printf '  appPath: %s,\n' "$(json_string "$app_path" DASHBOARD_APP_PATH)"
   printf '  apiBasePath: %s,\n' "$(json_string "$api_base_path" DASHBOARD_API_BASE_PATH)"
   printf '  loginPath: %s,\n' "$(json_string "$login_path" DASHBOARD_LOGIN_PATH)"

@@ -35,6 +35,7 @@ import {
   invitationLinkSchema,
   invitationsSchema,
   signInMethodsSchema,
+  passwordResetLinkSchema,
   workspacesSchema,
   usageSchema,
   usagePeopleSchema,
@@ -45,8 +46,12 @@ import {
   delegateGrantSchema,
   delegateGrantsSchema,
   revokedGrantsSchema,
-  trustRulePutSchema,
-  trustRuleStateSchema,
+  bindingsSchema,
+  bindingWriteSchema,
+  delegationAgentsSchema,
+  approverCandidatesSchema,
+  delegationGroupsSchema,
+  rolesInfoSchema,
   type DelegationClass,
   type TokenPurpose,
   type Role,
@@ -364,6 +369,13 @@ export const adminApi = {
       invitationLinkSchema,
       { method: "POST", body: { send } },
     ),
+  /** Returned once: a working credential for 30 minutes, never stored here. */
+  passwordResetLink: (organization: string, userId: string) =>
+    call(
+      `/v1/organizations/${enc(organization)}/memberships/${enc(userId)}/password-reset-link`,
+      passwordResetLinkSchema,
+      { method: "POST", body: {} },
+    ),
   revokeInvite: (organization: string, id: string) =>
     call(
       `/v1/organizations/${enc(organization)}/invitations/${enc(id)}`,
@@ -409,6 +421,12 @@ export const adminApi = {
     ),
   signInMethods: (signal?: AbortSignal) =>
     call("/v1/auth/methods", signInMethodsSchema, { signal }),
+  /** 403 `invalid_credentials` for a wrong current password (not 401: the session is fine). */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    call("/v1/me/password", null, {
+      method: "POST",
+      body: { currentPassword, newPassword },
+    }),
   workspaces: async (organization: string, signal?: AbortSignal) =>
     (
       await call(
@@ -476,6 +494,10 @@ export const adminApi = {
       scopes: Array<{ class: DelegationClass; targets: string[] }>;
       expires_at?: string;
       require_tier_o?: DelegationClass[];
+      /** A granted approver: release class only, pinned to `delegate_address`, acting as `github_logins`. */
+      kind?: "approver";
+      delegate_address?: string;
+      github_logins?: string[];
     },
   ) => call(`${ws(workspace)}/delegates`, delegateGrantSchema, { method: "POST", body: input }),
   /** The grant's owner or an owner/admin; idempotent, allowed while delegation is off. */
@@ -487,22 +509,38 @@ export const adminApi = {
       method: "POST",
       body: all ? { all: true } : {},
     })).revoked,
+  /** Preset roles (labels, descriptions, what each allows and asks first) and every action class. */
+  delegationRoles: (workspace: string, signal?: AbortSignal) =>
+    call(`${ws(workspace)}/delegates/roles`, rolesInfoSchema, { signal }),
+  /** The caller's bindings, and the recommended one when it is missing. */
+  delegationBindings: (workspace: string, signal?: AbortSignal) =>
+    call(`${ws(workspace)}/delegates/bindings`, bindingsSchema, { signal }),
+  /** 409 `binding_exists` when the principal already has a row; 422 `not_owned` for an agent the chain does not prove. */
+  createDelegationBinding: (workspace: string, input: Record<string, unknown>) =>
+    call(`${ws(workspace)}/delegates/bindings`, bindingWriteSchema, { method: "POST", body: input }),
+  /** A role change revokes the grants it decided at once. */
+  updateDelegationBinding: (workspace: string, bindingId: string, input: Record<string, unknown>) =>
+    call(`${ws(workspace)}/delegates/bindings/${enc(bindingId)}`, bindingWriteSchema, { method: "PATCH", body: input }),
+  deleteDelegationBinding: (workspace: string, bindingId: string) =>
+    call(`${ws(workspace)}/delegates/bindings/${enc(bindingId)}`, null, { method: "DELETE" }),
+  /** The built-in groups (always listed) and the caller's custom groups. */
+  delegationGroups: async (workspace: string, signal?: AbortSignal) =>
+    (await call(`${ws(workspace)}/delegates/groups`, delegationGroupsSchema, { signal })).groups,
+  createDelegationGroup: (workspace: string, input: { name: string; agent_ids: string[] }) =>
+    call(`${ws(workspace)}/delegates/groups`, null, { method: "POST", body: input }),
+  updateDelegationGroup: (workspace: string, groupId: string, input: { name?: string; add?: string[]; remove?: string[] }) =>
+    call(`${ws(workspace)}/delegates/groups/${enc(groupId)}`, null, { method: "PATCH", body: input }),
+  deleteDelegationGroup: (workspace: string, groupId: string) =>
+    call(`${ws(workspace)}/delegates/groups/${enc(groupId)}`, null, { method: "DELETE" }),
+  /** The caller's provable agents by immutable id, with what decides each one now. */
+  delegationAgents: async (workspace: string, signal?: AbortSignal) =>
+    (await call(`${ws(workspace)}/delegates/agents`, delegationAgentsSchema, { signal })).agents,
+  /** The agents an approver can be pinned to, at their address. relay-control has no such route: 404. */
+  approverCandidates: (workspace: string, signal?: AbortSignal) =>
+    call(`${ws(workspace)}/delegates/approver-candidates`, approverCandidatesSchema, { signal }),
   /** A one-time claim code, valid for 10 minutes; refused with `not_enabled` while delegation is off. */
   startDelegateClaim: (workspace: string) =>
     call(`${ws(workspace)}/delegates/claims`, delegateClaimSchema, { method: "POST" }),
-  /** The caller's own trust rule (`rule: null` when off), the agents it covers and the bots whose own grant wins. */
-  trustRule: (workspace: string, signal?: AbortSignal) =>
-    call(`${ws(workspace)}/delegates/trust-rule`, trustRuleStateSchema, { signal }),
-  /**
-   * Turns the caller's rule on (idempotent). Sends `{}` as Cloud does: no
-   * class keeps an owner tap (#owner-decisions 251241083284656128).
-   * `not_enabled` while delegation is off.
-   */
-  putTrustRule: (workspace: string) =>
-    call(`${ws(workspace)}/delegates/trust-rule`, trustRulePutSchema, { method: "PUT", body: {} }),
-  /** Ends the rule and every grant it created; 404 `not_found` when no rule is on. */
-  revokeTrustRule: (workspace: string) =>
-    call(`${ws(workspace)}/delegates/trust-rule`, null, { method: "DELETE" }),
   hardDeleteSession: (
     organization: string,
     session: { workspaceId: string; source: string; sessionId: string },

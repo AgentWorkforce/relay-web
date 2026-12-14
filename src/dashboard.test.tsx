@@ -851,31 +851,55 @@ it("progressively loads both trace streams and stops completed cursors", async (
   expect(calls.filter((url) => url.pathname.endsWith("/turns")).map((url) => url.searchParams.get("cursor"))).toEqual([null, "turn-next"]);
 });
 
-it("continues event pages when a large session's turn projection is unavailable", async () => {
+it("pages all 1,147 Claude events when turns are oversized and retries only turns", async () => {
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionVisualizations: true };
-  window.history.replaceState(null, "", "/?session=s%2F1&source=codex");
-  respond(/\/sessions\/s%2F1\/events$/, (url) => ({
-    events: url.searchParams.get("cursor") ? [{ ...transcript[4], eventId: "later-event" }] : transcript,
-    members,
-    nextCursor: url.searchParams.get("cursor") ? null : "event-next",
+  window.history.replaceState(null, "", "/?session=s2&source=claude");
+  const events = Array.from({ length: 1147 }, (_, index) => ({
+    eventId: `event-${index}`,
+    ts: new Date(Date.parse(now) + index * 1000).toISOString(),
+    kind: index === 1146 ? "assistant" : "session_event",
+    source: "claude",
+    content: `Recorded event ${index}`,
   }));
-  respond(/\/sessions\/s%2F1\/turns$/, () => new Response("scope_too_large", { status: 501 }));
+  const offsets: number[] = [];
+  respond(/\/sessions\/s2\/events$/, (url) => {
+    const offset = Number(url.searchParams.get("cursor"));
+    offsets.push(offset);
+    const end = offset + Number(url.searchParams.get("limit"));
+    return { events: events.slice(offset, end), members, nextCursor: end < events.length ? String(end) : null };
+  });
+  let turnsReads = 0;
+  respond(/\/sessions\/s2\/turns$/, () => ++turnsReads === 1
+    ? new Response(JSON.stringify({ error: "scope_too_large" }), { status: 501 })
+    : { turns: [], nextCursor: null });
   render(<Dashboard />);
-  await screen.findByRole("group", { name: "Session view" });
-  await waitFor(() => expect(calls.filter((url) => url.pathname.endsWith("/events"))).toHaveLength(2));
-  expect(calls.filter((url) => url.pathname.endsWith("/turns"))).toHaveLength(1);
-  expect(await screen.findByRole("button", { name: "Retry loading history" })).toBeInTheDocument();
+  await waitFor(() => expect(offsets).toEqual([0, 500, 1000]), { timeout: 5000 });
+  fireEvent.click(screen.getByRole("button", { name: "Conversation", pressed: false }));
+  expect(await screen.findByText("Recorded event 1146")).toBeInTheDocument();
+  expect(turnsReads).toBe(1);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(turnsReads).toBe(2));
+  expect(screen.getByText("Recorded event 1146")).toBeInTheDocument();
+  expect(offsets).toEqual([0, 500, 1000]);
+  expect(calls.filter((url) => url.pathname.endsWith("/events")).every((url) => url.searchParams.get("source") === "claude")).toBe(true);
 });
 
 it("keeps a failed later turn page retryable without reporting stalled pagination", async () => {
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionVisualizations: true };
   window.history.replaceState(null, "", "/?session=s%2F1&source=codex");
+  const eventCursors: (string | null)[] = [];
+  respond(/\/sessions\/s%2F1\/events$/, (url) => {
+    const cursor = url.searchParams.get("cursor");
+    eventCursors.push(cursor);
+    return { events: transcript, members, nextCursor: cursor === null ? "second" : cursor === "second" ? "third" : null };
+  });
   let failed = true;
   respond(/\/sessions\/s%2F1\/turns$/, (url) =>
     url.searchParams.get("cursor") === "turn-next" && failed
       ? new Response("scope_too_large", { status: 501 })
       : { turns: [{ id: "turn-first", ts: now, role: "user", content: "Another request" }], nextCursor: url.searchParams.get("cursor") ? null : "turn-next" });
   render(<Dashboard />);
+  await waitFor(() => expect(eventCursors).toEqual([null, "second", "third"]));
   const retry = await screen.findByRole("button", { name: "Retry loading history" });
   expect(calls.filter((url) => url.pathname.endsWith("/turns")).map((url) => url.searchParams.get("cursor"))).toEqual([null, "turn-next"]);
   expect(screen.queryByText("History pagination did not advance.")).not.toBeInTheDocument();

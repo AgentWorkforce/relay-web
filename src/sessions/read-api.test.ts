@@ -255,8 +255,11 @@ it("keeps a Control cursor on Control", async () => {
 it("keeps filters the read API can't serve on Control", async () => {
   const fetch = route(() => json(controlPage));
   await listSessions(WORKSPACE, { q: "needle" }, null, signal());
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(String(fetch.mock.calls[0][0])).toContain("/cloud/api/");
+  // The metadata list and the transcript search both go to Control, never the read API.
+  const urls = fetch.mock.calls.map(([url]) => String(url));
+  expect(urls).toHaveLength(2);
+  expect(urls.every((url) => url.startsWith("/cloud/api/"))).toBe(true);
+  expect(urls.filter((url) => url.includes("/sessions/search?"))).toHaveLength(1);
 });
 
 it("gets a new access token once after a 401", async () => {

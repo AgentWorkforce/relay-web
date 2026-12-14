@@ -10,6 +10,7 @@ import type {
   EmailDelivery,
   Invitation,
   Member,
+  PasswordResetLink,
   Role,
   SignInMethods,
 } from "./contracts";
@@ -65,7 +66,15 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-function deliveryText(notice: LinkNotice): string {
+/** Without a working email, the link itself lets the person choose a password. */
+const SETS_PASSWORD = " They open it and choose their own password; no email is needed.";
+
+function deliveryText(notice: LinkNotice, passwordSetup: boolean): string {
+  const extra = passwordSetup && notice.delivery !== "sent" ? SETS_PASSWORD : "";
+  return baseDeliveryText(notice) + extra;
+}
+
+function baseDeliveryText(notice: LinkNotice): string {
   if (notice.rotated && notice.delivery === "skipped") {
     return notice.copied === true
       ? `A new invite link for ${notice.email} was copied. Earlier links for this invite no longer work.`
@@ -108,6 +117,7 @@ export function MembersSection(props: {
   const [busy, setBusy] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState<LinkNotice | null>(null);
+  const [resetLink, setResetLink] = useState<(PasswordResetLink & { copied: boolean | "unavailable" }) | null>(null);
 
   async function run(action: () => Promise<unknown>, changesViewer = false) {
     setBusy(true);
@@ -161,6 +171,14 @@ export function MembersSection(props: {
     });
   }
 
+  function createResetLink(member: Member) {
+    void run(async () => {
+      const link = await adminApi.passwordResetLink(props.organizationId, member.userId);
+      const copied = await copyText(link.resetUrl);
+      setResetLink({ ...link, copied: copied ? true : "unavailable" });
+    });
+  }
+
   function cancel(invite: Invitation) {
     void run(async () => {
       await adminApi.revokeInvite(props.organizationId, invite.id);
@@ -171,6 +189,11 @@ export function MembersSection(props: {
   /** An admin may not change, or remove, an owner. */
   const mayManage = (member: Member) =>
     props.canManage && (props.viewerRole === "owner" || member.role !== "owner");
+  /** Owners for anyone; admins only for members (relaycontrol's rule). */
+  const mayResetPassword = (member: Member) =>
+    props.canManage &&
+    methods.data?.passwordResetLinks === true &&
+    (props.viewerRole === "owner" || member.role === "member");
 
   // Open invites only (the API lists those); an expired one can be renewed.
   const pending = (invites.data ?? []).filter(
@@ -219,6 +242,13 @@ export function MembersSection(props: {
           <p className="text-sm text-muted-foreground">
             No active members found for this organization.
           </p>
+        )}
+        {resetLink && (
+          <ResetLinkNotice
+            key={resetLink.resetUrl}
+            link={resetLink}
+            onDismiss={() => setResetLink(null)}
+          />
         )}
         {members.data && members.data.length > 0 && (
           <ul
@@ -270,6 +300,17 @@ export function MembersSection(props: {
                             </option>
                           ))}
                         </select>
+                        {mayResetPassword(member) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            title="Creates a single-use link the person opens to choose a new password. It expires in 30 minutes; using it signs them out everywhere."
+                            onClick={() => createResetLink(member)}
+                          >
+                            Reset link
+                          </Button>
+                        )}
                         {!isMe && (
                           <Button
                             variant="ghost"
@@ -295,7 +336,12 @@ export function MembersSection(props: {
         {canInvite && (
           <div className="flex flex-col gap-3">
             {notice && (
-              <InviteNotice key={`${notice.url} ${notice.delivery}`} notice={notice} onDismiss={() => setNotice(null)} />
+              <InviteNotice
+                key={`${notice.url} ${notice.delivery}`}
+                notice={notice}
+                passwordSetup={methods.data?.invitePasswordSetup === true}
+                onDismiss={() => setNotice(null)}
+              />
             )}
             <p className="text-sm font-medium">Pending invitations</p>
             {invites.data && pending.length === 0 && (
@@ -392,7 +438,58 @@ export function MembersSection(props: {
   );
 }
 
-function InviteNotice({ notice, onDismiss }: { notice: LinkNotice; onDismiss: () => void }) {
+/**
+ * A member's password reset link, shown once: the person opens it and
+ * chooses their own password. Nothing is emailed.
+ */
+function ResetLinkNotice(props: {
+  link: PasswordResetLink & { copied: boolean | "unavailable" };
+  onDismiss: () => void;
+}) {
+  const [copied, setCopied] = useState<boolean | "unavailable">(props.link.copied);
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-2 rounded-md border border-[var(--status-warning)] bg-[var(--status-warning-soft)] p-3 text-sm"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p>
+          {`Password reset link for ${props.link.email}${copied === true ? " copied" : ""}. Send it to them; they open it and choose a new password. It works once, expires in 30 minutes, and using it signs them out everywhere.`}
+        </p>
+        <Button variant="ghost" size="sm" onClick={props.onDismiss}>
+          Done
+        </Button>
+      </div>
+      <div className="flex flex-col gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-soft)] p-2">
+        <p className="text-xs text-muted-foreground">
+          {copied === "unavailable"
+            ? "Clipboard unavailable — select and copy this link:"
+            : "Reset link (works once):"}
+        </p>
+        <code className="break-all font-mono text-xs">{props.link.resetUrl}</code>
+        <div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => setCopied((await copyText(props.link.resetUrl)) ? true : "unavailable")}
+          >
+            {copied === true ? "Copied" : "Copy link"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InviteNotice({
+  notice,
+  passwordSetup,
+  onDismiss,
+}: {
+  notice: LinkNotice;
+  passwordSetup: boolean;
+  onDismiss: () => void;
+}) {
   const sent = notice.delivery === "sent";
   // An emailed link is not shown again: it is a working credential until used.
   const [revealed, setRevealed] = useState(!sent);
@@ -408,7 +505,7 @@ function InviteNotice({ notice, onDismiss }: { notice: LinkNotice; onDismiss: ()
       }
     >
       <div className="flex items-start justify-between gap-3">
-        <p>{deliveryText(notice)}</p>
+        <p>{deliveryText(notice, passwordSetup)}</p>
         <Button variant="ghost" size="sm" onClick={onDismiss}>
           Done
         </Button>
@@ -602,7 +699,9 @@ function InviteMemberDialog(props: {
                   ? `They sign in with ${methods.oidc.displayName} using the invited email.`
                   : methods.emailLink
                     ? "They sign in with an emailed link sent to the invited address."
-                    : "No sign-in method is configured yet; ask your operator to set up single sign-on."}
+                    : methods.invitePasswordSetup
+                      ? "They open the link and choose their own password."
+                      : "No sign-in method is configured yet; ask your operator to set up single sign-on."}
                 {` The link works once and expires in ${
                   methods.inviteTtlHours % 24 === 0
                     ? `${methods.inviteTtlHours / 24} day${methods.inviteTtlHours === 24 ? "" : "s"}`

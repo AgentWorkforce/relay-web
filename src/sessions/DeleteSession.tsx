@@ -1,5 +1,6 @@
-// Operator-only hard delete of one session. relaycontrol enforces the role;
-// hiding the control from members is only presentation.
+// Hard delete of one session: owners/admins for any session, a member for a
+// session they own. relaycontrol and the session pipeline enforce both; which
+// control is shown here is only presentation.
 import {
   useEffect,
   useId,
@@ -11,7 +12,9 @@ import {
 import { createPortal } from "react-dom";
 import { Trash2 } from "lucide-react";
 import { adminApi, canManage, SignedOut } from "../admin/api";
+import { erasureOutcome } from "../admin/contracts";
 import { useProductCapabilities } from "../features/product-capabilities";
+import { setFlashNotice } from "../shell/flash-notice";
 import {
   Button,
   Card,
@@ -21,10 +24,17 @@ import {
   CardTitle,
 } from "../shell/ui";
 
+/** How long the dialog shows an accepted erase before closing by itself. */
+export const DELETE_CONFIRMATION_MS = 2_500;
+const HIDDEN_NOTICE =
+  "This session is now hidden from everyone. Stored data is still being erased, which can take up to 48 hours.";
+
 type DeleteSessionProps = {
   workspaceId: string;
   source: string;
   sessionId: string;
+  /** User ids recorded on the session's transcript; a member sees the control only when this is exactly them. */
+  owners?: readonly string[];
   onDeleted: () => void;
   onSignedOut?: () => void;
 };
@@ -33,8 +43,13 @@ export function DeleteSession(props: DeleteSessionProps) {
   const { status, capabilities } = useProductCapabilities();
   // Only a server capability admits this control. Unmount it (and any
   // confirmation) when Control revokes availability; role checks stay inside.
-  return status === "ready" && capabilities.session_delete ? (
-    <DeleteSessionControl {...props} />
+  return status === "ready" &&
+    (capabilities.session_delete || capabilities.session_delete_own) ? (
+    <DeleteSessionControl
+      {...props}
+      operatorDelete={capabilities.session_delete}
+      ownDelete={capabilities.session_delete_own}
+    />
   ) : null;
 }
 
@@ -42,18 +57,58 @@ function DeleteSessionControl({
   workspaceId,
   source,
   sessionId,
+  owners = [],
+  operatorDelete,
+  ownDelete,
   onDeleted,
   onSignedOut,
-}: DeleteSessionProps) {
-  const [organization, setOrganization] = useState<string | null>(null);
+}: DeleteSessionProps & { operatorDelete: boolean; ownDelete: boolean }) {
+  const [caller, setCaller] = useState<{
+    organization: string;
+    userId: string;
+    manager: boolean;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState<string | null>(null);
+  // The accepted erase already hides the session, so its page is left.
+  const [hidden, setHidden] = useState(false);
+  const [unverified, setUnverified] = useState(false);
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const warning = useRef<HTMLParagraphElement>(null);
+  // The warning replaces both the dialog and its opener, so the dialog cleanup
+  // has nothing to return focus to. Move focus to the warning, unless the
+  // operator already moved on (dismissed the dialog and focused elsewhere).
+  useEffect(() => {
+    if (!unverified) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) warning.current?.focus();
+  }, [unverified]);
   const mounted = useRef(true);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const descriptionId = useId();
+  const leave = useRef(onDeleted);
+  useEffect(() => {
+    leave.current = onDeleted;
+  }, [onDeleted]);
+
+  // An accepted erase: the dialog shows the confirmation briefly, then closes
+  // by itself. A hidden session's page is left for the list, with the
+  // confirmation carried over as a notice. Unmounting cancels the timer, so
+  // someone who already moved on is never navigated.
+  useEffect(() => {
+    if (!started || !confirming) return;
+    const timer = window.setTimeout(() => {
+      setConfirming(false);
+      if (hidden) {
+        setFlashNotice(started);
+        leave.current();
+      }
+    }, DELETE_CONFIRMATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [started, confirming, hidden]);
 
   useEffect(() => {
     mounted.current = true;
@@ -65,49 +120,78 @@ function DeleteSessionControl({
   useEffect(() => {
     const abort = new AbortController();
     adminApi.context(abort.signal).then(
-      (context) => {
-        if (canManage(context.currentOrganization.role)) {
-          setOrganization(context.currentOrganization.id);
-        }
-      },
+      (context) =>
+        setCaller({
+          organization: context.currentOrganization.id,
+          userId: context.user.id,
+          manager: canManage(context.currentOrganization.role),
+        }),
       () => undefined,
     );
     return () => abort.abort();
   }, []);
 
-  if (!organization) return null;
+  // Owners/admins delete any session; a member only one recorded as theirs
+  // alone. The server re-checks both: a member's delete goes to the pipeline's
+  // owner-only erase, which refuses a session they do not own.
+  const own =
+    !!caller &&
+    !caller.manager &&
+    ownDelete &&
+    owners.length === 1 &&
+    owners[0] === caller.userId;
+  const organization =
+    caller && ((caller.manager && operatorDelete) || own)
+      ? caller.organization
+      : null;
+  // Permission gone (capability revoked, role or recorded people changed):
+  // close any open confirmation, so it cannot reopen by itself if permission
+  // comes back. Adjusting state during render, as React recommends.
+  // When the role or the recorded people change, a request already sent keeps
+  // its dialog, result and navigation. (A capability revoked by Control
+  // unmounts the whole control in DeleteSession, by design.)
+  const settled = !busy && !started && !error;
+  if (!organization && confirming && settled) setConfirming(false);
+  if (!organization && !unverified && settled) return null;
 
   async function erase(id: string) {
     // Closing/reopening the dialog must not start a second request while the
     // first is unresolved, including clicks before React commits disabled.
-    if (inFlight.current || started) return;
+    if (inFlight.current || started || unverified) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const { status, unreadable } = await adminApi.hardDeleteSession(id, {
+      const receipt = await adminApi.hardDeleteSession(id, {
         workspaceId,
         source,
         sessionId,
       });
-      if (status === "completed") {
+      const outcome = erasureOutcome(receipt);
+      if (outcome === "erased") {
         // Never navigate someone who has already moved on to another page.
         if (mounted.current) {
           setConfirming(false);
+          setFlashNotice("Session deleted.");
           onDeleted();
         }
         return;
       }
-      if (status === "failed") {
+      if (outcome === "failed") {
         setError("The session could not be fully erased. Please try again.");
         return;
       }
+      if (outcome === "erased_unverified") {
+        // Terminal, but never shown as completed: close the dialog and offer
+        // no retry. The session stays put so the operator sees the result.
+        setRequestId(receipt.requestId ?? null);
+        setUnverified(true);
+        setConfirming(false);
+        return;
+      }
       // "Hidden" and "erased" are different states; only completed means erased.
-      setStarted(
-        unreadable
-          ? "This session is now hidden from everyone. Stored data is still being erased, which can take up to 48 hours."
-          : "Deletion is in progress.",
-      );
+      setHidden(receipt.unreadable);
+      setStarted(receipt.unreadable ? HIDDEN_NOTICE : "Deletion is in progress.");
     } catch (failure) {
       if (failure instanceof SignedOut) {
         onSignedOut?.();
@@ -124,6 +208,25 @@ function DeleteSessionControl({
     }
   }
 
+  if (unverified) {
+    return (
+      <p
+        ref={warning}
+        tabIndex={-1}
+        role="status"
+        className="max-w-sm rounded-md border border-[var(--status-warning)] bg-[var(--status-warning-soft)] p-2 text-xs text-foreground"
+      >
+        Session erased. Some older background data written before this update
+        can&apos;t be confirmed as removed; it is re-checked automatically for a limited time.
+        {requestId ? (
+          <>
+            {" "}
+            Request ID: <code className="select-all">{requestId}</code>
+          </>
+        ) : null}
+      </p>
+    );
+  }
   if (started && !confirming) {
     return (
       <p role="status" className="max-w-sm text-xs text-muted-foreground">
@@ -134,6 +237,11 @@ function DeleteSessionControl({
   function close() {
     setConfirming(false);
     setError(null);
+    // Closing an accepted erase early leaves the hidden session's page now.
+    if (started && hidden) {
+      setFlashNotice(started);
+      onDeleted();
+    }
   }
 
   return (
@@ -155,16 +263,16 @@ function DeleteSessionControl({
           descriptionId={descriptionId}
         >
           <CardDescription id={descriptionId}>
-            Permanently delete this session and everything derived from it for
-            your whole organization? This can&apos;t be undone. The person who
-            ran it stays a member.
+            {own
+              ? "Permanently delete your session and everything derived from it? Nobody in your organization will be able to see it again. This can't be undone."
+              : "Permanently delete this session and everything derived from it for your whole organization? This can't be undone. The person who ran it stays a member."}
           </CardDescription>
           <div className="mt-4 flex gap-2">
             <Button
               variant="destructive"
               size="sm"
-              disabled={busy || !!started}
-              onClick={() => void erase(organization)}
+              disabled={busy || !!started || !organization}
+              onClick={() => organization && void erase(organization)}
             >
               Yes, delete session
             </Button>

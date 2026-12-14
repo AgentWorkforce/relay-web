@@ -12,6 +12,7 @@ import {
 import { getAccount } from "../api/client";
 import type { Account } from "../api/contracts";
 import { AccountMenu } from "./account-menu";
+import { FlashNotice } from "./flash-notice";
 import { WorkspaceChrome, type RailSection } from "./workspace-chrome";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { analytics, type AnalyticsPage } from "../analytics";
@@ -26,10 +27,13 @@ export function useShellAccount() {
 export function Shell({
   rail,
   label,
+  page,
   children,
 }: {
   rail: RailSection;
   label: string;
+  /** Page-view analytics for this route; defaults from the rail, null records none. */
+  page?: AnalyticsPage | null;
   children: ReactNode;
 }) {
   const [account, setAccount] = useState<Account | null>(null);
@@ -49,7 +53,8 @@ export function Shell({
   const userName = account?.user.name || "Your account";
   const userId = account?.user.id;
   const workspaceId = account?.currentWorkspace?.id;
-  const analyticsPage: AnalyticsPage | null = rail === "Agents" ? "sessions"
+  const analyticsPage: AnalyticsPage | null = page !== undefined ? page
+    : rail === "Agents" ? "sessions"
     : rail === "Flows" ? "flows"
     : rail === "Settings" ? "settings" : null;
   useLayoutEffect(() => {
@@ -80,6 +85,7 @@ export function Shell({
       >
         {children}
       </WorkspaceChrome>
+      <FlashNotice />
     </AccountContext.Provider>
   );
 }

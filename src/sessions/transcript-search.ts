@@ -1,0 +1,157 @@
+// Transcript search for the Sessions list. The list's `q` matches recorded
+// session metadata only (title, task title, project, repo, short summary);
+// relay-control's `GET /v1/workspaces/:ws/sessions/search?q=` (read API
+// `/v1/events?q=`) matches transcript text and answers matching events:
+//   { matches: [{ eventId, ts, sessionId, source, content, taskTitle,
+//                 projectId, …, citationPath }], members, nextCursor,
+//     incomplete? }
+// Events carry no relevance score and arrive newest first, so sessions are
+// ranked by how many of the loaded matches they hold, then by their newest
+// match. Any refusal (501, an agent token, an older Control) or failure
+// leaves the metadata results alone.
+import { z } from "zod";
+import { read } from "../api/client";
+import { transcriptSearchEnabled } from "../app-path";
+import { sessionKey, sessionRow, type SessionRow } from "./data";
+import type { ListFilters, SessionPage } from "./api";
+
+/** Matches read per search: relay-control's maximum. */
+export const TRANSCRIPT_SEARCH_LIMIT = 50;
+const EXCERPT_CHARS = 160;
+
+const matchSchema = z
+  .object({
+    eventId: z.string().min(1),
+    ts: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+    sessionId: z.string().min(1),
+    source: z.string().min(1),
+    content: z.string().nullish(),
+    taskTitle: z.string().nullish(),
+    projectId: z.string().nullish(),
+  })
+  .passthrough();
+const searchSchema = z.object({ matches: z.array(z.unknown()) });
+
+export type TranscriptHit = {
+  sessionId: string;
+  source: string;
+  /** Matching events among those loaded. */
+  hits: number;
+  /** The newest match's time. */
+  lastTs: string;
+  excerpt: string | null;
+  taskTitle: string | null;
+  projectId: string | null;
+};
+
+/** One line around the first query word found, whitespace collapsed. */
+export function matchExcerpt(content: string, q: string): string | null {
+  const textValue = content.replace(/\s+/g, " ").trim();
+  if (!textValue) return null;
+  const lower = textValue.toLowerCase();
+  const words = q.toLowerCase().split(/\s+/).map((word) => word.replace(/^"|"$/g, "")).filter(Boolean);
+  const phrase = words.join(" ");
+  const at = [phrase, ...words].map((word) => lower.indexOf(word)).find((index) => index >= 0) ?? 0;
+  const start = Math.max(0, at - Math.floor(EXCERPT_CHARS / 3));
+  const end = Math.min(textValue.length, start + EXCERPT_CHARS);
+  return `${start > 0 ? "…" : ""}${textValue.slice(start, end).trim()}${end < textValue.length ? "…" : ""}`;
+}
+
+/** Matches grouped by session, most matches first, then the newest match. */
+export function rankTranscriptHits(matches: unknown[], q: string): TranscriptHit[] {
+  const sessions = new Map<string, TranscriptHit>();
+  for (const value of matches) {
+    const parsed = matchSchema.safeParse(value);
+    if (!parsed.success) continue;
+    const match = parsed.data;
+    const key = sessionKey(match);
+    const current = sessions.get(key);
+    if (current) {
+      current.hits += 1;
+      if (Date.parse(match.ts) > Date.parse(current.lastTs)) current.lastTs = match.ts;
+      current.excerpt ??= match.content ? matchExcerpt(match.content, q) : null;
+      current.taskTitle ??= match.taskTitle || null;
+      current.projectId ??= match.projectId || null;
+      continue;
+    }
+    sessions.set(key, {
+      sessionId: match.sessionId,
+      source: match.source,
+      hits: 1,
+      lastTs: match.ts,
+      excerpt: match.content ? matchExcerpt(match.content, q) : null,
+      taskTitle: match.taskTitle || null,
+      projectId: match.projectId || null,
+    });
+  }
+  return [...sessions.values()].sort(
+    (a, b) => b.hits - a.hits || Date.parse(b.lastTs) - Date.parse(a.lastTs),
+  );
+}
+
+/**
+ * Transcript matches for a list query, or null when transcript search is off
+ * here, not applicable (no text, an agent filter) or unavailable.
+ */
+export async function searchTranscripts(
+  workspace: string,
+  filters: ListFilters,
+  signal: AbortSignal,
+): Promise<TranscriptHit[] | null> {
+  const q = filters.q?.trim();
+  if (!transcriptSearchEnabled() || !q || filters.agent) return null;
+  const params = new URLSearchParams({ q, limit: String(TRANSCRIPT_SEARCH_LIMIT) });
+  for (const name of ["source", "project", "since", "until"] as const) {
+    const value = filters[name];
+    if (value) params.set(name, value);
+  }
+  try {
+    const body = searchSchema.safeParse(
+      await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, signal),
+    );
+    return body.success ? rankTranscriptHits(body.data.matches, q) : null;
+  } catch {
+    // 501 (no transcript search on this backend), a refused token, a network
+    // failure or a signed-out read: the metadata list reports what matters.
+    return null;
+  }
+}
+
+function hitRow(hit: TranscriptHit): SessionRow {
+  return sessionRow({
+    sessionId: hit.sessionId,
+    source: hit.source,
+    taskTitle: hit.taskTitle,
+    projectId: hit.projectId,
+    project: hit.projectId ? { name: hit.projectId } : null,
+    lastTs: hit.lastTs,
+    search: { snippet: hit.excerpt, matchedBy: ["transcript"] },
+  });
+}
+
+/**
+ * The union of a metadata page and transcript matches, one row per session:
+ * transcript matches first in their ranked order (the metadata row when the
+ * page has it, with the matched excerpt), then the remaining metadata rows in
+ * their own order.
+ */
+export function mergeTranscriptHits(page: SessionPage, hits: TranscriptHit[]): SessionPage {
+  if (!hits.length) return page;
+  const byKey = new Map(page.items.map((row) => [sessionKey(row), row]));
+  const ranked = hits.map((hit) => {
+    const row = byKey.get(sessionKey(hit));
+    if (!row) return hitRow(hit);
+    return {
+      ...row,
+      search: {
+        snippet: hit.excerpt ?? row.search?.snippet ?? null,
+        matchedBy: [...new Set([...(row.search?.matchedBy ?? []), "transcript"])],
+      },
+    };
+  });
+  const rankedKeys = new Set(hits.map(sessionKey));
+  return {
+    ...page,
+    items: [...ranked, ...page.items.filter((row) => !rankedKeys.has(sessionKey(row)))],
+  };
+}

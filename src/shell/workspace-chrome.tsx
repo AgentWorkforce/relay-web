@@ -21,8 +21,10 @@ import {
   Settings2,
   X,
   Compass,
+  Inbox,
+  LayoutList,
 } from "lucide-react";
-import { appPath } from "../app-path";
+import { appPath, approvalsViewEnabled, operatorViewEnabled } from "../app-path";
 import { fetchLoginConfig } from "../sign-in/api";
 import { BrandLockup } from "./brand";
 import { branding } from "./branding";
@@ -273,6 +275,12 @@ export function WorkspaceChrome({
   const lockupBrand = coBrand ? { ...brand, logo: null, custom: false } : brand;
   const views: ViewLink[] = [
     { href: appPath(), label: "Sessions", icon: SessionsIcon, rail: "Agents" },
+    ...(operatorViewEnabled()
+      ? [{ href: "#/operator", label: "Operator", icon: LayoutList, rail: "Agents" as const }]
+      : []),
+    ...(approvalsViewEnabled()
+      ? [{ href: "#/approvals", label: "Needs your input", icon: Inbox, rail: "Agents" as const }]
+      : []),
     ...(capabilities.flows
       ? [
           {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SessionView } from "./SessionView";
 import { SessionModelSummary, sessionModelSummary } from "./model-summary";
@@ -107,7 +107,7 @@ it("reveals the transcript and overview while an optional summary is pending", a
       }),
   );
   render(
-    <SessionView workspaceId="w" sessionId="s" source="codex" event={null} />,
+    <SessionView accountId="account-a" workspaceId="w" sessionId="s" source="codex" event={null} />,
   );
   await screen.findByText("Transcript remains usable");
   fireEvent.click(screen.getByRole("button", { name: "Details" }));
@@ -124,7 +124,7 @@ it("reveals the transcript and overview while an optional summary is pending", a
 it("keeps a summary failure separate from the transcript", async () => {
   history(async () => new Response("unavailable", { status: 502 }));
   render(
-    <SessionView workspaceId="w" sessionId="s" source="codex" event={null} />,
+    <SessionView accountId="account-a" workspaceId="w" sessionId="s" source="codex" event={null} />,
   );
   await screen.findByText("Transcript remains usable");
   fireEvent.click(screen.getByRole("button", { name: "Details" }));
@@ -147,6 +147,7 @@ it("discards an old workspace's pending summary after navigation", async () => {
   );
   const { rerender } = render(
     <SessionView
+      accountId="account-a"
       workspaceId="old-workspace"
       sessionId="s"
       source="codex"
@@ -156,6 +157,7 @@ it("discards an old workspace's pending summary after navigation", async () => {
   await screen.findByText("Transcript remains usable");
   rerender(
     <SessionView
+      accountId="account-a"
       workspaceId="new-workspace"
       sessionId="s"
       source="codex"
@@ -174,7 +176,7 @@ it("keeps visualizations and conversation usable while the independently loaded 
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionVisualizations: true };
   let finish!: (response: Response) => void;
   history(() => new Promise<Response>((resolve) => { finish = resolve; }));
-  render(<SessionView workspaceId="w" sessionId="s" source="codex" event={null} />);
+  render(<SessionView accountId="account-a" workspaceId="w" sessionId="s" source="codex" event={null} />);
   expect(await screen.findByRole("button", { name: "Timeline", pressed: true })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Details" }));
   expect(screen.getByRole("heading", { name: "Session overview" })).toBeVisible();
@@ -187,4 +189,33 @@ it("keeps visualizations and conversation usable while the independently loaded 
   fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
   expect(await screen.findByText("Transcript remains usable")).toBeVisible();
   expect(screen.getByText(ready.summary)).toBeVisible();
+});
+
+
+it("shows an asynchronously recorded summary after a completed empty read without reloading the transcript", async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  let reads = 0;
+  history(async () => Response.json({ summary: ++reads === 1
+    ? { status: "empty", kind: "short", state: null }
+    : ready }));
+  try {
+    render(<SessionView accountId="account-a" workspaceId="w" sessionId="s" source="codex" event={null} />);
+    await act(async () => {});
+    expect(screen.getByText("Transcript remains usable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("No summary yet")).toBeVisible();
+    const fetcher = vi.mocked(fetch);
+    const eventReads = () => fetcher.mock.calls.filter(([url]) => String(url).includes("/events?")).length;
+    expect(eventReads()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByText(ready.summary)).toBeVisible();
+    expect(reads).toBe(2);
+    expect(eventReads()).toBe(1);
+    expect(document.querySelector("time[datetime='2026-11-05T05:01:00Z']")).toBeInTheDocument();
+  } finally {
+    cleanup();
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
 });

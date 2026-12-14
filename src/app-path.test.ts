@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { appPath, loginHref, serverLoginHref, sessionVisualizationsEnabled, sessionAgentNamesEnabled } from "./app-path";
+import { appPath, loginHref, serverLoginHref, sessionVisualizationsEnabled, sessionAgentNamesEnabled, operatorViewEnabled, approvalsViewEnabled } from "./app-path";
 
 afterEach(() => {
   delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
@@ -46,4 +46,28 @@ it("enables recorded-agent requests only for the operator's strict runtime boole
   expect(sessionAgentNamesEnabled()).toBe(false);
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionAgentNames: true };
   expect(sessionAgentNamesEnabled()).toBe(true);
+});
+
+it("keeps the Operator view on hosted builds; a published runtime config shows it only on a literal true", () => {
+  expect(operatorViewEnabled()).toBe(true);
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: true };
+  expect(operatorViewEnabled()).toBe(true);
+  for (const value of [false, "true", "false", null, 1, undefined]) {
+    window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: value };
+    expect(operatorViewEnabled()).toBe(false);
+  }
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/" };
+  expect(operatorViewEnabled()).toBe(false);
+});
+
+it("keeps the Needs your input view on hosted builds; a published runtime config shows it only on a literal true", () => {
+  expect(approvalsViewEnabled()).toBe(true);
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { approvalsView: true };
+  expect(approvalsViewEnabled()).toBe(true);
+  for (const value of [false, "true", "false", null, 1, undefined]) {
+    window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { approvalsView: value };
+    expect(approvalsViewEnabled()).toBe(false);
+  }
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: true };
+  expect(approvalsViewEnabled()).toBe(false);
 });

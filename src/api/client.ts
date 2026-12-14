@@ -1,3 +1,4 @@
+import { normalizeReadCoverage } from "./read-coverage";
 import { accountSchema, sessionsSchema } from "./contracts";
 export class SignedOut extends Error {}
 /** A refused read; `code` is the server's reason, for callers that explain it. */
@@ -6,11 +7,21 @@ export class ReadError extends Error {
     message: string,
     readonly code: string | null,
     readonly status?: number,
+    /** How long the server asked callers to wait before reading again (Retry-After). */
+    readonly retryAfterMs: number | null = null,
   ) {
     super(message);
   }
 }
-export async function read(path: string, signal: AbortSignal) {
+/** A Retry-After value (delay seconds or an HTTP date) in milliseconds, or null. */
+export function retryAfterMs(header: string | null, now = Date.now()): number | null {
+  const value = header?.trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+export async function read(path: string, signal: AbortSignal, options: { coverage?: true } = {}) {
   const response = await fetch(`/cloud/api${path}`, {
     signal,
     credentials: "same-origin",
@@ -26,9 +37,11 @@ export async function read(path: string, signal: AbortSignal) {
       "Couldn’t load your sessions. Please try again.",
       typeof code === "string" ? code : null,
       response.status,
+      retryAfterMs(response.headers.get("Retry-After")),
     );
   }
-  return response.json();
+  const body = await response.json();
+  return options.coverage ? normalizeReadCoverage(body, response.headers.get("X-Sessions-Read-Incomplete")) : body;
 }
 export async function getAccount(signal: AbortSignal) {
   const body = await read("/auth/session?renew=0", signal);
@@ -46,6 +59,7 @@ export async function getSessions(
     await read(
       `/v1/workspaces/${encodeURIComponent(workspace)}/sessions?${query}`,
       signal,
+      { coverage: true },
     ),
   );
   if (page.error)

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Dashboard } from "./dashboard";
+import { OperatorPage } from "./operator/operator-page";
 import { FlowsApp, parseFlowsRoute } from "./flows/flows-app";
 import { Settings } from "./admin/settings";
 import { USAGE_RANGES, type UsageRange } from "./admin/usage";
 import { isDownloadsPath } from "./admin/downloads";
-import { appPath } from "./app-path";
+import { appPath, approvalsViewEnabled, operatorViewEnabled } from "./app-path";
 import { DevicePage } from "./device/DevicePage";
 import { userCodeFromHash } from "./device/api";
 import { SignInPage } from "./sign-in/SignInPage";
@@ -12,6 +13,9 @@ import { signInRoute } from "./sign-in/api";
 import { parseRoute } from "./sessions/route";
 import { Shell } from "./shell/shell";
 import { ChiefPage } from "./chief/chief-page";
+import { ApprovalRequestPage } from "./approvals/ApprovalRequestPage";
+import { InboxPage } from "./approvals/InboxPage";
+import { approvalRoute } from "./approvals/api";
 import {
   ProductCapabilitiesProvider,
   ProductFeature,
@@ -35,14 +39,32 @@ function isDownloadsLink(hash: string): boolean {
   return hash === "#/downloads" || (!hash && isDownloadsPath(window.location.pathname));
 }
 
+/** `#/operator` or `#/approvals` (with or without a query) while that view is off. */
+function isHiddenViewLink(hash: string): boolean {
+  const feature = hash.split("?")[0] ?? hash;
+  return (
+    (feature === "#/operator" && !operatorViewEnabled()) ||
+    (feature === "#/approvals" && !approvalsViewEnabled())
+  );
+}
+
 /**
  * The location's hash, after rewriting a retired Downloads link to its new
  * home (replaceState, so history stays clean). Every read goes through here,
  * so following the same old link again is rewritten again.
  */
-function currentHash(): string {
+function currentHash(notify = false): string {
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
+  }
+  // A view that is off (self-host default: Operator, Needs your input): its
+  // link lands on Sessions.
+  // Dropping the query too: a session detail's `?session=` must not survive.
+  // Views that route on the query (Dashboard) re-read it on popstate; never
+  // dispatched during render (the initial read needs no notice).
+  if (isHiddenViewLink(window.location.hash)) {
+    window.history.replaceState(window.history.state, "", appPath());
+    if (notify) window.dispatchEvent(new PopStateEvent("popstate"));
   }
   return window.location.hash;
 }
@@ -53,6 +75,10 @@ function route(hash: string) {
   if (isDownloadsLink(hash))
     return { page: "settings" as const, path: "", section: "workspace" };
   const featureHash = hash.split("?")[0] ?? hash;
+  if (featureHash === "#/operator" && operatorViewEnabled())
+    return { page: "operator" as const, path: "", section: "" };
+  if (featureHash === "#/approvals" && approvalsViewEnabled())
+    return { page: "approvals" as const, path: "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
   // Device approval (relaycontrol redirects verification_uri here).
@@ -82,6 +108,10 @@ function route(hash: string) {
 
 /** Hosted workspaceSection(): the rail and default topbar heading per route. */
 function chrome(current: ReturnType<typeof route>) {
+  if (current.page === "operator")
+    return { rail: "Agents" as const, label: "Operator" };
+  if (current.page === "approvals")
+    return { rail: "Agents" as const, label: "Needs your input" };
   if (current.page === "chief")
     return { rail: "Chief" as const, label: "Chief" };
   if (current.page === "flows") {
@@ -115,7 +145,7 @@ export function App() {
   const [, setSearch] = useState(() => window.location.search);
   useEffect(() => {
     const update = () => {
-      setHash(currentHash());
+      setHash(currentHash(true));
       setSearch(window.location.search);
     };
     window.addEventListener("hashchange", update);
@@ -127,6 +157,17 @@ export function App() {
   }, []);
   const signIn = signInRoute(hash);
   if (signIn) return <SignInPage key={signIn.next} {...signIn} />;
+  // The approve link relay-control hands out is a path, not a hash route:
+  // `/dashboard/approvals/<id>?workspace=<ws>` (nginx serves the SPA for it).
+  const approval = hash ? null : approvalRoute(window.location);
+  if (approval)
+    return (
+      <ApprovalRequestPage
+        key={`${approval.requestId}:${approval.workspace ?? ""}`}
+        requestId={approval.requestId}
+        workspace={approval.workspace}
+      />
+    );
   const current = route(hash);
   if (current.page === "device") {
     const code = userCodeFromHash(hash);
@@ -136,7 +177,8 @@ export function App() {
   const { rail, label } = chrome(current);
   return (
     <ProductCapabilitiesProvider>
-      <Shell rail={rail} label={label}>
+      {/* Operator has no page-view analytics value yet; it is not counted as Sessions. */}
+      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" ? { page: null } : {})}>
         {current.page === "chief" && (
           <ProductFeature feature="chief">
             <ChiefPage path={current.path} />
@@ -154,6 +196,8 @@ export function App() {
             days={"days" in current ? current.days : undefined}
           />
         )}
+        {current.page === "operator" && <OperatorPage />}
+        {current.page === "approvals" && <InboxPage />}
         {current.page === "sessions" && <Dashboard />}
       </Shell>
     </ProductCapabilitiesProvider>

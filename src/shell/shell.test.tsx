@@ -63,7 +63,7 @@ it("marks the current rail and keeps hosted-only views out", () => {
     <WorkspaceChrome
       rail="Flows"
       label="Flows"
-      capabilities={{ flows: true, chief: false, relayfile: false, usage: false, usage_people: false, session_delete: false, session_access: false }}
+      capabilities={{ flows: true, chief: false, relayfile: false, usage: false, usage_people: false, session_delete: false, session_delete_own: false, session_access: false }}
     >
       <p>content</p>
     </WorkspaceChrome>,
@@ -90,7 +90,7 @@ it("marks only the open agents view when sessions and messages share a rail", ()
     <WorkspaceChrome
       rail="Agents"
       label={label}
-      capabilities={{ flows: true, chief: false, relayfile: false, usage: false, usage_people: false, session_delete: false, session_access: false }}
+      capabilities={{ flows: true, chief: false, relayfile: false, usage: false, usage_people: false, session_delete: false, session_delete_own: false, session_access: false }}
     >
       <p>content</p>
     </WorkspaceChrome>
@@ -100,6 +100,50 @@ it("marks only the open agents view when sessions and messages share a rail", ()
   expect(within(views).getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
   expect(within(views).queryByRole("link", { name: "Messages" })).toBeNull();
   expect(within(views).getByRole("link", { name: "Flows" })).not.toHaveAttribute("aria-current");
+});
+
+it("shows the Operator view link unless runtime config turns it off", () => {
+  const chrome = () => (
+    <WorkspaceChrome rail="Agents" label="Sessions">
+      <p>content</p>
+    </WorkspaceChrome>
+  );
+  try {
+    const hosted = render(chrome());
+    expect(
+      within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("link", { name: "Operator" }),
+    ).toHaveAttribute("href", "#/operator");
+    hosted.unmount();
+    window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+    render(chrome());
+    const views = screen.getByRole("navigation", { name: "Workspace views" });
+    expect(within(views).queryByRole("link", { name: "Operator" })).toBeNull();
+    expect(within(views).getByRole("link", { name: "Sessions" })).toBeInTheDocument();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("shows the Needs your input link unless runtime config turns it off", () => {
+  const chrome = () => (
+    <WorkspaceChrome rail="Agents" label="Sessions">
+      <p>content</p>
+    </WorkspaceChrome>
+  );
+  try {
+    const hosted = render(chrome());
+    expect(
+      within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("link", { name: "Needs your input" }),
+    ).toHaveAttribute("href", "#/approvals");
+    hosted.unmount();
+    window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: true };
+    render(chrome());
+    const views = screen.getByRole("navigation", { name: "Workspace views" });
+    expect(within(views).queryByRole("link", { name: "Needs your input" })).toBeNull();
+    expect(within(views).getByRole("link", { name: "Operator" })).toBeInTheDocument();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
 });
 
 it("lets pages replace the heading and fill the sidebar", () => {

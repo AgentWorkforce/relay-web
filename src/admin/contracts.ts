@@ -49,10 +49,45 @@ export const factoryBoundSessionSchema = z.object({
   agent: z.object({ name: z.string(), id: z.string().nullable() }),
 });
 
+// relaycontrol's erasure receipt (the pipeline's cut-1 contract,
+// src/session-erase/receipt.ts). Unknown keys are stripped, so older receipts
+// (no verification fields) parse. The UI reads `status` and `unreadable`;
+// `erasureOutcome` also reads `verificationClass` and `legacyResidual` (never
+// show a legacy-unverified erase as verified), and the unverified warning shows
+// `requestId`. An unknown `verificationClass` is refused, as the contract
+// requires: it must never be shown as a verified erase. Re-check (sweep)
+// metadata, artifact states and other receipt fields are not modelled.
 export const sessionErasureSchema = z.object({
-  status: z.enum(["in_progress", "completed", "failed"]),
+  // erased_unverified is terminal: current data is erased, but older
+  // background data cannot be proven removed. It never becomes completed.
+  status: z.enum(["in_progress", "completed", "failed", "erased_unverified"]),
   unreadable: z.boolean(),
+  /** Omitted on a zero-worker install (an explicit null is refused); "verified" is reserved (cut 2). */
+  verificationClass: z.enum(["legacy_unverified", "verified"]).optional(),
+  /** "unverified" on erased_unverified receipts. */
+  legacyResidual: z.string().nullable().optional(),
+  /** Stable id of this erase, for support follow-up. */
+  requestId: z.string().nullable().optional(),
 });
+export type SessionErasure = z.infer<typeof sessionErasureSchema>;
+
+/** The one place a receipt maps to what the operator is shown. */
+export type ErasureOutcome = "erased" | "erased_unverified" | "failed" | "pending";
+export function erasureOutcome(receipt: SessionErasure): ErasureOutcome {
+  switch (receipt.status) {
+    case "completed":
+      // Never show a legacy-unverified erase as verified, even if a receipt says completed.
+      return receipt.verificationClass === "legacy_unverified" || receipt.legacyResidual === "unverified"
+        ? "erased_unverified"
+        : "erased";
+    case "erased_unverified":
+      return "erased_unverified";
+    case "failed":
+      return "failed";
+    case "in_progress":
+      return "pending";
+  }
+}
 
 export const envVarSchema = z.object({
   name: z.string(),
@@ -137,11 +172,28 @@ export const signInMethodsSchema = z.object({
     .object({ displayName: z.string(), allowedDomains: z.array(z.string()) })
     .nullable(),
   emailLink: z.boolean(),
+  // Optional: an older relaycontrol does not send these.
+  password: z.boolean().optional(),
+  passwordSelfService: z.boolean().optional(),
+  /** An invite link lets its address choose a first password, no email. */
+  invitePasswordSetup: z.boolean().optional(),
+  /** Owners and admins can create a copyable password reset link for a member. */
+  passwordResetLinks: z.boolean().optional(),
+  /** POST /v1/me/password: a signed-in person changes their own password. */
+  passwordChange: z.boolean().optional(),
   inviteEmail: z.boolean(),
   autoJoinDomains: z.array(z.string()),
   inviteTtlHours: z.number(),
 });
 export type SignInMethods = z.infer<typeof signInMethodsSchema>;
+/** A single-use password reset link for a member, returned once (no email). */
+export const passwordResetLinkSchema = z.object({
+  userId: z.string(),
+  email: z.string(),
+  resetUrl: z.string(),
+  expiresAt: z.string(),
+});
+export type PasswordResetLink = z.infer<typeof passwordResetLinkSchema>;
 
 export const workspaceSchema = z.object({
   id: z.string(),
@@ -459,6 +511,10 @@ export const capturePolicySchema = z.object({
   version: z.literal(1),
   revision: z.number().int().positive(),
   settings: captureSettingsSchema,
+  // Keys of `settings` the server filled in with a default rather than read
+  // from storage (an operator upload_control with no window serves 900 s).
+  // Shown as not set; absent from older relay-control builds.
+  defaulted: z.array(z.string()).optional(),
 });
 export type CapturePolicy = z.infer<typeof capturePolicySchema>;
 
@@ -500,12 +556,24 @@ export const delegateGrantSchema = z.object({
   grant_id: z.string(),
   owner_id: z.string(),
   delegate_agent_id: z.string(),
-  scopes: z.array(z.object({ class: z.string(), targets: z.array(z.string()) })),
+  // A system grant's scopes follow its binding: `ops` limits pr_ops, `conditions` must hold, empty targets mean everything I own.
+  scopes: z.array(z.object({
+    class: z.string(),
+    targets: z.array(z.string()),
+    ops: z.array(z.string()).optional(),
+    conditions: z.array(z.object({ type: z.string() })).optional(),
+  })),
   require_tier_o: z.array(z.string()),
   expires_at: z.string(),
   status: z.string(),
   /** Set on a grant the owner's trust rule created: it covers every class the policy allows, with `scopes: []`. */
   trust_rule_id: z.string().nullable().optional(),
+  /** `approver` for a granted approver: those are listed and revoked in the Approvers section, not under Explicit grants. */
+  kind: z.string().optional(),
+  /** An approver's pinned Relay address. */
+  delegate_address: z.string().nullable().optional(),
+  /** The GitHub logins an approver acts as; it never approves a change one of them made. */
+  github_logins: z.array(z.string()).optional(),
 });
 export type DelegateGrant = z.infer<typeof delegateGrantSchema>;
 export const delegateGrantsSchema = z.object({ grants: z.array(delegateGrantSchema) });
@@ -520,28 +588,123 @@ export type DelegateClaim = z.infer<typeof delegateClaimSchema>;
 export const revokedGrantsSchema = z.object({ revoked: z.array(z.string()) });
 
 /**
- * relay-control GET|PUT|DELETE /workspaces/{id}/delegates/trust-rule (the
- * twin of Cloud's route): the caller's own set-once trust rule, the agents it
- * covers now with the root they were proven through, and the bots whose own
- * grant wins over it.
+ * Delegation bindings, groups and roles (v1 contract: GET delegates/roles,
+ * GET|POST|PATCH|DELETE delegates/bindings, delegates/groups, GET
+ * delegates/agents). A binding is a trust-rule row: who (a principal) has
+ * which role, on what, until when.
  */
-export const trustRuleSchema = z.object({
-  trust_rule_id: z.string(),
-  created_at: z.string(),
+export const presetSchema = z.object({
+  role: z.string(),
+  label: z.string(),
+  description: z.string(),
+  classes: z.array(z.string()),
+  require_tier_o: z.array(z.string()),
+  pr_ops_limit: z.array(z.string()).nullable(),
+  /** Conditions a class needs (merge: ci_green, mergeable); relay-control cannot read GitHub, so it refuses them (fail closed). */
+  required_conditions: z.record(z.string(), z.array(z.object({ type: z.string() }))).optional(),
 });
-export const trustRuleStateSchema = z.object({
-  rule: trustRuleSchema.nullable(),
-  covered: z.array(z.object({
-    grant_id: z.string(),
-    delegate_agent_id: z.string(),
-    root_kind: z.enum(["claim", "connector"]).nullable(),
-    connector: z.string().nullable(),
-    root_agent_id: z.string().nullable(),
-    launched_by: z.string().nullable(),
-    hops: z.number().int().nonnegative(),
-  })).default([]),
-  shadowed: z.array(z.object({ grant_id: z.string(), delegate_agent_id: z.string() })).default([]),
+export type Preset = z.infer<typeof presetSchema>;
+/**
+ * Plain names for the action classes, used only when GET roles lists a class without a description
+ * (the routes answer `classes` as bare names). Server descriptions win.
+ */
+export const CLASS_NAMES: Record<string, string> = {
+  merge: "Merge pull requests once checks pass",
+  pr_ops: "Routine pull request work",
+  external_comms: "Reply and post updates (Slack, email)",
+  deploy: "Deploy",
+  release: "Publish releases",
+  destructive: "Delete branches or data",
+  secret_change: "Change secrets and access",
+  spend: "Spend money",
+  prompt_approval: "Answer permission prompts",
+  config_change: "Change an agent's own settings",
+};
+export const rolesInfoSchema = z.object({
+  presets: z.array(presetSchema),
+  classes: z.array(z.union([
+    z.object({ class: z.string(), description: z.string() }),
+    z.string().transform((name) => ({ class: name, description: CLASS_NAMES[name] ?? name })),
+  ])),
+  pr_ops_ops: z.array(z.string()).default([]),
+  principal_kinds: z.array(z.string()).optional(),
+  connector_kinds: z.array(z.string()).optional(),
+  required_condition_types: z.array(z.string()).optional(),
 });
-export type TrustRuleState = z.infer<typeof trustRuleStateSchema>;
-export type TrustRuleCovered = TrustRuleState["covered"][number];
-export const trustRulePutSchema = z.object({ rule: trustRuleSchema });
+export type RolesInfo = z.infer<typeof rolesInfoSchema>;
+export const principalKindSchema = z.enum(["relay_agents", "connector_kind", "group", "agent", "all_agents"]);
+export type PrincipalKind = z.infer<typeof principalKindSchema>;
+export const bindingSchema = z.object({
+  binding_id: z.string(),
+  owner_id: z.string(),
+  principal: z.object({ kind: principalKindSchema, ref: z.string().nullable(), name: z.string() }),
+  role: z.string(),
+  classes: z.array(z.string()).default([]),
+  require_tier_o: z.array(z.string()).default([]),
+  pr_ops_limit: z.array(z.string()).nullable().default(null),
+  targets: z.array(z.string()).nullable().default(null),
+  expires_at: z.string().nullable().default(null),
+  covered: z.number().int().nonnegative().default(0),
+  clipped_by_policy: z.array(z.string()).default([]),
+  /** Conditions a class needs (merge: ci_green, mergeable); absent from an older server's view. */
+  required_conditions: z.record(z.string(), z.array(z.object({ type: z.string() }))).nullable().optional(),
+});
+export type Binding = z.infer<typeof bindingSchema>;
+export const recommendationSchema = z.object({
+  principal: z.object({ kind: principalKindSchema, ref: z.string().nullable().optional() }),
+  role: z.string(),
+  label: z.string(),
+  /** Set while a rule from before roles is live: applying converts it (PATCH to the role) instead of adding a row. */
+  binding_id: z.string().nullable().optional(),
+}).nullable();
+export type Recommendation = z.infer<typeof recommendationSchema>;
+export const bindingsSchema = z.object({ bindings: z.array(bindingSchema), recommendation: recommendationSchema.default(null) });
+export const bindingWriteSchema = z.object({
+  binding: bindingSchema.optional(),
+  bindings: z.array(bindingSchema).optional(),
+  skipped: z.array(z.object({ workspace_id: z.string(), reason: z.string() })).default([]),
+});
+export const delegationGroupSchema = z.object({
+  group_id: z.string(),
+  kind: z.enum(["builtin", "custom"]),
+  name: z.string(),
+  // Built-in groups answer null (membership follows the connected agents); `proven` is null while messaging is down.
+  // A member's name is null when it can't be proven (a disconnected connector): show its id.
+  members: z.array(z.object({ agent_id: z.string(), name: z.string().nullable(), proven: z.boolean().nullable(), added_at: z.string().nullable() })).nullable(),
+});
+export type DelegationGroup = z.infer<typeof delegationGroupSchema>;
+export const delegationGroupsSchema = z.object({ groups: z.array(delegationGroupSchema) });
+export const delegationAgentSchema = z.object({
+  agent_id: z.string(),
+  name: z.string(),
+  root_kind: z.enum(["claim", "connector"]),
+  connector: z.string().nullable(),
+  spawned: z.boolean(),
+  launched_by: z.string().nullable(),
+  groups: z.array(z.string()),
+  // A proven agent with no applicable setting has no role (or no effective block at all): no access.
+  effective: z
+    .object({
+      binding_id: z.string().nullable(),
+      role: z.string().nullable(),
+      source: z.string(),
+      grant_id: z.string().nullable(),
+    })
+    .nullable()
+    .transform((effective) => effective ?? { binding_id: null, role: null, source: "none", grant_id: null }),
+});
+export type DelegationAgent = z.infer<typeof delegationAgentSchema>;
+export const delegationAgentsSchema = z.object({ agents: z.array(delegationAgentSchema) });
+/**
+ * Cloud's GET delegates/approver-candidates: the caller's agents an approver can be pinned to, at this
+ * address; `approver_candidates_partial` when some agents couldn't be checked. relay-control has no such
+ * route (it answers 404).
+ */
+export const approverCandidateSchema = z.object({ agent_id: z.string(), name: z.string(), address: z.string() });
+export type ApproverCandidate = z.infer<typeof approverCandidateSchema>;
+export const approverCandidatesSchema = z.object({
+  approver_candidates: z.array(approverCandidateSchema),
+  approver_candidates_partial: z.boolean().optional(),
+  /** The repositories an approver can be granted for here (connected, with an approver allow-list); null when unreadable. */
+  approver_repositories: z.array(z.string()).nullable().optional(),
+});

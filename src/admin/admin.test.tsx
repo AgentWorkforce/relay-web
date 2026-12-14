@@ -296,7 +296,12 @@ it("members section lets admins change roles and remove others", async () => {
   );
 });
 
-function inviteFakes(options: { inviteEmail: boolean; delivery: string }) {
+function inviteFakes(options: {
+  inviteEmail: boolean;
+  delivery: string;
+  /** relaycontrol serves invite set-password and member reset links. */
+  passwordLinks?: boolean;
+}) {
   let invites: Array<Record<string, unknown>> = [
     {
       id: "i1",
@@ -317,6 +322,20 @@ function inviteFakes(options: { inviteEmail: boolean; delivery: string }) {
           inviteEmail: options.inviteEmail,
           autoJoinDomains: [],
           inviteTtlHours: 168,
+          ...(options.passwordLinks
+            ? { password: true, passwordSelfService: false, invitePasswordSetup: true, passwordResetLinks: true }
+            : {}),
+        },
+      };
+    const resetLink = /^\/cloud\/api\/v1\/organizations\/o1\/memberships\/([^/]+)\/password-reset-link$/.exec(call.path);
+    if (resetLink && call.method === "POST")
+      return {
+        status: 201,
+        body: {
+          userId: resetLink[1],
+          email: resetLink[1] === "u2" ? "b@acme.test" : "me@acme.test",
+          resetUrl: "https://relay.acme.test/login/password/reset#token=sh_pr_reset_link_aaaaaaaaaaaaaaaa",
+          expiresAt: "2026-11-03T00:30:00.000Z",
         },
       };
     if (
@@ -620,6 +639,56 @@ it("the retired #/downloads link lands on Settings > Workspace with the download
   await waitFor(() => expect(window.location.hash).toBe("#/settings/workspace"));
 });
 
+it("#/operator lands on Sessions while the Operator view is off, and never reads its data", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  try {
+    window.location.hash = "#/operator";
+    render(<App />);
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(await screen.findByRole("heading", { name: "Sessions" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Operator" })).toBeNull();
+    expect(screen.queryByText(/Could not load recorded work/)).toBeNull();
+    // Following the link again (or with a query) is rewritten again.
+    window.location.hash = "#/operator?tab=usage";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    // The Operator view's own reads: its dated session list and daily activity.
+    expect(calls.some((call) => /[?&](since|until)=/.test(call.path))).toBe(false);
+    expect(calls.some((call) => call.path.includes("/sessions/activity"))).toBe(false);
+    expect(screen.queryByText(/Loading recorded work|Loading your workspace/)).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("a hidden #/operator link from a session detail drops the session query and tells query-routed views", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  window.history.replaceState(null, "", "/?session=s1&source=cli");
+  const seen: string[] = [];
+  // Dashboard routes on the query and re-reads it on popstate.
+  const onPop = () => seen.push(window.location.search);
+  window.addEventListener("popstate", onPop);
+  try {
+    render(<App />);
+    window.location.hash = "#/operator";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(window.location.search).toBe("");
+    // The browser's own popstate for the hash change still sees the old query;
+    // the last one a query-routed view reads is the list.
+    await waitFor(() => expect(seen.at(-1)).toBe(""));
+  } finally {
+    window.removeEventListener("popstate", onPop);
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("#/operator still opens the Operator view when runtime config leaves it on", async () => {
+  window.location.hash = "#/operator";
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Operator" })).toBeInTheDocument();
+  expect(window.location.hash).toBe("#/operator");
+});
+
 it("organization rename sends the trimmed name and reports the result", async () => {
   extra = (call) =>
     call.method === "PATCH" && call.path === "/cloud/api/v1/organizations/o1"
@@ -766,4 +835,59 @@ it("keeps the invite backdrop out of navigation while pointer dismissal restores
   fireEvent.click(within(reopened).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(document.activeElement).toBe(opener);
+});
+
+it("without working email the invite notice says the link sets a password, and owners create a member reset link", async () => {
+  inviteFakes({ inviteEmail: true, delivery: "failed", passwordLinks: true });
+  render(<Settings section="members" />);
+  await screen.findByTestId("invite-old@acme.test");
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByPlaceholderText("colleague@example.com"), {
+    target: { value: "new@acme.test" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  expect(
+    await screen.findByText(
+      /the email could not be sent.*They open it and choose their own password; no email is needed\./,
+    ),
+  ).toBeInTheDocument();
+
+  // The owner creates a reset link for the member; it is shown once to copy.
+  const bea = screen.getByTestId("member-b@acme.test");
+  fireEvent.click(within(bea).getByRole("button", { name: "Reset link" }));
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.path === "/cloud/api/v1/organizations/o1/memberships/u2/password-reset-link",
+      ),
+    ).toBe(true),
+  );
+  expect(await screen.findByText(/Password reset link for b@acme.test/)).toBeInTheDocument();
+  expect(screen.getByText(/expires in 30 minutes, and using it signs them out everywhere/)).toBeInTheDocument();
+  expect(
+    screen.getByText("https://relay.acme.test/login/password/reset#token=sh_pr_reset_link_aaaaaaaaaaaaaaaa"),
+  ).toBeInTheDocument();
+  const resetNotice = screen.getByText(/Password reset link for/).closest<HTMLElement>('[role="status"]')!;
+  fireEvent.click(within(resetNotice).getByRole("button", { name: "Done" }));
+  expect(screen.queryByText(/Password reset link for/)).not.toBeInTheDocument();
+});
+
+it("reset links: admins only for members; hidden on a relaycontrol without them", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const first = render(<Settings section="members" />);
+  const bea = await screen.findByTestId("member-b@acme.test");
+  await waitFor(() => expect(within(bea).getByRole("button", { name: "Reset link" })).toBeInTheDocument());
+  // The admin viewer's own row (an admin) has none: only an owner resets an admin.
+  expect(within(screen.getByTestId("member-me@acme.test")).queryByRole("button", { name: "Reset link" })).toBeNull();
+  first.unmount();
+
+  role = "owner";
+  inviteFakes({ inviteEmail: true, delivery: "sent" });
+  render(<Settings section="members" />);
+  await screen.findByTestId("invite-old@acme.test");
+  expect(screen.queryByRole("button", { name: "Reset link" })).toBeNull();
 });
