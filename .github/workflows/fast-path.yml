@@ -84,7 +84,6 @@ jobs:
           labels: |
             org.opencontainers.image.title=Agent Relay dashboard
             org.opencontainers.image.description=Self-hosted Agent Relay dashboard
-            org.opencontainers.image.licenses=BUSL-1.1
             org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
           build-args: SOURCE_REVISION=${{ needs.check.outputs.sha }}
           provenance: mode=max
