@@ -40,6 +40,14 @@ export type AccessPolicy = z.infer<typeof policySchema>;
 
 const answerSchema = z.object({ access: policySchema });
 
+const groupAnswerSchema = answerSchema.extend({
+  groups: z.array(groupSchema.extend({
+    groupId: z.string().min(1),
+    state: z.enum(["active", "tombstoned"]),
+  })),
+});
+export type GroupAnswer = z.infer<typeof groupAnswerSchema>;
+
 const snapshotSchema = z
   .object({
     mode: z.string().nullish().transform((value) => value ?? null),
@@ -150,6 +158,13 @@ export function accessProblem(error: unknown, write: boolean): AccessProblem {
           : [],
       };
     }
+    case "directory_stale":
+      return { kind: "refused", message: "The group directory changed. Session access was not changed. Reload and try again." };
+    case "directory_unavailable":
+      return { kind: "refused", message: "The group directory is temporarily unavailable. Session access was not changed. Try again later." };
+    case "unknown_group":
+    case "group_directory_unavailable":
+      return { kind: "refused", message: "This workspace group is unavailable. Check the group ID or try again later." };
     case "invalid_request":
       return { kind: "invalid", message: error.message };
     case "session_access_outcome_unknown":
@@ -177,6 +192,17 @@ export const sessionAccessApi = {
   get: async (workspace: string, session: string, signal?: AbortSignal) =>
     (await adminRequest(path(workspace, session), answerSchema, { signal }))
       .access,
+  groups: (workspace: string, session: string, signal: AbortSignal) =>
+    adminRequest(path(workspace, session, "/groups"), groupAnswerSchema, { signal }),
+  changeGroup: (
+    workspace: string,
+    session: string,
+    method: "POST" | "DELETE",
+    groupId: string,
+  ) => adminRequest(path(workspace, session, "/groups"), groupAnswerSchema, {
+    method,
+    body: { groupId },
+  }),
   set: (workspace: string, session: string, change: AccessChange) =>
     written(
       adminRequest(path(workspace, session), null, {

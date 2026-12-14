@@ -707,3 +707,105 @@ it("disables Cancel while a reset is pending", async () => {
     await panel.findByText("Session access reset to the installation defaults."),
   ).toBeInTheDocument();
 });
+
+const GROUPS = `${ACCESS}/groups`;
+const firstGroup = "11111111-1111-4111-8111-111111111111";
+const secondGroup = "22222222-2222-4222-8222-222222222222";
+
+function groupPage(ids: string[], version = 3) {
+  const groups = ids.map((groupId) => ({
+    groupId,
+    gid: groupId === firstGroup ? 101 : 102,
+    perm: "r",
+    state: "active",
+  }));
+  return Response.json({ access: { ...current, version, groups }, groups });
+}
+
+it("uses the server's labels and sends only one group ID per share or removal", async () => {
+  const { calls, fetch } = stub(({ url, method }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (url !== GROUPS) return;
+    if (method === "GET") return groupPage([firstGroup]);
+    if (method === "POST") return groupPage([firstGroup, secondGroup], 4);
+    if (method === "DELETE") return groupPage([secondGroup], 5);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByText(`shared with ${firstGroup}`)).toBeInTheDocument();
+  type(view.getByLabelText("Workspace group ID"), ` ${secondGroup} `);
+  const share = view.getByRole("button", { name: "Share read access" });
+  fireEvent.click(share);
+  fireEvent.click(share);
+  expect(await view.findByText(`shared with ${secondGroup}`)).toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: `Remove share for ${firstGroup}` }));
+  await view.findByText("Group share removed.");
+  expect(view.queryByText(`shared with ${firstGroup}`)).toBeNull();
+  expect(view.getByText(`shared with ${secondGroup}`)).toBeInTheDocument();
+  expect(view.getByText("5")).toBeInTheDocument();
+  expect(view.getByText("640")).toBeInTheDocument();
+  expect(writes(calls)).toEqual([
+    { method: "POST", url: GROUPS, body: { groupId: secondGroup } },
+    { method: "DELETE", url: GROUPS, body: { groupId: firstGroup } },
+  ]);
+  for (const [, init] of fetch.mock.calls.filter(([, init]) => init?.body)) {
+    expect(init).toMatchObject({ credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+  }
+});
+
+it.each([
+  [409, "directory_stale", /directory changed/i],
+  [503, "directory_unavailable", /temporarily unavailable/i],
+  [404, "unknown_group", /workspace group is unavailable/i],
+  [404, "group_directory_unavailable", /workspace group is unavailable/i],
+])("keeps shares on %s %s without retrying", async (status, code, message) => {
+  const { calls } = stub(({ url, method }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    return method === "GET" ? groupPage([firstGroup]) : failure(status, code);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  type(await view.findByLabelText("Workspace group ID"), secondGroup);
+  fireEvent.click(view.getByRole("button", { name: "Share read access" }));
+  expect(await view.findByRole("alert")).toHaveTextContent(message);
+  expect(view.getByText(`shared with ${firstGroup}`)).toBeInTheDocument();
+  expect(view.queryByText(`shared with ${secondGroup}`)).toBeNull();
+  expect(writes(calls)).toHaveLength(1);
+});
+
+it("drops the policy if group access is denied after the initial admin read", async () => {
+  stub(({ url }) => url === ACCESS ? Response.json({ access: current }) : failure(403, "not_access_admin"));
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByRole("alert")).toHaveTextContent(/not a session access administrator/);
+  expect(view.queryByText("640")).toBeNull();
+  expect(view.queryByLabelText("Workspace group ID")).toBeNull();
+});
+
+it("retains the ordinary editor on installations without group sharing", async () => {
+  stub(({ url }) => url === ACCESS ? Response.json({ access: current }) : failure(404, "not_found"));
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByText("Edit access")).toBeEnabled();
+  expect(view.queryByLabelText("Workspace group ID")).toBeNull();
+});
+
+it("reloads authoritative labels after a lost DELETE response without resending", async () => {
+  let removed = false;
+  const { calls } = stub(({ method, url }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (method === "DELETE") {
+      removed = true;
+      throw new TypeError("Connection lost");
+    }
+    return removed ? groupPage([secondGroup], 4) : groupPage([firstGroup, secondGroup]);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  fireEvent.click(await view.findByRole("button", { name: `Remove share for ${firstGroup}` }));
+  await view.findByText(/The change may have been applied/);
+  expect(await view.findByText("4")).toBeInTheDocument();
+  expect(view.queryByText(`shared with ${firstGroup}`)).toBeNull();
+  expect(view.getByText(`shared with ${secondGroup}`)).toBeInTheDocument();
+  expect(writes(calls)).toHaveLength(1);
+});

@@ -13,8 +13,8 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { ShieldCheck } from "lucide-react";
-import { SignedOut } from "../admin/api";
+import { ShieldCheck, X } from "lucide-react";
+import { ApiError, SignedOut } from "../admin/api";
 import { useProductCapabilities } from "../features/product-capabilities";
 import {
   Button,
@@ -36,6 +36,7 @@ import {
   type AccessPolicy,
   type AccessProblem,
   type AccessSnapshot,
+  type GroupAnswer,
   type Perm,
 } from "./access-api";
 
@@ -49,7 +50,10 @@ export function SessionAccess(props: SessionAccessProps) {
   const { status, capabilities } = useProductCapabilities();
   // Only a server capability admits this control; relaygate decides the rest.
   return status === "ready" && capabilities.session_access ? (
-    <SessionAccessControl {...props} />
+    <SessionAccessControl
+      key={JSON.stringify([props.workspaceId, props.sessionId])}
+      {...props}
+    />
   ) : null;
 }
 
@@ -101,6 +105,9 @@ function SessionAccessControl({
   const [hidden, setHidden] = useState(false);
   const [step, setStep] = useState<Step>("closed");
   const [policy, setPolicy] = useState<AccessPolicy | null>(null);
+  const [shares, setShares] = useState<GroupAnswer["groups"] | null>(null);
+  const [groupReadError, setGroupReadError] = useState(false);
+  const [groupId, setGroupId] = useState("");
   const [problem, setProblem] = useState<AccessProblem | null>(null);
   const [writeProblem, setWriteProblem] = useState<AccessProblem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -167,6 +174,9 @@ function SessionAccessControl({
     setProblem(null);
     setWriteProblem(null);
     setNotice(note);
+    setShares(null);
+    setGroupReadError(false);
+    setGroupId("");
     try {
       const value = await sessionAccessApi.get(
         workspaceId,
@@ -174,7 +184,25 @@ function SessionAccessControl({
         request.signal,
       );
       if (request.signal.aborted || !current(opened)) return;
-      setPolicy(value);
+      // Check admin access before asking Control to publish the directory.
+      // Older installations can still edit the ordinary policy.
+      try {
+        const result = await sessionAccessApi.groups(workspaceId, sessionId, request.signal);
+        if (request.signal.aborted || !current(opened)) return;
+        setPolicy(result.access);
+        setShares(result.groups);
+      } catch (error) {
+        if (request.signal.aborted || !current(opened)) return;
+        if (
+          error instanceof SignedOut ||
+          (error instanceof ApiError &&
+            (error.status === 403 || error.code === "session_access_not_configured"))
+        ) throw error;
+        setPolicy(value);
+        const missingRoute = error instanceof ApiError &&
+          error.status === 404 && error.code === "not_found";
+        setGroupReadError(!missingRoute);
+      }
       setStep("view");
     } catch (error) {
       if (request.signal.aborted || !current(opened)) return;
@@ -196,7 +224,7 @@ function SessionAccessControl({
   }
 
   async function write(
-    send: () => Promise<AccessPolicy>,
+    send: () => Promise<AccessPolicy | GroupAnswer>,
     done: string,
   ): Promise<void> {
     if (inFlight.current) return;
@@ -224,8 +252,19 @@ function SessionAccessControl({
     try {
       const value = await send();
       if (reopened(null)) return;
-      setPolicy(value);
+      historyReading.current?.abort();
       setHistory(null);
+      if ("access" in value) {
+        setPolicy(value.access);
+        setShares(value.groups);
+        setGroupId("");
+      } else if (shares !== null) {
+        // A policy edit or reset may have replaced the group list.
+        void load(done);
+        return;
+      } else {
+        setPolicy(value);
+      }
       setNotice(done);
       setStep("view");
     } catch (error) {
@@ -249,11 +288,24 @@ function SessionAccessControl({
         void load(OUTCOME_UNKNOWN);
         return;
       }
+      if (found.kind === "not_admin") {
+        setProblem(found);
+        setStep("failed");
+        return;
+      }
       setWriteProblem(found);
     } finally {
       inFlight.current = false;
       if (mounted.current) setBusy(false);
     }
+  }
+
+  function changeGroup(method: "POST" | "DELETE", id: string) {
+    if (!id || busy) return;
+    void write(
+      () => sessionAccessApi.changeGroup(workspaceId, sessionId, method, id),
+      method === "POST" ? "Session shared with the group." : "Group share removed.",
+    );
   }
 
   function save(change: AccessChange) {
@@ -355,6 +407,54 @@ function SessionAccessControl({
           {step === "view" && policy && (
             <>
               <PolicyView policy={policy} />
+              {groupReadError && (
+                <p className="mt-3 text-sm" role="status">
+                  Workspace group shares could not be loaded.{" "}
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void load()}>
+                    Reload access
+                  </Button>
+                </p>
+              )}
+              {shares && (
+                <section aria-label="Workspace group shares" className="mt-4 space-y-2 text-sm">
+                  <h3 className="font-medium">Workspace group shares</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Members gain read access when they join and lose this grant when they leave.
+                  </p>
+                  <ul className="flex flex-wrap gap-2">
+                    {shares.map((share) => (
+                      <li key={share.groupId} className="flex max-w-full items-center gap-1 rounded-xl border border-[var(--border-default)] pl-2 text-xs">
+                        <span className="break-all">shared with {share.groupId}</span>
+                        {share.state === "tombstoned" && <span>(removed group)</span>}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Remove share for ${share.groupId}`}
+                          disabled={busy}
+                          onClick={() => changeGroup("DELETE", share.groupId)}
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                  <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    changeGroup("POST", groupId.trim());
+                  }}>
+                    <label className="min-w-0 flex-1 text-xs">
+                      Workspace group ID
+                      <Input value={groupId} disabled={busy} onChange={(event) => setGroupId(event.target.value)} />
+                    </label>
+                    <Button type="submit" size="sm" disabled={busy || !groupId.trim()}>
+                      Share read access
+                    </Button>
+                  </form>
+                  {writeProblem && (
+                    <WriteFeedback problem={writeProblem} onReload={() => void load()} />
+                  )}
+                </section>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button
                   size="sm"
