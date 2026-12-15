@@ -81,6 +81,12 @@ function stub(route: Route, ...given: [capability?: unknown]) {
         },
       });
     }
+    if (url === "/cloud/api/v1/workspaces/w1/directory/groups") {
+      return Response.json({ groups: [
+        { id: firstGroup, display_name: "Engineering" },
+        { id: secondGroup, display_name: "Support" },
+      ] });
+    }
     const call = {
       method: init?.method ?? "GET",
       url,
@@ -732,16 +738,16 @@ it("uses the server's labels and sends only one group ID per share or removal", 
   });
   render(<SessionAccess workspaceId="w1" sessionId="s1" />);
   const view = within(await openPanel());
-  expect(await view.findByText(`shared with ${firstGroup}`)).toBeInTheDocument();
-  type(view.getByLabelText("Workspace group ID"), ` ${secondGroup} `);
+  expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
+  type(view.getByLabelText("Workspace group"), secondGroup);
   const share = view.getByRole("button", { name: "Share read access" });
   fireEvent.click(share);
   fireEvent.click(share);
-  expect(await view.findByText(`shared with ${secondGroup}`)).toBeInTheDocument();
-  fireEvent.click(view.getByRole("button", { name: `Remove share for ${firstGroup}` }));
+  expect(await view.findByText("shared with Support")).toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "Remove share for Engineering" }));
   await view.findByText("Group share removed.");
-  expect(view.queryByText(`shared with ${firstGroup}`)).toBeNull();
-  expect(view.getByText(`shared with ${secondGroup}`)).toBeInTheDocument();
+  expect(view.queryByText("shared with Engineering")).toBeNull();
+  expect(view.getByText("shared with Support")).toBeInTheDocument();
   expect(view.getByText("5")).toBeInTheDocument();
   expect(view.getByText("640")).toBeInTheDocument();
   expect(writes(calls)).toEqual([
@@ -765,11 +771,11 @@ it.each([
   });
   render(<SessionAccess workspaceId="w1" sessionId="s1" />);
   const view = within(await openPanel());
-  type(await view.findByLabelText("Workspace group ID"), secondGroup);
+  type(await view.findByLabelText("Workspace group"), secondGroup);
   fireEvent.click(view.getByRole("button", { name: "Share read access" }));
   expect(await view.findByRole("alert")).toHaveTextContent(message);
-  expect(view.getByText(`shared with ${firstGroup}`)).toBeInTheDocument();
-  expect(view.queryByText(`shared with ${secondGroup}`)).toBeNull();
+  expect(view.getByText("shared with Engineering")).toBeInTheDocument();
+  expect(view.queryByText("shared with Support")).toBeNull();
   expect(writes(calls)).toHaveLength(1);
 });
 
@@ -779,7 +785,7 @@ it("drops the policy if group access is denied after the initial admin read", as
   const view = within(await openPanel());
   expect(await view.findByRole("alert")).toHaveTextContent(/not a session access administrator/);
   expect(view.queryByText("640")).toBeNull();
-  expect(view.queryByLabelText("Workspace group ID")).toBeNull();
+  expect(view.queryByLabelText("Workspace group")).toBeNull();
 });
 
 it("retains the ordinary editor on installations without group sharing", async () => {
@@ -787,7 +793,7 @@ it("retains the ordinary editor on installations without group sharing", async (
   render(<SessionAccess workspaceId="w1" sessionId="s1" />);
   const view = within(await openPanel());
   expect(await view.findByText("Edit access")).toBeEnabled();
-  expect(view.queryByLabelText("Workspace group ID")).toBeNull();
+  expect(view.queryByLabelText("Workspace group")).toBeNull();
 });
 
 it("reloads authoritative labels after a lost DELETE response without resending", async () => {
@@ -802,10 +808,10 @@ it("reloads authoritative labels after a lost DELETE response without resending"
   });
   render(<SessionAccess workspaceId="w1" sessionId="s1" />);
   const view = within(await openPanel());
-  fireEvent.click(await view.findByRole("button", { name: `Remove share for ${firstGroup}` }));
+  fireEvent.click(await view.findByRole("button", { name: "Remove share for Engineering" }));
   await view.findByText(/The change may have been applied/);
   expect(await view.findByText("4")).toBeInTheDocument();
-  expect(view.queryByText(`shared with ${firstGroup}`)).toBeNull();
-  expect(view.getByText(`shared with ${secondGroup}`)).toBeInTheDocument();
+  expect(view.queryByText("shared with Engineering")).toBeNull();
+  expect(view.getByText("shared with Support")).toBeInTheDocument();
   expect(writes(calls)).toHaveLength(1);
 });

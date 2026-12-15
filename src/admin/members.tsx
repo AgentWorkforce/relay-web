@@ -5,6 +5,7 @@
 // shown once, so "Copy link" issues a fresh one.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { DirectoryGroups } from "./directory-groups";
 import { adminApi } from "./api";
 import type {
   EmailDelivery,
@@ -93,6 +94,7 @@ function baseDeliveryText(notice: LinkNotice): string {
 }
 
 export function MembersSection(props: {
+  workspaceId?: string;
   organizationId: string;
   organizationName: string;
   currentUserId: string;
@@ -249,6 +251,9 @@ export function MembersSection(props: {
             link={resetLink}
             onDismiss={() => setResetLink(null)}
           />
+        )}
+        {props.canManage && props.workspaceId && members.data && !members.error && (
+          <DirectoryGroups key={props.workspaceId} workspaceId={props.workspaceId} members={members.data} />
         )}
         {members.data && members.data.length > 0 && (
           <ul

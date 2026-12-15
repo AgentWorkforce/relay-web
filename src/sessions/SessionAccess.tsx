@@ -14,6 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ShieldCheck, X } from "lucide-react";
+import { directoryApi, type DirectoryGroup } from "../admin/directory-api";
 import { ApiError, SignedOut } from "../admin/api";
 import { useProductCapabilities } from "../features/product-capabilities";
 import {
@@ -107,6 +108,8 @@ function SessionAccessControl({
   const [policy, setPolicy] = useState<AccessPolicy | null>(null);
   const [shares, setShares] = useState<GroupAnswer["groups"] | null>(null);
   const [groupReadError, setGroupReadError] = useState(false);
+  const [directory, setDirectory] = useState<DirectoryGroup[] | null>(null);
+  const groupName = (id: string) => directory?.find(group => group.id === id)?.display_name ?? id;
   const [groupId, setGroupId] = useState("");
   const [problem, setProblem] = useState<AccessProblem | null>(null);
   const [writeProblem, setWriteProblem] = useState<AccessProblem | null>(null);
@@ -176,6 +179,7 @@ function SessionAccessControl({
     setNotice(note);
     setShares(null);
     setGroupReadError(false);
+    setDirectory(null);
     setGroupId("");
     try {
       const value = await sessionAccessApi.get(
@@ -189,6 +193,12 @@ function SessionAccessControl({
       try {
         const result = await sessionAccessApi.groups(workspaceId, sessionId, request.signal);
         if (request.signal.aborted || !current(opened)) return;
+        const choices = await directoryApi(workspaceId).list(request.signal).catch(error => {
+          if (error instanceof SignedOut) throw error;
+          return null;
+        });
+        if (request.signal.aborted || !current(opened)) return;
+        setDirectory(choices);
         setPolicy(result.access);
         setShares(result.groups);
       } catch (error) {
@@ -424,12 +434,12 @@ function SessionAccessControl({
                   <ul className="flex flex-wrap gap-2">
                     {shares.map((share) => (
                       <li key={share.groupId} className="flex max-w-full items-center gap-1 rounded-xl border border-[var(--border-default)] pl-2 text-xs">
-                        <span className="break-all">shared with {share.groupId}</span>
+                        <span className="break-all">shared with {groupName(share.groupId)}</span>
                         {share.state === "tombstoned" && <span>(removed group)</span>}
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={`Remove share for ${share.groupId}`}
+                          aria-label={`Remove share for ${groupName(share.groupId)}`}
                           disabled={busy}
                           onClick={() => changeGroup("DELETE", share.groupId)}
                         >
@@ -438,18 +448,25 @@ function SessionAccessControl({
                       </li>
                     ))}
                   </ul>
-                  <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
-                    event.preventDefault();
-                    changeGroup("POST", groupId.trim());
-                  }}>
-                    <label className="min-w-0 flex-1 text-xs">
-                      Workspace group ID
-                      <Input value={groupId} disabled={busy} onChange={(event) => setGroupId(event.target.value)} />
-                    </label>
-                    <Button type="submit" size="sm" disabled={busy || !groupId.trim()}>
-                      Share read access
-                    </Button>
-                  </form>
+                  {directory ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="min-w-0 flex-1 text-xs">
+                        Workspace group
+                        <select className="block w-full rounded-lg border border-[var(--border-default)] bg-transparent p-2"
+                          value={groupId} disabled={busy} onChange={event => setGroupId(event.target.value)}>
+                          <option value="">Choose a group</option>
+                          {directory.filter(group => !shares.some(share => share.groupId === group.id)).map(group => (
+                            <option key={group.id} value={group.id}>{group.display_name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button size="sm" disabled={busy || !groupId} onClick={() => changeGroup("POST", groupId)}>
+                        Share read access
+                      </Button>
+                    </div>
+                  ) : (
+                    <p>Group names unavailable. <Button disabled={busy} onClick={() => void load()}>Reload groups</Button></p>
+                  )}
                   {writeProblem && (
                     <WriteFeedback problem={writeProblem} onReload={() => void load()} />
                   )}
