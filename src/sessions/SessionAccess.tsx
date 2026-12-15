@@ -434,12 +434,12 @@ function SessionAccessControl({
                   <ul className="flex flex-wrap gap-2">
                     {shares.map((share) => (
                       <li key={share.groupId} className="flex max-w-full items-center gap-1 rounded-xl border border-[var(--border-default)] pl-2 text-xs">
-                        <span className="break-all">shared with {groupName(share.groupId)}</span>
+                        <span className="break-all">shared with {share.display_name ?? groupName(share.groupId)}</span>
                         {share.state === "tombstoned" && <span>(removed group)</span>}
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={`Remove share for ${groupName(share.groupId)}`}
+                          aria-label={`Remove share for ${share.display_name ?? groupName(share.groupId)}`}
                           disabled={busy}
                           onClick={() => changeGroup("DELETE", share.groupId)}
                         >
@@ -456,7 +456,7 @@ function SessionAccessControl({
                           value={groupId} disabled={busy} onChange={event => setGroupId(event.target.value)}>
                           <option value="">Choose a group</option>
                           {directory.filter(group => !shares.some(share => share.groupId === group.id)).map(group => (
-                            <option key={group.id} value={group.id}>{group.display_name}</option>
+                            <option key={group.id} value={group.id}>{group.display_name ?? group.id}</option>
                           ))}
                         </select>
                       </label>

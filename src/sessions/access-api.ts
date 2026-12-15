@@ -43,6 +43,7 @@ const answerSchema = z.object({ access: policySchema });
 const groupAnswerSchema = answerSchema.extend({
   groups: z.array(groupSchema.extend({
     groupId: z.string().min(1),
+    display_name: z.string().trim().min(1).nullish(),
     state: z.enum(["active", "tombstoned"]),
   })),
 });

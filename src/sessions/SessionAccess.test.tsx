@@ -815,3 +815,17 @@ it("reloads authoritative labels after a lost DELETE response without resending"
   expect(view.getByText("shared with Support")).toBeInTheDocument();
   expect(writes(calls)).toHaveLength(1);
 });
+
+it("shows retired names from the session without requesting directory details", async () => {
+  const { calls } = stub(({ url }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (url === GROUPS) return Response.json({ access: current, groups: [
+      { groupId: firstGroup, display_name: "Former team", perm: "r", gid: 101, state: "tombstoned" },
+    ] });
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  await view.findByText("shared with Former team");
+  await view.findByRole("option", { name: "Support" });
+  expect(calls.some(call => call.url.includes("/directory/groups/"))).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DirectoryGroups } from "./directory-groups";
 
@@ -12,6 +12,7 @@ it("manages one workspace group by stable ID and refreshes membership after each
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method === "GET") {
       if (url === base) return Response.json({ groups: name ? [{ id: "g1", display_name: name }] : [] });
+      expect(url).toBe(base + "/g1/members");
       return Response.json({ members: included ? [{ user_id: "u1" }] : [] });
     }
     const body = JSON.parse(String(init.body));
@@ -32,14 +33,11 @@ it("manages one workspace group by stable ID and refreshes membership after each
   await click("Design");
   fireEvent.change(await screen.findByLabelText("Group name"), { target: { value: "Studio" } });
   await click("Rename");
-  await click("Studio");
+  await screen.findByText("Studio");
   fireEvent.change(await screen.findByLabelText("Group member"), { target: { value: "u1" } });
   await click("Add member");
-  await waitFor(() => expect(screen.queryByLabelText("Group name")).toBeNull());
-  await click("Studio");
   await click("Remove jo@example.test from group");
-  await waitFor(() => expect(screen.queryByLabelText("Group name")).toBeNull());
-  await click("Studio");
+  await screen.findByLabelText("Group member");
   await click("Delete group");
   await click("Confirm deletion");
   await screen.findByText("No directory groups yet.");
@@ -50,4 +48,25 @@ it("manages one workspace group by stable ID and refreshes membership after each
     ["DELETE", base + "/g1/members/u1", {}],
     ["DELETE", base + "/g1", {}],
   ]);
+});
+
+it("reads saved membership back after a publication failure without repeating the write", async () => {
+  let writes = 0;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      writes++;
+      return Response.json({ error: "directory_publish_failed" }, { status: 503 });
+    }
+    if (url.endsWith("/members")) return Response.json({ members: writes ? [{ user_id: "u1" }] : [] });
+    return Response.json({ groups: [{ id: "g1", display_name: null }] });
+  });
+  render(<DirectoryGroups workspaceId="w1" members={[
+    { userId: "u1", name: "Jo", email: "jo@example.test", joinedAt: null, role: "member" },
+  ]} />);
+  fireEvent.click(await screen.findByText("g1"));
+  fireEvent.change(await screen.findByLabelText("Group member"), { target: { value: "u1" } });
+  fireEvent.click(screen.getByText("Add member"));
+  await screen.findByText(/Change saved/);
+  await screen.findByLabelText("Remove jo@example.test from group");
+  expect(writes).toBe(1);
 });
