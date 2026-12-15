@@ -82,9 +82,14 @@ function stub(route: Route, ...given: [capability?: unknown]) {
       });
     }
     if (url === "/cloud/api/v1/workspaces/w1/directory/groups") {
+      const metadata = {
+        state: "active", member_count: 3,
+        created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
+      };
       return Response.json({ groups: [
-        { id: firstGroup, display_name: "Engineering" },
-        { id: secondGroup, display_name: "Support" },
+        { ...metadata, id: firstGroup, display_name: "Engineering" },
+        { ...metadata, id: secondGroup, display_name: "Support" },
+        { ...metadata, id: "809bc13c-8506-4fed-a596-f7908112bafa", display_name: null },
       ] });
     }
     const call = {
@@ -828,4 +833,20 @@ it("shows retired names from the session without requesting directory details", 
   await view.findByText("shared with Former team");
   await view.findByRole("option", { name: "Support" });
   expect(calls.some(call => call.url.includes("/directory/groups/"))).toBe(false);
+});
+
+it("uses only the workspace member collection GET for named and unnamed picker options", async () => {
+  const { fetch } = stub(({ url }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (url === GROUPS) return groupPage([]);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByRole("option", { name: "Engineering" })).toHaveValue(firstGroup);
+  const unnamed = "809bc13c-8506-4fed-a596-f7908112bafa";
+  expect(view.getByRole("option", { name: unnamed })).toHaveValue(unnamed);
+  expect(fetch.mock.calls.filter(([url]) => url.includes("/directory/"))
+    .map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([
+    ["/cloud/api/v1/workspaces/w1/directory/groups", "GET"],
+  ]);
 });
