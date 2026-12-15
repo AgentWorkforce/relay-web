@@ -455,3 +455,68 @@ it.each(["merge", "deploy", "release", "destructive", "secret_change", "config_c
     }
   },
 );
+
+it("ArrowLeft supports Undo and sends one delayed denial", async () => {
+  window.location.hash = "#/approvals";
+  render(<App />);
+  const card = await screen.findByRole("group", { name: "Approval from @builder" });
+  const posts = () => calls.filter(call => call.method === "POST");
+  vi.useFakeTimers();
+  try {
+    card.focus();
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    expect(screen.getByText(/Denial sends/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(posts()).toHaveLength(0);
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(posts()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(posts()).toMatchObject([{ path: REQUEST_PATH, body: { decision: "deny" } }]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(posts()).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["Enter", "gated swipe left", "gated swipe right"])(
+  "%s opens review without queuing or sending a decision",
+  async (gesture) => {
+    if (gesture !== "Enter") {
+      inbox = () => ({ status: 200, body: { truncated: false, items: [{ kind: "approval", ...view({
+        actions: [...view().actions, { class: "deploy", target: "example" }],
+      }) }] } });
+    }
+    window.location.hash = "#/approvals";
+    render(<App />);
+    const card = await screen.findByRole("group", { name: "Approval from @builder" });
+    const navigation = vi.spyOn(await import("../app-path"), "redirectBrowser").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      card.focus();
+      if (gesture === "Enter") {
+        fireEvent.keyDown(card, { key: "Enter" });
+      } else {
+        card.setPointerCapture = vi.fn();
+        vi.spyOn(card, "getBoundingClientRect").mockReturnValue({ width: 300 } as DOMRect);
+        const start = { pointerId: 1, isPrimary: true, button: 0, clientX: 150, clientY: 10 };
+        const end = { ...start, clientX: gesture === "gated swipe left" ? 10 : 290 };
+        fireEvent.pointerDown(card, start);
+        fireEvent.pointerMove(card, end);
+        fireEvent.pointerUp(card, end);
+      }
+      expect(navigation).toHaveBeenCalledExactlyOnceWith(approvalHref("w1", REQUEST_ID));
+      expect(screen.queryByText("Undo")).toBeNull();
+      expect(calls.some(call => call.method === "POST")).toBe(false);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(screen.queryByText("Undo")).toBeNull();
+      expect(calls.some(call => call.method === "POST")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      navigation.mockRestore();
+    }
+  },
+);
