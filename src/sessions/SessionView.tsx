@@ -17,7 +17,7 @@ import { WorkspaceViewSlot } from "../shell/view-slots";
 import { SignedOut } from "../api/client";
 import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
 import { useLoad } from "./use-load";
-import { isSessionInaccessible, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
+import { isSessionInaccessible, missingTurnPointers, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
 import { PanelNotice } from "./PanelNotice";
 import {
   sessionCatalog,
@@ -309,6 +309,7 @@ export function SessionView({
   }, [loaded, extraEvents, extraTurns]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
+  const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
   const analyticsAccount = useShellAccount();
   const analyticsUser = analyticsAccount?.user.id;
   const analyticsWorkspace = analyticsAccount?.currentWorkspace?.id;
@@ -329,20 +330,28 @@ export function SessionView({
     if (signedOut) onSignedOut?.();
   }, [signedOut, onSignedOut]);
   const notice = (panel: Panel, className = "") => {
-    const failure = failures[panel];
+    const waiting = panel === "turns" && emptyEvents ? missingTurnPointers(turnsLoad.error) : null;
+    const failure = waiting ?? failures[panel];
+    // Events can arrive after an empty first read, independently of turns.
+    // Never discard displayed or paginated history when retrying turns.
+    const retry = () => {
+      if (panel === "turns" && emptyEvents)
+        retryPanel("events");
+      retryPanel(panel);
+    };
     return failure ? (
       <PanelNotice
-        key={panelKey(panel)}
+        key={`${panelKey(panel)}:${waiting ? "waiting" : "default"}`}
         failure={failure}
-        {...noticeCopy(panel, failure)}
-        onRetry={() => retryPanel(panel)}
+        {...(waiting ? { title: "Session history isn’t available yet", message: "No transcript or recorded replies were found in this workspace." } : noticeCopy(panel, failure))}
+        onRetry={retry}
         onAutoRetry={() => {
           const budget = `${panel}:${failure.kind}`;
           setAutoRetries((value) => {
             const counts = value?.key === key ? value.counts : {};
             return { key, counts: { ...counts, [budget]: (counts[budget] ?? 0) + 1 } };
           });
-          retryPanel(panel);
+          retry();
         }}
         autoRetry={
           (autoRetries?.key === key ? autoRetries.counts[`${panel}:${failure.kind}`] ?? 0 : 0) <

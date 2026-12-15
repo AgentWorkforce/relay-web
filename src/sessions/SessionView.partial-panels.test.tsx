@@ -316,6 +316,24 @@ it("lets Control's 404 win over a read API session_partial refusal", async () =>
   expect((failure as ReadError).status).toBe(404);
 });
 
+it("rechecks an empty transcript when retrying unavailable turns from a Claude deep link", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  serve({
+    events: () => reads("events") === 1 ? { events: [], members: [], nextCursor: null } : ok.events(),
+    turns: () => refusal(501, "turns_no_pointers"),
+  });
+  render(<SessionView accountId="account-a" workspaceId="w" sessionId="s" source="claude" event={null} />);
+  expect(await screen.findByText("Session history isn’t available yet")).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  expect(reads("events")).toBe(2);
+  expect(reads("turns")).toBe(2);
+  expect(reads("catalog")).toBe(1);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(reads("turns")).toBe(3));
+  expect(reads("events")).toBe(2);
+});
+
 it("shows a 503 unavailable turns read as temporarily unavailable and retries it once after about 30 s", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   serve({ turns: () => refusal(503, "unavailable") });
