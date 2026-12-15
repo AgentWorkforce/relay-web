@@ -104,10 +104,21 @@ it("does not show confirmation if the signed-in member changed before opening it
 });
 
 it("closes a stale confirmation when Control observes a cookie switch after preflight", async () => {
-  const fetch = vi.fn(async (url: string) => {
+  let browserMember = target.accountId;
+  let accountReads = 0;
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/capabilities")) return capabilityReply(true);
-    if (url.includes("/auth/session?")) return accountReply();
-    return Response.json({ error: "confirmation_stale" }, { status: 409 });
+    if (url.includes("/auth/session?")) {
+      const reply = accountReply(browserMember);
+      accountReads += 1;
+      // A's preflight answer is in transit while the browser cookie becomes B.
+      if (accountReads === 2) browserMember = "member-b";
+      return reply;
+    }
+    const confirmedMember = (init?.headers as Record<string, string>)["X-Confirm-Removal-User-Id"];
+    return confirmedMember === browserMember
+      ? Response.json({ updated: true })
+      : Response.json({ error: "confirmation_stale" }, { status: 409 });
   });
   vi.stubGlobal("fetch", fetch);
   render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
@@ -116,6 +127,8 @@ it("closes a stale confirmation when Control observes a cookie switch after pref
   expect(await screen.findByRole("alert")).toHaveTextContent("Your sign-in or workspace changed");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByText(/Cloud copy is no longer available/)).toBeNull();
+  expect(accountReads).toBe(2);
+  expect(browserMember).toBe("member-b");
   expect(removalCalls(fetch)).toHaveLength(1);
   expect(removalCalls(fetch)[0]![1].headers).toMatchObject({ "X-Confirm-Removal-User-Id": "member-a" });
 });
