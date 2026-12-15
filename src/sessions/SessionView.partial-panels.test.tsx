@@ -334,6 +334,32 @@ it("rechecks an empty transcript when retrying unavailable turns from a Claude d
   expect(reads("events")).toBe(2);
 });
 
+it("stops polling missing history and lets a manual retry recover both streams", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let ready = false;
+  serve({
+    events: () => ready ? ok.events() : { events: [], members: [], nextCursor: null, error: false },
+    turns: () => ready ? ok.turns() : Response.json({
+      error: "unsupported_by_backend",
+      reason: "turns_no_pointers",
+      message: "The configured session backend does not serve this view",
+    }, { status: 501 }),
+    summary: () => ({ summary: { status: "empty", kind: "short", state: null } }),
+  });
+  view();
+  expect(await screen.findByText("Session history isn’t available yet")).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  await screen.findByText("You can retry in about 60 seconds.");
+  await act(() => vi.advanceTimersByTimeAsync(180_000));
+  expect(reads("events")).toBe(2);
+  expect(reads("turns")).toBe(2);
+  ready = true;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Prompt from the turns read")).toBeInTheDocument();
+  expect(await screen.findByText("Reply from the event stream")).toBeInTheDocument();
+  expect(screen.queryByText("Session history isn’t available yet")).not.toBeInTheDocument();
+});
+
 it("shows a 503 unavailable turns read as temporarily unavailable and retries it once after about 30 s", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   serve({ turns: () => refusal(503, "unavailable") });
