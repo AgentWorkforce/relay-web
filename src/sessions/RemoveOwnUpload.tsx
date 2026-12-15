@@ -15,6 +15,14 @@ type Props = {
   onSignedOut?: () => void;
 };
 
+/** An account read must settle so a stalled sign-in check cannot trap the action. */
+function readCurrentAccount(signal: AbortSignal) {
+  const deadline = new AbortController();
+  const timer = window.setTimeout(() => deadline.abort(), 8_000);
+  return getAccount(AbortSignal.any([signal, deadline.signal]))
+    .finally(() => window.clearTimeout(timer));
+}
+
 /** Removes only the signed-in member's uploaded copy; permanent erase is separate. */
 export function RemoveOwnUpload(props: Props) {
   const { status, capabilities, uploadRemovalFresh } = useProductCapabilities();
@@ -69,7 +77,7 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
     const controller = new AbortController();
     request.current = controller;
     try {
-      const account = await getAccount(controller.signal);
+      const account = await readCurrentAccount(controller.signal);
       if (controller.signal.aborted || !availableNow.current) return;
       if (account.user.id !== accountId || account.currentWorkspace?.id !== workspaceId) {
         setIdentityChanged(true);
@@ -99,7 +107,7 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
     try {
       // The dashboard account can outlive a sign-out in another tab. Bind
       // each confirmed attempt to the member and workspace that opened it.
-      const account = await getAccount(controller.signal);
+      const account = await readCurrentAccount(controller.signal);
       if (account.user.id !== confirmationUserId || account.currentWorkspace?.id !== workspaceId) {
         setIdentityChanged(true);
         setConfirming(false);

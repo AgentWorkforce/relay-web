@@ -103,6 +103,34 @@ it("does not show confirmation if the signed-in member changed before opening it
   expect(removalCalls(fetch)).toHaveLength(0);
 });
 
+it("recovers a stalled sign-in check and lets the member open confirmation again", async () => {
+  let accountReads = 0;
+  const fetch = vi.fn((url: string, init?: RequestInit): Promise<Response> => {
+    if (url.endsWith("/capabilities")) return Promise.resolve(capabilityReply(true));
+    if (url.includes("/auth/session?")) {
+      accountReads += 1;
+      if (accountReads > 1) return Promise.resolve(accountReply());
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      });
+    }
+    return Promise.resolve(Response.json({ updated: true }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
+  const button = await screen.findByRole("button", { name: "Remove my Cloud copy" });
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  expect(screen.getByRole("button", { name: "Checking sign-in…" })).toBeDisabled();
+  await act(async () => { vi.advanceTimersByTime(8_000); });
+  expect(screen.getByRole("alert")).toHaveTextContent("Cloud could not verify your sign-in");
+  expect(removalCalls(fetch)).toHaveLength(0);
+  vi.useRealTimers();
+  await openRemoval();
+  expect(accountReads).toBe(2);
+  expect(removalCalls(fetch)).toHaveLength(0);
+});
+
 it("closes a stale confirmation when Control observes a cookie switch after preflight", async () => {
   let browserMember = target.accountId;
   let accountReads = 0;
