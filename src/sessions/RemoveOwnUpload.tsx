@@ -16,9 +16,10 @@ type Props = {
 /** Removes only the signed-in member's uploaded copy; permanent erase is separate. */
 export function RemoveOwnUpload(props: Props) {
   const { status, capabilities, uploadRemovalFresh } = useProductCapabilities();
-  return status === "ready" && capabilities.session_upload_remove_own
-    ? <RemoveOwnUploadControl {...props} available={uploadRemovalFresh} />
-    : null;
+  return <RemoveOwnUploadControl
+    {...props}
+    available={status === "ready" && capabilities.session_upload_remove_own && uploadRemovalFresh}
+  />;
 }
 
 function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut, available }: Props & { available: boolean }) {

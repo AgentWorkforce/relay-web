@@ -152,3 +152,27 @@ it("keeps one pending request across a tab-return capability check", async () =>
   expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available");
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it("keeps a Retry-After deadline through a true, false, true capability cycle", async () => {
+  let checks = 0;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/capabilities")) {
+      checks += 1;
+      return capabilityReply(checks !== 2);
+    }
+    return Response.json({ error: "unavailable" }, { status: 503, headers: { "Retry-After": "60" } });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Wait 60 seconds");
+  fireEvent.focus(window);
+  await waitFor(() => expect(checks).toBe(2));
+  expect(screen.queryByRole("button", { name: "Remove my Cloud copy" })).toBeNull();
+  fireEvent.focus(window);
+  await waitFor(() => expect(checks).toBe(3));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  expect(screen.getByRole("button", { name: "Retry removal" })).toBeDisabled();
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
