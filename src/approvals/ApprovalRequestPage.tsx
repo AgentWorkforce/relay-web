@@ -26,7 +26,7 @@ const RECHECK_MS = 5_000;
 const STATUS_TEXT: Record<ApprovalRequest["status"] | "lapsed", string> = {
   lapsed: "This request’s time is up. Checking whether it was decided…",
   pending: "Waiting for your decision.",
-  approved: "You approved these exact actions.",
+  approved: "You approved this. The requester can now use it for these exact actions.",
   denied: "You denied this. Nothing was approved.",
   expired: "This request expired before it was decided. Nothing was approved.",
 };
@@ -267,7 +267,11 @@ export function ApprovalRequestPage(props: {
                     )}
                   </span>
                 )}
-                <p className="text-sm leading-7">{STATUS_TEXT[status!]}</p>
+                <p className="text-sm leading-7">
+                  {status === "approved" && request.delegatee
+                    ? `You approved these actions for ${request.delegatee.address}.`
+                    : STATUS_TEXT[status!]}
+                </p>
               </div>
               {status === "pending" && (
                 <div className="flex flex-col gap-3 sm:flex-row">
