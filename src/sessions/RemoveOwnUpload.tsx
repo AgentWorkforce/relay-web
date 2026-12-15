@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CloudOff } from "lucide-react";
+import { getAccount, SignedOut as AccountSignedOut } from "../api/client";
 import { ApiError, SignedOut } from "../admin/api";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { Button, CardDescription } from "../shell/ui";
@@ -7,6 +8,7 @@ import { SessionConfirmation } from "./DeleteSession";
 import { removeOwnUploadedCopy } from "./own-upload-api";
 
 type Props = {
+  accountId: string;
   workspaceId: string;
   sessionId: string;
   source: string;
@@ -18,16 +20,17 @@ export function RemoveOwnUpload(props: Props) {
   const { status, capabilities, uploadRemovalFresh } = useProductCapabilities();
   return <RemoveOwnUploadControl
     {...props}
-    available={status === "ready" && capabilities.session_upload_remove_own && uploadRemovalFresh}
+    available={Boolean(props.accountId) && status === "ready" && capabilities.session_upload_remove_own && uploadRemovalFresh}
   />;
 }
 
-function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut, available }: Props & { available: boolean }) {
+function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onSignedOut, available }: Props & { available: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [completed, setCompleted] = useState(false);
   const [retryUntil, setRetryUntil] = useState(0);
+  const [identityChanged, setIdentityChanged] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const request = useRef<AbortController | null>(null);
@@ -48,13 +51,22 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut, a
   }
 
   async function remove() {
-    if (!available || inFlight.current || completed || Date.now() < retryUntil) return;
+    if (!available || identityChanged || inFlight.current || completed || Date.now() < retryUntil) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     const controller = new AbortController();
     request.current = controller;
     try {
+      // The dashboard account can outlive a sign-out in another tab. Bind
+      // each confirmed attempt to the member and workspace that opened it.
+      const account = await getAccount(controller.signal);
+      if (account.user.id !== accountId || account.currentWorkspace?.id !== workspaceId) {
+        setIdentityChanged(true);
+        setConfirming(false);
+        setRetryUntil(0);
+        return;
+      }
       await removeOwnUploadedCopy(workspaceId, sessionId, source, controller.signal);
       if (!controller.signal.aborted) {
         setCompleted(true);
@@ -62,7 +74,7 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut, a
       }
     } catch (failure) {
       if (controller.signal.aborted) return;
-      if (failure instanceof SignedOut) {
+      if (failure instanceof SignedOut || failure instanceof AccountSignedOut) {
         onSignedOut?.();
         return;
       }
@@ -84,6 +96,10 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut, a
   // A refresh hides the action without throwing away an in-flight request or
   // its backoff. A fresh true capability answer restores that same state.
   if (!available) return null;
+
+  if (identityChanged) {
+    return <p role="alert" className="max-w-sm text-xs">Your sign-in or workspace changed. Reload this page before removing a Cloud copy.</p>;
+  }
 
   if (completed) {
     return (

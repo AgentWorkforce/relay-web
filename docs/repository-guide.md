@@ -320,6 +320,10 @@ removal and upload fence. The dashboard treats any other answer as a failure.
 Unlike other features, this privacy action also closes during a tab-return
 capability check and stays closed if that check fails; a fresh true answer
 reopens it.
+Before each confirmed removal or manual retry, the dashboard re-reads the
+signed-in account and workspace. A different member or workspace closes the
+confirmation and requires a page reload, so a previous member's confirmation
+cannot be reused after a sign-in change.
 The confirmation says that local history and teammates' uploads remain. This
 action is distinct from **Delete session**, which permanently erases a session
 for everyone. A 503 `Retry-After` of up to five minutes delays the next manual

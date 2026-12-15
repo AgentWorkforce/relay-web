@@ -3,14 +3,22 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ProductCapabilitiesProvider } from "../features/product-capabilities";
 import { RemoveOwnUpload } from "./RemoveOwnUpload";
 
-const target = { workspaceId: "work/1", source: "codex", sessionId: "session/1" };
+const target = { accountId: "member-a", workspaceId: "work/1", source: "codex", sessionId: "session/1" };
+const accountReply = (userId = target.accountId) => Response.json({
+  authenticated: true,
+  user: { id: userId, name: "Member" },
+  currentWorkspace: { id: target.workspaceId, name: "Workspace" },
+});
+const removalCalls = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter((call) =>
+  typeof call[0] === "string" && call[0].includes("/sessions/session%2F1?"));
 const capabilityReply = (value: unknown) => Response.json({
   capabilities: { flows: false, chief: false, relayfile: false, session_upload_remove_own: value },
 });
 
 function setup(value: unknown, removal: () => Response | Promise<Response> = () => Response.json({ updated: true })) {
   const fetch = vi.fn((...args: [string, RequestInit?]) => Promise.resolve(
-    args[0].endsWith("/capabilities") ? capabilityReply(value) : removal(),
+    args[0].endsWith("/capabilities") ? capabilityReply(value)
+      : args[0].includes("/auth/session?") ? accountReply() : removal(),
   ));
   vi.stubGlobal("fetch", fetch);
   const onSignedOut = vi.fn();
@@ -40,9 +48,9 @@ it("explains the narrow removal and accepts only Control's updated acknowledgeme
   fireEvent.click(within(dialog).getByRole("button", { name: "Yes, remove my copy" }));
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Your account's Cloud copy is no longer available"));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch.mock.calls[1]![0]).toBe("/cloud/api/v1/workspaces/work%2F1/sessions/session%2F1?source=codex");
-  expect(fetch.mock.calls[1]![1]).toMatchObject({
+  expect(removalCalls(fetch)).toHaveLength(1);
+  expect(removalCalls(fetch)[0]![0]).toBe("/cloud/api/v1/workspaces/work%2F1/sessions/session%2F1?source=codex");
+  expect(removalCalls(fetch)[0]![1]).toMatchObject({
     method: "DELETE", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { Accept: "application/json", "Content-Type": "application/json", "X-Confirm-Removal": "remove-cloud-copy" },
   });
@@ -54,6 +62,70 @@ it("keeps the dialog open when a successful HTTP response lacks the agreed ackno
   fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Cloud could not remove your copy");
   expect(screen.getByRole("button", { name: "Retry removal" })).toBeEnabled();
+});
+
+it("does not reuse a confirmation after the signed-in member changes", async () => {
+  let member = target.accountId;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/capabilities")) return capabilityReply(true);
+    if (url.includes("/auth/session?")) return accountReply(member);
+    return Response.json({ updated: true });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  member = "member-b";
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your sign-in or workspace changed");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(removalCalls(fetch)).toHaveLength(0);
+});
+
+it("keeps an ambiguous result unconfirmed and retries manually with the identical target", async () => {
+  let attempts = 0;
+  const { fetch } = setup(true, () => {
+    attempts += 1;
+    return attempts === 1 ? Promise.reject(new TypeError("network timeout")) : Response.json({ updated: true });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cloud could not remove your copy");
+  expect(screen.queryByText(/Cloud copy is no longer available/)).toBeNull();
+  expect(removalCalls(fetch)).toHaveLength(1);
+  await act(async () => Promise.resolve());
+  expect(removalCalls(fetch)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Retry removal" }));
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available"));
+  const [first, second] = removalCalls(fetch);
+  expect(first![0]).toBe("/cloud/api/v1/workspaces/work%2F1/sessions/session%2F1?source=codex");
+  expect(second![0]).toBe(first![0]);
+  expect(second![1]).toMatchObject({
+    method: first![1].method,
+    credentials: first![1].credentials,
+    body: first![1].body,
+    headers: first![1].headers,
+  });
+  expect(fetch.mock.calls.filter((call) => call[0].includes("/auth/session?"))).toHaveLength(2);
+});
+
+it("blocks an ambiguous retry after a member switch", async () => {
+  let member = target.accountId;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/capabilities")) return capabilityReply(true);
+    if (url.includes("/auth/session?")) return accountReply(member);
+    if (member === target.accountId) throw new TypeError("network timeout");
+    return Response.json({ updated: true });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cloud could not remove your copy");
+  expect(removalCalls(fetch)).toHaveLength(1);
+  member = "member-b";
+  fireEvent.click(screen.getByRole("button", { name: "Retry removal" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your sign-in or workspace changed");
+  expect(removalCalls(fetch)).toHaveLength(1);
 });
 
 it("honors a 503 Retry-After with a manual retry and no automatic request", async () => {
@@ -69,11 +141,11 @@ it("honors a 503 Retry-After with a manual retry and no automatic request", asyn
   expect(await screen.findByRole("alert")).toHaveTextContent("Wait 1 second, then retry");
   expect(screen.getByRole("button", { name: "Retry removal" })).toBeDisabled();
   await waitFor(() => expect(screen.getByRole("button", { name: "Retry removal" })).toBeEnabled(), { timeout: 1_500 });
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(removalCalls(fetch)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Retry removal" }));
   await act(async () => Promise.resolve());
   expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available");
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(removalCalls(fetch)).toHaveLength(2);
 });
 
 it("never reports a refused removal as complete and forwards sign-out", async () => {
@@ -90,15 +162,16 @@ it("lets the member dismiss a pending request without sending a duplicate", asyn
   const { fetch } = setup(true, () => pending);
   fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
   fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  await waitFor(() => expect(removalCalls(fetch)).toHaveLength(1));
   expect(screen.getByRole("status")).toHaveTextContent("Removing your Cloud copy");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Remove my Cloud copy" }));
   expect(screen.getByRole("button", { name: "Removing…" })).toBeDisabled();
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(removalCalls(fetch)).toHaveLength(1);
   await act(async () => finish(Response.json({ updated: true })));
   expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available");
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(removalCalls(fetch)).toHaveLength(1);
 });
 
 it("closes removal on a failed capability refresh and reopens only after a fresh true answer", async () => {
@@ -110,6 +183,7 @@ it("closes removal on a failed capability refresh and reopens only after a fresh
         ? Response.json({ error: "unavailable" }, { status: 503 })
         : capabilityReply(true);
     }
+    if (url.includes("/auth/session?")) return accountReply();
     return Response.json({ updated: true });
   });
   vi.stubGlobal("fetch", fetch);
@@ -133,10 +207,10 @@ it("keeps a Retry-After deadline across a successful tab-return capability check
   expect(await screen.findByRole("alert")).toHaveTextContent("Wait 60 seconds");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.focus(window);
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
   fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
   expect(screen.getByRole("button", { name: "Retry removal" })).toBeDisabled();
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(removalCalls(fetch)).toHaveLength(1);
 });
 
 it("keeps one pending request across a tab-return capability check", async () => {
@@ -146,11 +220,11 @@ it("keeps one pending request across a tab-return capability check", async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
   fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
   fireEvent.focus(window);
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
   expect(screen.getByRole("button", { name: "Removing…" })).toBeDisabled();
   await act(async () => finish(Response.json({ updated: true })));
   expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available");
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(removalCalls(fetch)).toHaveLength(1);
 });
 
 it("keeps a Retry-After deadline through a true, false, true capability cycle", async () => {
@@ -160,6 +234,7 @@ it("keeps a Retry-After deadline through a true, false, true capability cycle", 
       checks += 1;
       return capabilityReply(checks !== 2);
     }
+    if (url.includes("/auth/session?")) return accountReply();
     return Response.json({ error: "unavailable" }, { status: 503, headers: { "Retry-After": "60" } });
   });
   vi.stubGlobal("fetch", fetch);
@@ -172,7 +247,7 @@ it("keeps a Retry-After deadline through a true, false, true capability cycle", 
   expect(screen.queryByRole("button", { name: "Remove my Cloud copy" })).toBeNull();
   fireEvent.focus(window);
   await waitFor(() => expect(checks).toBe(3));
-  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
-  expect(screen.getByRole("button", { name: "Retry removal" })).toBeDisabled();
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Retry removal" })).toBeDisabled();
+  expect(removalCalls(fetch)).toHaveLength(1);
 });

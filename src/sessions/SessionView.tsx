@@ -773,7 +773,8 @@ export function SessionView({
                   onSignedOut={onSignedOut}
                 />
                 <RemoveOwnUpload
-                  key={`${workspaceId}:${source}:${sessionId}`}
+                  key={JSON.stringify([accountId, workspaceId, source, sessionId])}
+                  accountId={accountId ?? ""}
                   workspaceId={workspaceId}
                   sessionId={sessionId}
                   source={source}
