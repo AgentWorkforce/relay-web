@@ -520,3 +520,14 @@ it.each(["Enter", "gated swipe left", "gated swipe right"])(
     }
   },
 );
+
+it("distinguishes an unverified note from session context and never guesses a session from the requester", async () => {
+  window.location.hash = "#/approvals";
+  render(<App />);
+  const list = within(await screen.findByRole("list", { name: "Waiting for you" }));
+  expect(list.getAllByText("Why")).toHaveLength(2);
+  expect(list.getByText("Agent note (unverified): Post the release note")).toBeInTheDocument();
+  expect(list.getAllByText(/No source session linked/)).toHaveLength(2);
+  expect(list.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual([approvalHref("w1", REQUEST_ID)]);
+  expect(calls.some(call => call.path.includes("/sessions/"))).toBe(false);
+});

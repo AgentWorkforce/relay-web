@@ -134,6 +134,15 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
             </>
           )}
         </CardDescription>
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">Why</p>
+          {item.kind === "approval" && item.note && (
+            <p className="whitespace-pre-wrap break-words">Agent note (unverified): {item.note}</p>
+          )}
+          <p className="text-[var(--text-secondary)]">
+            No source session linked. Session context and follow-up are unavailable.
+          </p>
+        </div>
       </CardHeader>
       <CardContent>
         {item.kind === "question" ? (
@@ -152,7 +161,6 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
                 );
               })}
             </ul>
-            {item.note && <p className="break-words text-sm">Reason (not verified): {item.note}</p>}
             <div>
               <ButtonLink href={approvalHref(workspace, item.request_id)}>Review and decide</ButtonLink>
             </div>
