@@ -1,8 +1,4 @@
-// The owner's "Needs your input" inbox (Control's GET delegates/inbox): the
-// questions and approval requests the signed-in person's own agents are
-// waiting on in the current workspace, in severity order. Questions are
-// answered here; approval requests open their decision page, the same one
-// the agent's approve link points to. Item text is agent-provided data.
+import { DecisionCard } from "./DecisionCard";
 import { useEffect, useState } from "react";
 import { getAccount, SignedOut } from "../api/client";
 import { loginHref, redirectBrowser } from "../app-path";
@@ -105,7 +101,7 @@ function WorkspaceInbox({ workspace }: { workspace: { id: string; name: string }
       {items.length > 0 && (
         <ul className="flex flex-col gap-4" aria-label="Waiting for you">
           {items.map((item) => (
-            <li key={item.request_id}>
+            <li key={JSON.stringify(item)}>
               <InboxCard item={item} workspace={workspace.id} onDone={reload} />
             </li>
           ))}
@@ -121,7 +117,7 @@ function WorkspaceInbox({ workspace }: { workspace: { id: string; name: string }
 }
 
 function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: string; onDone: () => void }) {
-  return (
+  const card = (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
@@ -165,6 +161,9 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
       </CardContent>
     </Card>
   );
+  return item.kind === "approval" ? (
+    <DecisionCard item={item} workspace={workspace} onDone={onDone}>{card}</DecisionCard>
+  ) : card;
 }
 
 function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion; workspace: string; onDone: () => void }) {
@@ -174,8 +173,8 @@ function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion
   const [error, setError] = useState<string | null>(null);
   const id = `answer-${question.request_id}`;
 
-  async function submit() {
-    const text = answer.trim();
+  async function submit(value = answer) {
+    const text = value.trim();
     if (!text) return;
     setBusy(true);
     setError(null);
@@ -201,6 +200,28 @@ function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion
         </p>
       </div>
     );
+  // Only explicit text prompts use free-text shortcuts. Structured choices
+  // require a digest-bound confirmation that the legacy answer endpoint refuses.
+  if (question.choices?.length || /\byes\s*(?:\/|or)\s*no[?!.\s)]*$/i.test(question.question)) {
+    return (
+      <div className="space-y-3">
+        <p className="whitespace-pre-wrap break-words text-sm">{question.question}</p>
+        {question.choices?.length ? (
+          <>
+            <ul>{question.choices.map(choice => <li key={choice.id}>{choice.label}</li>)}</ul>
+            <p>Open the Agent Relay app to confirm a choice.</p>
+          </>
+        ) : (
+          <div className="flex gap-2">
+            {["Yes", "No"].map(label => (
+              <Button key={label} disabled={busy} onClick={() => void submit(label.toLowerCase())}>{label}</Button>
+            ))}
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+    );
+  }
   return (
     <form
       className="flex flex-col gap-3"

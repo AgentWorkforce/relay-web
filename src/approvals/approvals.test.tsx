@@ -381,3 +381,77 @@ it("shows an expired question's refusal inline", async () => {
   fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
   expect(await within(list).findByRole("alert")).toHaveTextContent("This question has expired");
 });
+
+it("lets the owner undo a keyboard decision and sends a later denial once", async () => {
+  window.location.hash = "#/approvals";
+  render(<App />);
+  const card = await screen.findByRole("group", { name: "Approval from @builder" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    fireEvent.click(screen.getByText("Undo"));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+    fireEvent.click(screen.getByText("← Deny"));
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls.filter(c => c.method === "POST").map(c => c.body)).toEqual([{ decision: "deny" }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("answers explicit yes/no prompts without a textarea", async () => {
+  const original = inbox;
+  inbox = () => {
+    const result = original();
+    (result.body as { items: { question: string }[] }).items[0].question = "Continue? (yes/no)";
+    return result;
+  };
+  window.location.hash = "#/approvals";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(calls.find(c => c.method === "POST")?.body).toEqual({ answer: "yes" });
+});
+
+it("springs back below 40%, cancels interrupted gestures and queues a right swipe", async () => {
+  window.location.hash = "#/approvals";
+  render(<App />);
+  const card = await screen.findByRole("group", { name: "Approval from @builder" });
+  card.setPointerCapture = vi.fn();
+  vi.spyOn(card, "getBoundingClientRect").mockReturnValue({ width: 300 } as DOMRect);
+  const start = { pointerId: 1, isPrimary: true, button: 0, clientX: 0, clientY: 0 };
+  fireEvent.pointerDown(card, start);
+  fireEvent.pointerUp(card, { ...start, clientX: 119 });
+  expect(screen.queryByText("Undo")).toBeNull();
+  fireEvent.pointerDown(card, start);
+  fireEvent.pointerCancel(card, start);
+  fireEvent.pointerUp(card, { ...start, clientX: 150 });
+  expect(screen.queryByText("Undo")).toBeNull();
+  fireEvent.pointerDown(card, start);
+  fireEvent.pointerUp(card, { ...start, clientX: 120 });
+  fireEvent.click(screen.getByText("Undo"));
+  expect(calls.some(c => c.method === "POST")).toBe(false);
+});
+
+it.each(["merge", "deploy", "release", "destructive", "secret_change", "config_change", "prod", "unknown"])(
+  "opens confirmation for a mixed %s request without queuing a write", async (action) => {
+    const navigation = vi.spyOn(await import("../app-path"), "redirectBrowser").mockImplementation(() => {});
+    try {
+      inbox = () => ({ status: 200, body: { truncated: false, items: [{ kind: "approval", ...view({
+        actions: [...view().actions, { class: action, target: "example" }],
+      }) }] } });
+      window.location.hash = "#/approvals";
+      render(<App />);
+      const card = await screen.findByRole("group", { name: "Approval from @builder" });
+      fireEvent.keyDown(card, { key: "ArrowRight" });
+      expect(navigation).toHaveBeenCalledWith(approvalHref("w1", REQUEST_ID));
+      expect(screen.queryByText("Undo")).toBeNull();
+      expect(calls.some(c => c.method === "POST")).toBe(false);
+    } finally {
+      navigation.mockRestore();
+    }
+  },
+);

@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { loginHref, redirectBrowser } from "../app-path";
+import { Button } from "../shell/ui";
+import { approvalHref, approvalsApi, ApprovalsSignedOut, type InboxApproval } from "./api";
+
+type Decision = "approve" | "deny";
+// Unknown classes and mixed batches always use the full decision page.
+const inlineClasses = new Set(["pr_ops", "external_comms", "spend"]);
+
+export function DecisionCard({ item, workspace, onDone, children }: {
+  item: InboxApproval; workspace: string; onDone: () => void; children: ReactNode;
+}) {
+  const [offset, setOffset] = useState(0);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [queued, setQueued] = useState<Decision | null>(null);
+  const [notice, setNotice] = useState("");
+  const review = () => redirectBrowser(approvalHref(workspace, item.request_id));
+  const gated = !item.single_use || item.actions.some(action => !inlineClasses.has(action.class));
+  const disabled = !!queued || !!notice || item.status !== "pending";
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  function choose(decision: Decision) {
+    if (disabled || timer.current !== undefined) return;
+    if (gated || Date.parse(item.expires_at) <= Date.now() + 5000) return review();
+    setQueued(decision);
+    timer.current = window.setTimeout(async () => {
+      setQueued(null);
+      setNotice("Sending decision…");
+      try {
+        if (Date.parse(item.expires_at) <= Date.now()) {
+          setNotice("Request expired. Refresh to check its status.");
+          return;
+        }
+        const result = await approvalsApi.decide(workspace, item.request_id, decision);
+        setNotice(`Request status: ${result.status}.`);
+        onDone();
+      } catch (error) {
+        if (error instanceof ApprovalsSignedOut) redirectBrowser(loginHref());
+        else setNotice("Could not verify the decision. Open the request to check its status.");
+      }
+    }, 5000);
+  }
+
+  function reset() {
+    drag.current = null;
+    setOffset(0);
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl">
+      <div role="group" tabIndex={0} aria-label={`Approval from @${item.requester.name}`}
+        aria-keyshortcuts="ArrowLeft ArrowRight Enter"
+        className="touch-pan-y rounded-xl focus-visible:outline-offset-[-2px] motion-safe:transition-transform"
+        style={{
+          transform: `translateX(${offset}px)`,
+          transitionDuration: offset ? "0ms" : "320ms",
+          transitionTimingFunction: "cubic-bezier(.2,1.35,.4,1)",
+          boxShadow: `0 0 36px 18px color-mix(in srgb, var(--status-${offset > 0 ? "success" : "danger"}) ${Math.min(100, Math.abs(offset))}%, transparent)`,
+        }}
+        onKeyDown={event => {
+          if (event.target !== event.currentTarget || event.repeat || event.altKey || event.ctrlKey || event.metaKey || disabled) return;
+          if (!["Enter", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+          event.preventDefault();
+          if (event.key === "Enter") review();
+          else choose(event.key === "ArrowRight" ? "approve" : "deny");
+        }}
+        onPointerDown={event => {
+          if (disabled || !event.isPrimary || event.button !== 0 || (event.target as Element).closest("a,button,input,textarea")) return;
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          const start = drag.current;
+          if (!start || start.id !== event.pointerId) return;
+          const dx = event.clientX - start.x;
+          if (Math.abs(event.clientY - start.y) > Math.max(10, Math.abs(dx))) return reset();
+          setOffset(dx);
+        }}
+        onLostPointerCapture={reset} onPointerCancel={reset}
+        onPointerUp={event => {
+          const start = drag.current;
+          if (!start || start.id !== event.pointerId) return;
+          reset();
+          const dx = event.clientX - start.x;
+          const width = event.currentTarget.getBoundingClientRect().width;
+          if (width > 0 && Math.abs(dx) >= width * 0.4 && Math.abs(dx) > Math.abs(event.clientY - start.y))
+            choose(dx > 0 ? "approve" : "deny");
+        }}>
+        {children}
+        {!disabled && (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+            <Button variant="outline" onClick={() => choose("deny")}>← Deny</Button>
+            <span className="text-xs">{gated ? "Confirm on the next page" : "Swipe or use arrow keys"}</span>
+            <Button onClick={() => choose("approve")}>Approve →</Button>
+          </div>
+        )}
+      </div>
+      {queued && <div role="status" className="flex items-center justify-between rounded-lg border p-3">
+        {queued === "approve" ? "Approval" : "Denial"} sends in 5 seconds
+        <Button variant="outline" onClick={() => {
+          window.clearTimeout(timer.current);
+          timer.current = undefined;
+          setQueued(null);
+        }}>Undo</Button>
+      </div>}
+      {notice && <p role="status">{notice}</p>}
+    </div>
+  );
+}
