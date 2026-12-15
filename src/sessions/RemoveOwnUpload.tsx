@@ -15,8 +15,8 @@ type Props = {
 
 /** Removes only the signed-in member's uploaded copy; permanent erase is separate. */
 export function RemoveOwnUpload(props: Props) {
-  const { status, capabilities } = useProductCapabilities();
-  return status === "ready" && capabilities.session_upload_remove_own
+  const { status, capabilities, uploadRemovalFresh } = useProductCapabilities();
+  return status === "ready" && uploadRemovalFresh && capabilities.session_upload_remove_own
     ? <RemoveOwnUploadControl {...props} />
     : null;
 }
@@ -38,6 +38,13 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }:
     const timer = window.setTimeout(() => setRetryUntil(0), Math.max(0, retryUntil - Date.now()));
     return () => window.clearTimeout(timer);
   }, [retryUntil]);
+
+  function close() {
+    // The request may finish after the dialog closes. Keep it in flight so a
+    // second click cannot send a duplicate; its result remains authoritative.
+    setConfirming(false);
+    if (!busy && !retryUntil) setError(null);
+  }
 
   async function remove() {
     if (inFlight.current || completed || Date.now() < retryUntil) return;
@@ -83,17 +90,20 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }:
 
   return (
     <>
-      <Button ref={opener} variant="ghost" size="sm" onClick={() => setConfirming(true)}>
-        <CloudOff aria-hidden="true" />
-        Remove my Cloud copy
-      </Button>
+      <div className="flex flex-col items-start">
+        <Button ref={opener} variant="ghost" size="sm" onClick={() => setConfirming(true)}>
+          <CloudOff aria-hidden="true" />
+          Remove my Cloud copy
+        </Button>
+        {error && !confirming && <p role="alert" className="max-w-sm text-xs">{error}</p>}
+      </div>
       {confirming && (
         <SessionConfirmation
           title="Remove your Cloud copy?"
           descriptionId={descriptionId}
           opener={opener}
           busy={busy}
-          onClose={() => { if (!busy) { setConfirming(false); if (!retryUntil) setError(null); } }}
+          onClose={close}
         >
           <CardDescription id={descriptionId}>
             This removes only the copy uploaded by your account and stops future uploads of this session from your account. Your local history stays on your device, and copies uploaded by teammates remain. This cannot be undone here.
@@ -102,7 +112,7 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }:
             <Button variant="destructive" size="sm" disabled={busy || retryUntil !== 0} onClick={() => void remove()}>
               {busy ? "Removing…" : error ? "Retry removal" : "Yes, remove my copy"}
             </Button>
-            <Button variant="ghost" size="sm" data-cancel-confirmation aria-disabled={busy} onClick={() => { if (!busy) { setConfirming(false); if (!retryUntil) setError(null); } }}>
+            <Button variant="ghost" size="sm" data-cancel-confirmation onClick={close}>
               Cancel
             </Button>
           </div>

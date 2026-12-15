@@ -317,6 +317,9 @@ with `X-Confirm-Removal: remove-cloud-copy`. It requires a literal
 older Control versions and unavailable capability reads keep it hidden. Control
 returns `{updated:true}` only after History acknowledges the member-owned copy
 removal and upload fence. The dashboard treats any other answer as a failure.
+Unlike other features, this privacy action also closes during a tab-return
+capability check and stays closed if that check fails; a fresh true answer
+reopens it.
 The confirmation says that local history and teammates' uploads remain. This
 action is distinct from **Delete session**, which permanently erases a session
 for everyone. A 503 `Retry-After` of up to five minutes delays the next manual

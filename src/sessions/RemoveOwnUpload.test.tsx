@@ -83,3 +83,42 @@ it("never reports a refused removal as complete and forwards sign-out", async ()
   await waitFor(() => expect(onSignedOut).toHaveBeenCalledTimes(1));
   expect(screen.queryByText(/Cloud copy is no longer available/)).toBeNull();
 });
+
+it("lets the member dismiss a pending request without sending a duplicate", async () => {
+  let finish!: (reply: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  const { fetch } = setup(true, () => pending);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Removing your Cloud copy");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Remove my Cloud copy" }));
+  expect(screen.getByRole("button", { name: "Removing…" })).toBeDisabled();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await act(async () => finish(Response.json({ updated: true })));
+  expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("closes removal on a failed capability refresh and reopens only after a fresh true answer", async () => {
+  let checks = 0;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/capabilities")) {
+      checks += 1;
+      return checks === 2
+        ? Response.json({ error: "unavailable" }, { status: 503 })
+        : capabilityReply(true);
+    }
+    return Response.json({ updated: true });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
+  expect(await screen.findByRole("button", { name: "Remove my Cloud copy" })).toBeInTheDocument();
+  fireEvent.focus(window);
+  await waitFor(() => expect(checks).toBe(2));
+  expect(screen.queryByRole("button", { name: "Remove my Cloud copy" })).toBeNull();
+  fireEvent.focus(window);
+  expect(await screen.findByRole("button", { name: "Remove my Cloud copy" })).toBeInTheDocument();
+  expect(checks).toBe(3);
+});

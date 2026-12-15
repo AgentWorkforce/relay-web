@@ -16,8 +16,9 @@ import {
 type Status = "loading" | "ready" | "unavailable" | "signed-out";
 type State = { status: Status; capabilities: ProductCapabilities };
 const CLOSED: State = { status: "loading", capabilities: NO_CAPABILITIES };
-const ProductContext = createContext<State & { reload(): void }>({
+const ProductContext = createContext<State & { uploadRemovalFresh: boolean; reload(): void }>({
   ...CLOSED,
+  uploadRemovalFresh: false,
   reload() {},
 });
 
@@ -39,6 +40,9 @@ export function ProductCapabilitiesProvider({
     ...CLOSED,
     attempt: -1,
   });
+  // A privacy write needs a successful answer from the latest check. Other
+  // features retain the established keep-open behavior on a failed refresh.
+  const [uploadRemovalVerifiedAttempt, setUploadRemovalVerifiedAttempt] = useState(-1);
   // An explicit retry closes the gate in the same render. A tab return checks
   // behind the current state, so an enabled page and its drafts stay mounted.
   const current: State =
@@ -61,8 +65,10 @@ export function ProductCapabilitiesProvider({
     getProductCapabilities(request.signal)
       .then(
         (capabilities) => {
-          if (!disposed && !request.signal.aborted)
+          if (!disposed && !request.signal.aborted) {
             setResult({ attempt, status: "ready", capabilities });
+            setUploadRemovalVerifiedAttempt(attempt);
+          }
         },
         (error: unknown) => {
           if (!disposed)
@@ -93,6 +99,7 @@ export function ProductCapabilitiesProvider({
     <ProductContext.Provider
       value={{
         ...current,
+        uploadRemovalFresh: current.status === "ready" && uploadRemovalVerifiedAttempt === attempt,
         reload: () =>
           setCheck((check) => ({ attempt: check.attempt + 1, background: false })),
       }}
