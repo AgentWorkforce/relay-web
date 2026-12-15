@@ -122,3 +122,33 @@ it("closes removal on a failed capability refresh and reopens only after a fresh
   expect(await screen.findByRole("button", { name: "Remove my Cloud copy" })).toBeInTheDocument();
   expect(checks).toBe(3);
 });
+
+it("keeps a Retry-After deadline across a successful tab-return capability check", async () => {
+  const { fetch } = setup(true, () => Response.json(
+    { error: "unavailable" },
+    { status: 503, headers: { "Retry-After": "60" } },
+  ));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Wait 60 seconds");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  expect(screen.getByRole("button", { name: "Retry removal" })).toBeDisabled();
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("keeps one pending request across a tab-return capability check", async () => {
+  let finish!: (reply: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  const { fetch } = setup(true, () => pending);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  fireEvent.focus(window);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  expect(screen.getByRole("button", { name: "Removing…" })).toBeDisabled();
+  await act(async () => finish(Response.json({ updated: true })));
+  expect(screen.getByRole("status")).toHaveTextContent("Cloud copy is no longer available");
+  expect(fetch).toHaveBeenCalledTimes(3);
+});

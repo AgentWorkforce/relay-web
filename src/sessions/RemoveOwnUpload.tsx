@@ -16,12 +16,12 @@ type Props = {
 /** Removes only the signed-in member's uploaded copy; permanent erase is separate. */
 export function RemoveOwnUpload(props: Props) {
   const { status, capabilities, uploadRemovalFresh } = useProductCapabilities();
-  return status === "ready" && uploadRemovalFresh && capabilities.session_upload_remove_own
-    ? <RemoveOwnUploadControl {...props} />
+  return status === "ready" && capabilities.session_upload_remove_own
+    ? <RemoveOwnUploadControl {...props} available={uploadRemovalFresh} />
     : null;
 }
 
-function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }: Props) {
+function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut, available }: Props & { available: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +47,7 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }:
   }
 
   async function remove() {
-    if (inFlight.current || completed || Date.now() < retryUntil) return;
+    if (!available || inFlight.current || completed || Date.now() < retryUntil) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
@@ -79,6 +79,10 @@ function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }:
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+
+  // A refresh hides the action without throwing away an in-flight request or
+  // its backoff. A fresh true capability answer restores that same state.
+  if (!available) return null;
 
   if (completed) {
     return (
