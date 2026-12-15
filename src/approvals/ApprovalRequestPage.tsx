@@ -26,7 +26,7 @@ const RECHECK_MS = 5_000;
 const STATUS_TEXT: Record<ApprovalRequest["status"] | "lapsed", string> = {
   lapsed: "This request’s time is up. Checking whether it was decided…",
   pending: "Waiting for your decision.",
-  approved: "You approved this. The requester can now use it for these exact actions.",
+  approved: "You approved these exact actions.",
   denied: "You denied this. Nothing was approved.",
   expired: "This request expired before it was decided. Nothing was approved.",
 };
@@ -158,6 +158,9 @@ export function ApprovalRequestPage(props: {
   }
 
   const name = request ? `@${request.requester.name}` : null;
+  const filedBy = request?.delegatee
+    ? `Filed by ${name} for ${request.delegatee.address}`
+    : `${name} asks you to approve these exact actions.`;
   // Past its deadline but not yet read again: neither pending nor known.
   const status: ApprovalRequest["status"] | "lapsed" | null = request
     ? request.status === "pending" && lapsed === request.request_id
@@ -185,7 +188,7 @@ export function ApprovalRequestPage(props: {
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Approval request</h1>
           <p className="mt-3 max-w-xl text-base leading-7 text-[#a9bdce]">
             {request
-              ? `${name} asks you to approve these exact actions.`
+              ? filedBy
               : error
                 ? "Nothing to decide here."
                 : "Loading…"}
@@ -214,6 +217,7 @@ export function ApprovalRequestPage(props: {
           )}
           {request && (
             <div className="space-y-5">
+              {request.environment && <p className="text-sm">Target environment <strong>{request.environment}</strong></p>}
               <ul className="flex flex-col gap-2" aria-label="Requested actions">
                 {request.actions.map((action, index) => {
                   const only = conditionsText(action.conditions);

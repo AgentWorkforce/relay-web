@@ -52,9 +52,11 @@ export const approvalRequestSchema = z.object({
   // Control always asks for at least one action; an empty list is malformed.
   actions: z.array(actionSchema).min(1),
   note: z.string().nullable(),
+  environment: z.string().optional(),
   single_use: z.boolean(),
   severity: severitySchema.optional(),
   requester: requesterSchema,
+  delegatee: z.object({ agent_id: z.string(), address: z.string() }).optional(),
   approval_id: z.string().nullable(),
   expires_at: timestamp,
   created_at: z.string().optional(),
