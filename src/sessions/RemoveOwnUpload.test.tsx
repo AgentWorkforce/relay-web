@@ -131,6 +131,33 @@ it("recovers a stalled sign-in check and lets the member open confirmation again
   expect(removalCalls(fetch)).toHaveLength(0);
 });
 
+it("does not submit A's delayed confirmation after the browser switches to B", async () => {
+  let browserMember = target.accountId;
+  let finishFirstRead!: (reply: Response) => void;
+  const firstRead = new Promise<Response>((resolve) => { finishFirstRead = resolve; });
+  let accountReads = 0;
+  const fetch = vi.fn((url: string): Promise<Response> => {
+    if (url.endsWith("/capabilities")) return Promise.resolve(capabilityReply(true));
+    if (url.includes("/auth/session?")) {
+      accountReads += 1;
+      return accountReads === 1 ? firstRead : Promise.resolve(accountReply(browserMember));
+    }
+    return Promise.resolve(Response.json({ updated: true }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ProductCapabilitiesProvider><RemoveOwnUpload {...target} /></ProductCapabilitiesProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove my Cloud copy" }));
+  expect(screen.getByRole("button", { name: "Checking sign-in…" })).toBeDisabled();
+  browserMember = "member-b";
+  await act(async () => finishFirstRead(accountReply("member-a")));
+  // The old response cannot prove the current cookie, so the DELETE preflight
+  // must still stop B from using A's confirmation.
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove my copy" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your sign-in or workspace changed");
+  expect(accountReads).toBe(2);
+  expect(removalCalls(fetch)).toHaveLength(0);
+});
+
 it("closes a stale confirmation when Control observes a cookie switch after preflight", async () => {
   let browserMember = target.accountId;
   let accountReads = 0;
