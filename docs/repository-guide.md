@@ -310,6 +310,23 @@ described above: a network failure preserves the previous valid server answer.
 This is availability discovery only: Control still authorizes every DELETE, and
 the pipeline can refuse a particular session or report a runtime outage.
 
+The separate **Remove my Cloud copy** action uses Control's
+`DELETE /cloud/api/v1/workspaces/:workspaceId/sessions/:sessionId?source=…`
+with `X-Confirm-Removal: remove-cloud-copy`. It requires a literal
+`session_upload_remove_own: true` from the signed-in capabilities response;
+older Control versions and unavailable capability reads keep it hidden. Control
+returns `{updated:true}` only after History acknowledges the member-owned copy
+removal and upload fence. The dashboard treats any other answer as a failure.
+The confirmation says that local history and teammates' uploads remain. This
+action is distinct from **Delete session**, which permanently erases a session
+for everyone. A 503 `Retry-After` of up to five minutes delays the next manual
+attempt; the dashboard never retries removal automatically.
+
+Control keeps this capability off by default while History's own-removal
+endpoint is provisional under the records-only freeze. Do not enable its
+`SELFHOST_OWN_UPLOAD_REMOVAL_ENABLED` setting until the History owner qualifies
+the endpoint, member isolation, repeat requests and upload fencing end to end.
+
 ### Owner approvals and the decision inbox
 
 `/dashboard/approvals/<request_id>?workspace=<id>` is the page a delegate's

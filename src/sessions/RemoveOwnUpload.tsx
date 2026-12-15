@@ -1,0 +1,115 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { CloudOff } from "lucide-react";
+import { ApiError, SignedOut } from "../admin/api";
+import { useProductCapabilities } from "../features/product-capabilities";
+import { Button, CardDescription } from "../shell/ui";
+import { SessionConfirmation } from "./DeleteSession";
+import { removeOwnUploadedCopy } from "./own-upload-api";
+
+type Props = {
+  workspaceId: string;
+  sessionId: string;
+  source: string;
+  onSignedOut?: () => void;
+};
+
+/** Removes only the signed-in member's uploaded copy; permanent erase is separate. */
+export function RemoveOwnUpload(props: Props) {
+  const { status, capabilities } = useProductCapabilities();
+  return status === "ready" && capabilities.session_upload_remove_own
+    ? <RemoveOwnUploadControl {...props} />
+    : null;
+}
+
+function RemoveOwnUploadControl({ workspaceId, sessionId, source, onSignedOut }: Props) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [completed, setCompleted] = useState(false);
+  const [retryUntil, setRetryUntil] = useState(0);
+  const opener = useRef<HTMLButtonElement>(null);
+  const inFlight = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  const descriptionId = useId();
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (!retryUntil) return;
+    const timer = window.setTimeout(() => setRetryUntil(0), Math.max(0, retryUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [retryUntil]);
+
+  async function remove() {
+    if (inFlight.current || completed || Date.now() < retryUntil) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      await removeOwnUploadedCopy(workspaceId, sessionId, source, controller.signal);
+      if (!controller.signal.aborted) {
+        setCompleted(true);
+        setConfirming(false);
+      }
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof SignedOut) {
+        onSignedOut?.();
+        return;
+      }
+      if (failure instanceof ApiError && failure.status === 503 &&
+          failure.retryAfterMs !== null && failure.retryAfterMs > 0 && failure.retryAfterMs <= 300_000) {
+        setRetryUntil(Date.now() + failure.retryAfterMs);
+        const seconds = Math.ceil(failure.retryAfterMs / 1000);
+        setError(`Cloud could not remove your copy right now. Wait ${seconds} ${seconds === 1 ? "second" : "seconds"}, then retry.`);
+      } else {
+        setError("Cloud could not remove your copy. Please retry.");
+      }
+    } finally {
+      if (request.current === controller) request.current = null;
+      inFlight.current = false;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  if (completed) {
+    return (
+      <p role="status" className="max-w-sm text-xs text-muted-foreground">
+        Your account&apos;s Cloud copy is no longer available. Local history and teammates&apos; uploads remain.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <Button ref={opener} variant="ghost" size="sm" onClick={() => setConfirming(true)}>
+        <CloudOff aria-hidden="true" />
+        Remove my Cloud copy
+      </Button>
+      {confirming && (
+        <SessionConfirmation
+          title="Remove your Cloud copy?"
+          descriptionId={descriptionId}
+          opener={opener}
+          busy={busy}
+          onClose={() => { if (!busy) { setConfirming(false); if (!retryUntil) setError(null); } }}
+        >
+          <CardDescription id={descriptionId}>
+            This removes only the copy uploaded by your account and stops future uploads of this session from your account. Your local history stays on your device, and copies uploaded by teammates remain. This cannot be undone here.
+          </CardDescription>
+          <div className="mt-4 flex gap-2">
+            <Button variant="destructive" size="sm" disabled={busy || retryUntil !== 0} onClick={() => void remove()}>
+              {busy ? "Removing…" : error ? "Retry removal" : "Yes, remove my copy"}
+            </Button>
+            <Button variant="ghost" size="sm" data-cancel-confirmation aria-disabled={busy} onClick={() => { if (!busy) { setConfirming(false); if (!retryUntil) setError(null); } }}>
+              Cancel
+            </Button>
+          </div>
+          {busy && <p role="status" className="mt-3 text-sm text-muted-foreground">Removing your Cloud copy…</p>}
+          {error && <p role="alert" className="mt-3 text-sm">{error}</p>}
+        </SessionConfirmation>
+      )}
+    </>
+  );
+}

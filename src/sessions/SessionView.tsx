@@ -53,6 +53,7 @@ import {
 import { formatSessionDuration } from "./model/session-timing";
 import { backHref, graphHref, onLinkClick, sessionHref } from "./route";
 import { DeleteSession } from "./DeleteSession";
+import { RemoveOwnUpload } from "./RemoveOwnUpload";
 import { SessionAccess } from "./SessionAccess";
 import { Transcript } from "./Transcript";
 import { sessionVisualizationsEnabled } from "../app-path";
@@ -769,6 +770,13 @@ export function SessionView({
                       : owners
                   }
                   onDeleted={() => window.location.assign(backHref(from))}
+                  onSignedOut={onSignedOut}
+                />
+                <RemoveOwnUpload
+                  key={`${workspaceId}:${source}:${sessionId}`}
+                  workspaceId={workspaceId}
+                  sessionId={sessionId}
+                  source={source}
                   onSignedOut={onSignedOut}
                 />
 
