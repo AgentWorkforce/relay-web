@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { CloudOff } from "lucide-react";
 import { getAccount, SignedOut as AccountSignedOut } from "../api/client";
 import { ApiError, SignedOut } from "../admin/api";
@@ -31,10 +31,16 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
   const [completed, setCompleted] = useState(false);
   const [retryUntil, setRetryUntil] = useState(0);
   const [identityChanged, setIdentityChanged] = useState(false);
+  const [confirmationUserId, setConfirmationUserId] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
+  const openingInFlight = useRef(false);
   const request = useRef<AbortController | null>(null);
+  const availableNow = useRef(available);
   const descriptionId = useId();
+
+  useLayoutEffect(() => { availableNow.current = available; }, [available]);
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -47,11 +53,44 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
     // The request may finish after the dialog closes. Keep it in flight so a
     // second click cannot send a duplicate; its result remains authoritative.
     setConfirming(false);
+    if (!busy) setConfirmationUserId(null);
     if (!busy && !retryUntil) setError(null);
   }
 
+  async function open() {
+    if (!available || identityChanged || openingInFlight.current) return;
+    if (inFlight.current) {
+      setConfirming(true);
+      return;
+    }
+    openingInFlight.current = true;
+    setOpening(true);
+    setError(null);
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const account = await getAccount(controller.signal);
+      if (controller.signal.aborted || !availableNow.current) return;
+      if (account.user.id !== accountId || account.currentWorkspace?.id !== workspaceId) {
+        setIdentityChanged(true);
+        return;
+      }
+      // This is the member whose confirmation Control must verify at DELETE.
+      setConfirmationUserId(account.user.id);
+      setConfirming(true);
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof AccountSignedOut) onSignedOut?.();
+      else setError("Cloud could not verify your sign-in. Please try again.");
+    } finally {
+      if (request.current === controller) request.current = null;
+      openingInFlight.current = false;
+      if (!controller.signal.aborted) setOpening(false);
+    }
+  }
+
   async function remove() {
-    if (!available || identityChanged || inFlight.current || completed || Date.now() < retryUntil) return;
+    if (!available || identityChanged || !confirmationUserId || inFlight.current || completed || Date.now() < retryUntil) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
@@ -61,13 +100,14 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
       // The dashboard account can outlive a sign-out in another tab. Bind
       // each confirmed attempt to the member and workspace that opened it.
       const account = await getAccount(controller.signal);
-      if (account.user.id !== accountId || account.currentWorkspace?.id !== workspaceId) {
+      if (account.user.id !== confirmationUserId || account.currentWorkspace?.id !== workspaceId) {
         setIdentityChanged(true);
         setConfirming(false);
+        setConfirmationUserId(null);
         setRetryUntil(0);
         return;
       }
-      await removeOwnUploadedCopy(workspaceId, sessionId, source, controller.signal);
+      await removeOwnUploadedCopy(workspaceId, sessionId, source, confirmationUserId, controller.signal);
       if (!controller.signal.aborted) {
         setCompleted(true);
         setConfirming(false);
@@ -76,6 +116,13 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
       if (controller.signal.aborted) return;
       if (failure instanceof SignedOut || failure instanceof AccountSignedOut) {
         onSignedOut?.();
+        return;
+      }
+      if (failure instanceof ApiError && failure.status === 409 && failure.code === "confirmation_stale") {
+        setIdentityChanged(true);
+        setConfirming(false);
+        setConfirmationUserId(null);
+        setRetryUntil(0);
         return;
       }
       if (failure instanceof ApiError && failure.status === 503 &&
@@ -112,9 +159,9 @@ function RemoveOwnUploadControl({ accountId, workspaceId, sessionId, source, onS
   return (
     <>
       <div className="flex flex-col items-start">
-        <Button ref={opener} variant="ghost" size="sm" onClick={() => setConfirming(true)}>
+        <Button ref={opener} variant="ghost" size="sm" disabled={opening} onClick={() => void open()}>
           <CloudOff aria-hidden="true" />
-          Remove my Cloud copy
+          {opening ? "Checking sign-in…" : "Remove my Cloud copy"}
         </Button>
         {error && !confirming && <p role="alert" className="max-w-sm text-xs">{error}</p>}
       </div>

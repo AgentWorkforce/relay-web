@@ -312,8 +312,12 @@ the pipeline can refuse a particular session or report a runtime outage.
 
 The separate **Remove my Cloud copy** action uses Control's
 `DELETE /cloud/api/v1/workspaces/:workspaceId/sessions/:sessionId?source=…`
-with `X-Confirm-Removal: remove-cloud-copy`. It requires a literal
-`session_upload_remove_own: true` from the signed-in capabilities response;
+with `X-Confirm-Removal: remove-cloud-copy` and
+`X-Confirm-Removal-User-Id` containing the member ID read immediately before
+the confirmation opened. Control compares that ID with the authenticated
+member on DELETE and rejects a stale confirmation before reaching History.
+The action requires a literal `session_upload_remove_own: true` from the
+signed-in capabilities response;
 older Control versions and unavailable capability reads keep it hidden. Control
 returns `{updated:true}` only after History acknowledges the member-owned copy
 removal and upload fence. The dashboard treats any other answer as a failure.
@@ -323,7 +327,9 @@ reopens it.
 Before each confirmed removal or manual retry, the dashboard re-reads the
 signed-in account and workspace. A different member or workspace closes the
 confirmation and requires a page reload, so a previous member's confirmation
-cannot be reused after a sign-in change.
+cannot be reused after a sign-in change. Control's `409 confirmation_stale`
+also closes the confirmation if the member changes between that read and the
+DELETE.
 The confirmation says that local history and teammates' uploads remain. This
 action is distinct from **Delete session**, which permanently erases a session
 for everyone. A 503 `Retry-After` of up to five minutes delays the next manual
