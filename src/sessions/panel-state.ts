@@ -62,6 +62,12 @@ export function isSessionPartial(error: unknown) {
   return reasons(error).some((reason) => PARTIAL.has(reason));
 }
 
+/** No turn pointers exist for the requested source. The events index may catch up independently. */
+export function missingTurnPointers(error: unknown): PanelFailure | null {
+  if (status(error) !== 501 || !reasons(error).includes("turns_no_pointers")) return null;
+  return { kind: "busy", retryAfterMs: clamp(retryAfter(error) ?? UPLOADING_RETRY_MS) };
+}
+
 /**
  * The session itself is gone or off limits, so the page as a whole can't
  * render. Only the primary (events) read speaks for "not found": an enrichment
