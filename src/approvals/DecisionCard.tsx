@@ -10,7 +10,8 @@ const inlineClasses = new Set(["pr_ops", "external_comms", "spend"]);
 export function DecisionCard({ item, workspace, onDone, children }: {
   item: InboxApproval; workspace: string; onDone: () => void; children: ReactNode;
 }) {
-  const [offset, setOffset] = useState(0);
+  const [{ offset, progress }, setDrag] = useState({ offset: 0, progress: 0 });
+  const right = offset > 0;
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const [queued, setQueued] = useState<Decision | null>(null);
@@ -44,11 +45,11 @@ export function DecisionCard({ item, workspace, onDone, children }: {
 
   function reset() {
     drag.current = null;
-    setOffset(0);
+    setDrag({ offset: 0, progress: 0 });
   }
 
   return (
-    <div className="overflow-hidden rounded-xl">
+    <div className="relative overflow-hidden rounded-xl">
       <div role="group" tabIndex={0} aria-label={`Approval from @${item.requester.name}`}
         aria-keyshortcuts="ArrowLeft ArrowRight Enter"
         className="touch-pan-y rounded-xl focus-visible:outline-offset-[-2px] motion-safe:transition-transform"
@@ -56,7 +57,7 @@ export function DecisionCard({ item, workspace, onDone, children }: {
           transform: `translateX(${offset}px)`,
           transitionDuration: offset ? "0ms" : "320ms",
           transitionTimingFunction: "cubic-bezier(.2,1.35,.4,1)",
-          boxShadow: `0 0 36px 18px color-mix(in srgb, var(--status-${offset > 0 ? "success" : "danger"}) ${Math.min(100, Math.abs(offset))}%, transparent)`,
+          opacity: 1 - progress * 0.7,
         }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget || event.repeat || event.altKey || event.ctrlKey || event.metaKey || disabled) return;
@@ -75,7 +76,8 @@ export function DecisionCard({ item, workspace, onDone, children }: {
           if (!start || start.id !== event.pointerId) return;
           const dx = event.clientX - start.x;
           if (Math.abs(event.clientY - start.y) > Math.max(10, Math.abs(dx))) return reset();
-          setOffset(dx);
+          const width = event.currentTarget.getBoundingClientRect().width;
+          if (width > 0) setDrag({ offset: dx, progress: Math.min(1, Math.abs(dx) / (width * 0.4)) });
         }}
         onLostPointerCapture={reset} onPointerCancel={reset}
         onPointerUp={event => {
@@ -89,14 +91,32 @@ export function DecisionCard({ item, workspace, onDone, children }: {
         }}>
         {children}
         {!disabled && (
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3">
-            <Button variant="outline" onClick={() => choose("deny")}>← Deny</Button>
-            <span className="text-xs">{gated ? "Confirm on the next page" : "Swipe or use arrow keys"}</span>
-            <Button onClick={() => choose("approve")}>Approve →</Button>
+          <div className="space-y-2 px-5 py-4">
+            <div className="grid grid-cols-2 gap-2.5">
+              <button type="button" className="h-[46px] rounded-full bg-[var(--status-danger-soft)] font-medium text-[var(--status-danger)] active:opacity-70"
+                onClick={() => choose("deny")}>← Deny</button>
+              <button type="button" className="h-[46px] rounded-full bg-[var(--status-success-soft)] font-medium text-[var(--status-success)] active:opacity-70"
+                onClick={() => choose("approve")}>Approve →</button>
+            </div>
+            <p className="text-center text-xs text-[var(--text-secondary)]">
+              {gated ? "Confirm on the next page" : "Swipe or use arrow keys"}
+            </p>
           </div>
         )}
       </div>
-      {queued && <div role="status" className="flex items-center justify-between rounded-lg border p-3">
+      {progress > 0 && (
+        <div aria-hidden="true" className={`pointer-events-none absolute inset-y-0 flex w-[55%] items-center ${right ? "right-0 justify-end" : "left-0"}`}
+          style={{
+            opacity: progress,
+            background: `linear-gradient(to ${right ? "left" : "right"}, var(--status-${right ? "success" : "danger"}), transparent)`,
+          }}>
+          <div className="w-24 text-center text-sm font-semibold text-white" style={{ opacity: Math.min(1, progress / 0.6) }}>
+            <span className="block text-xl">{right ? "✓" : "✕"}</span>
+            {right ? "Approve" : "Deny"}
+          </div>
+        </div>
+      )}
+      {queued && <div role="status" className="mx-4 my-2 flex min-h-[52px] items-center justify-between gap-2.5 rounded-xl border bg-[var(--surface-soft)] px-4 text-sm shadow-sm">
         {queued === "approve" ? "Approval" : "Denial"} sends in 5 seconds
         <Button variant="outline" onClick={() => {
           window.clearTimeout(timer.current);

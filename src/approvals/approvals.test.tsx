@@ -506,6 +506,7 @@ it.each(["Enter", "gated swipe left", "gated swipe right"])(
         const end = { ...start, clientX: gesture === "gated swipe left" ? 10 : 290 };
         fireEvent.pointerDown(card, start);
         fireEvent.pointerMove(card, end);
+        expect(screen.getByText(gesture === "gated swipe left" ? "Deny" : "Approve")).toBeVisible();
         fireEvent.pointerUp(card, end);
       }
       expect(navigation).toHaveBeenCalledExactlyOnceWith(approvalHref("w1", REQUEST_ID));
