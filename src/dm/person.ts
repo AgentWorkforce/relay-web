@@ -9,7 +9,8 @@ const wire = z.object({
   last_reply_at: z.string().nullable(),
 });
 function project(value: z.infer<typeof wire>, root: string | null): Message {
-  if (value.thread_id !== root || (root && !value.reply_to_message_id)) throw new Error("Unexpected thread");
+  // Legacy replies can prove their root without a recorded immediate parent.
+  if (value.thread_id !== root) throw new Error("Unexpected thread");
   return { id: value.id, text: value.text, sender: value.sender, root, count: value.reply_count };
 }
 
