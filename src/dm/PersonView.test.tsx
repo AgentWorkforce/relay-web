@@ -111,3 +111,40 @@ it.each(["peer", "workspace", "account"].flatMap(scope =>
   await screen.findByText("Retry reply");
   expect(bodies).toEqual([bodies[0], bodies[0]]);
 });
+
+it.each(["loaded", "in flight", "other root"])("routes confirmation to the reopened pane with a stale read %s", async mode => {
+  const root = { id: "1", sender: "skip", text: "Root", thread_id: null,
+    reply_to_message_id: null, reply_count: 1, last_reply_at: null };
+  const other = { ...root, id: "9", reply_count: 0 };
+  const reply = { ...root, id: "3", thread_id: "1", reply_to_message_id: "1", text: "Confirmed" };
+  let confirm!: (value: Response) => void;
+  let stale!: (value: Response) => void;
+  const post = new Promise<Response>(resolve => { confirm = resolve; });
+  const delayed = new Promise<Response>(resolve => { stale = resolve; });
+  const reads: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (options.method === "POST") return post;
+    if (url.endsWith("/roots")) return Response.json({ peer: "skip", messages: [root, other], earlier: null });
+    reads.push(url);
+    if (reads.length === 2 && mode === "in flight") return delayed;
+    return Response.json({ root: url.endsWith("/9") ? other : root,
+      replies: reads.length > 2 ? [reply] : [], next_after: null });
+  });
+  render(<PersonView account="person" hash="#/dm/team/skip" />);
+  fireEvent.click(await screen.findByText("1 reply"));
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: reply.text } });
+  fireEvent.click(screen.getByText("Send reply"));
+  fireEvent.click(screen.getByText("Close thread"));
+  fireEvent.click(screen.getByText(mode === "other root" ? "Reply in thread" : "1 reply"));
+  if (mode !== "in flight") await screen.findByRole("textbox");
+  confirm(Response.json({ message: reply }));
+  await screen.findByText("2 replies");
+  stale(Response.json({ root, replies: [], next_after: null }));
+  if (mode === "other root") {
+    expect(reads).toHaveLength(2);
+    expect(screen.queryByText("Confirmed")).toBeNull();
+  } else {
+    await screen.findByText("Confirmed", { selector: "p" });
+    expect(reads).toHaveLength(3);
+  }
+});

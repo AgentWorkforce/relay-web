@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { agentDmRoute } from "./AgentDm";
 import { displayedThrough, personApi } from "./person";
 import { Roots, ThreadPane, type Attempt, type Message } from "./ThreadPane";
@@ -6,8 +6,11 @@ import { Roots, ThreadPane, type Attempt, type Message } from "./ThreadPane";
 type Scope = { account: string; workspace: string; peer: string };
 type Attempts = Record<string, Attempt | undefined>;
 
+type Refreshers = Map<string, (replyId: string) => void>;
+
 export function PersonView({ account, hash }: { account: string; hash: string }) {
   const [byConversation, setByConversation] = useState<Record<string, Attempts>>({});
+  const [refreshers] = useState<Refreshers>(() => new Map());
   const route = agentDmRoute(hash);
   if (!route) return null;
   // Late POST results belong to the scope captured at submit, even after navigation.
@@ -23,11 +26,11 @@ export function PersonView({ account, hash }: { account: string; hash: string })
       return next;
     });
   }
-  return <History key={key} scope={{ account, ...route }} attempts={byConversation[key] ?? {}} save={save} />;
+  return <History refreshers={refreshers} key={key} scope={{ account, ...route }} attempts={byConversation[key] ?? {}} save={save} />;
 }
 
-function History({ scope, attempts, save }: {
-  scope: Scope; attempts: Attempts; save: (root: string, attempt?: Attempt) => void;
+function History({ refreshers, scope, attempts, save }: {
+  refreshers: Refreshers; scope: Scope; attempts: Attempts; save: (root: string, attempt?: Attempt) => void;
 }) {
   const api = useMemo(() => personApi(scope.workspace, scope.peer), [scope.workspace, scope.peer]);
   const [retry, reload] = useState(0);
@@ -52,13 +55,13 @@ function History({ scope, attempts, save }: {
     {Object.entries(attempts).map(([id, attempt]) => id !== root && attempt?.state === "unknown" &&
       <p key={id} role="alert">Delivery unconfirmed. <button onClick={() => open(id)}>Recover reply</button></p>)}
     {failed ? <button onClick={() => { fail(false); reload(n => n + 1); }}>Retry messages</button> : earlier && <button onClick={() => setBefore(earlier)}>Older messages</button>}
-    {root && <Pane attempt={attempts[root]} save={attempt => save(root, attempt)} key={root} scope={scope} api={api} root={root} close={() => open(null)}
+    {root && <Pane refreshers={refreshers} attempt={attempts[root]} save={attempt => save(root, attempt)} key={root} scope={scope} api={api} root={root} close={() => open(null)}
       sent={() => setRoots(old => old.map(m => m.id === root ? {...m, count: m.count + 1} : m))} />}
   </section>;
 }
 
-function Pane({ attempt, save, api, root, scope, close, sent }: {
-  attempt?: Attempt; save: (attempt?: Attempt) => void;
+function Pane({ refreshers, attempt, save, api, root, scope, close, sent }: {
+  refreshers: Refreshers; attempt?: Attempt; save: (attempt?: Attempt) => void;
   api: ReturnType<typeof personApi>; scope: Scope; root: string; close: () => void; sent: () => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
@@ -91,6 +94,20 @@ function Pane({ attempt, save, api, root, scope, close, sent }: {
     }).catch(() => { if (!controller.signal.aborted) fail(true); });
     return () => controller.abort();
   }, [api, root, after, revision]);
+  // The submitting pane may have closed. Only its currently mounted replacement
+  // can reconcile a confirmation against the latest page in this exact scope.
+  const keyForPane = JSON.stringify([scope.account, scope.workspace, scope.peer, root]);
+  useLayoutEffect(() => {
+    refreshers.set(keyForPane, replyId => {
+      const latest = paging.current;
+      if (latest.next) pendingReply.current = replyId;
+      else {
+        setAfter(latest.tail);
+        refresh(n => n + 1);
+      }
+    });
+    return () => { refreshers.delete(keyForPane); };
+  }, [refreshers, keyForPane]);
   const key = JSON.stringify(["dm-read", scope.account, scope.workspace, scope.peer, root]);
   useEffect(() => {
     if (!rows.length || typeof IntersectionObserver === "undefined") return;
@@ -120,13 +137,7 @@ function Pane({ attempt, save, api, root, scope, close, sent }: {
         throw error;
       });
       save();
-      // Read the completed page, not the cursor captured at submit time.
-      const latest = paging.current;
-      if (latest.next) pendingReply.current = reply.id;
-      else {
-        setAfter(latest.tail);
-        refresh(n => n + 1);
-      }
+      refreshers.get(keyForPane)?.(reply.id);
       sent();
     }} />
     {failed ? <button onClick={() => { fail(false); refresh(n => n + 1); }}>Retry replies</button> : next && <button onClick={() => setAfter(next)}>More replies</button>}
