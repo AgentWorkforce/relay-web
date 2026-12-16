@@ -50,7 +50,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [days, setDays] = useState<ShareDays>(7);
-  const [created, setCreated] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [created, setCreated] = useState<{ id: string; url: string; expiresAt: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const live = useRef<AbortController | null>(null);
@@ -88,7 +88,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
     try {
       const value = await sessionShareApi.create(session, days);
       if (signal?.aborted) return;
-      setCreated({ url: value.url, expiresAt: value.share.expiresAt });
+      setCreated({ id: value.share.id, url: value.url, expiresAt: value.share.expiresAt });
       setLinks((rows) => [value.share, ...(rows ?? [])]);
     } catch (error) {
       if (signal?.aborted) return;
@@ -174,7 +174,8 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
                 link={link}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 onRevoked={() => {
-                  setCreated(null);
+                  // Another link's URL stays: it can't be shown again.
+                  setCreated((value) => (value?.id === link.id ? null : value));
                   setLinks((rows) =>
                     rows?.map((row) => (row.id === link.id ? { ...row, status: "revoked" } : row)) ?? null,
                   );

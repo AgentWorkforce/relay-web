@@ -7,7 +7,7 @@ import { sessionShareApi } from "./share-api";
 
 const NONE: ReadonlySet<string> = new Set();
 
-function useSharesEnabled() {
+export function useSharesEnabled() {
   const { status, capabilities } = useProductCapabilities();
   return status === "ready" && capabilities.session_shares;
 }

@@ -2,8 +2,8 @@
 // contract.fixture.json holds those schemas; the tests check every request
 // and answer against them.
 import { z } from "zod";
-import { adminRequest, ApiError } from "../../admin/api";
-import { read, ReadError } from "../../api/client";
+import { adminRequest, ApiError, SignedOut as AdminSignedOut } from "../../admin/api";
+import { read, ReadError, SignedOut } from "../../api/client";
 import { readCoverageSchema } from "../../api/read-coverage";
 
 export const SHARE_DAYS = [1, 7, 30] as const;
@@ -71,13 +71,22 @@ const eventsSchema = z.object({
 });
 export type SharedEvents = z.infer<typeof eventsSchema>;
 
+/** Sessions pages know one signed-out error, the dashboard client's. */
+const request: typeof adminRequest = async (...args) => {
+  try {
+    return await adminRequest(...args);
+  } catch (error) {
+    throw error instanceof AdminSignedOut ? new SignedOut() : error;
+  }
+};
+
 type Session = { workspaceId: string; sessionId: string; source: string };
 const enc = encodeURIComponent;
 const owned = (workspaceId: string) => `/v1/workspaces/${enc(workspaceId)}/session-shares`;
 const received = "/v1/session-shares/received";
 
 const ownLinks = async (workspaceId: string, query: string, signal?: AbortSignal) =>
-  (await adminRequest(`${owned(workspaceId)}${query}`, z.object({ shares: z.array(linkSchema) }), { signal })).shares;
+  (await request(`${owned(workspaceId)}${query}`, z.object({ shares: z.array(linkSchema) }), { signal })).shares;
 
 export const sessionShareApi = {
   /** Every link the signed-in person made in this workspace. */
@@ -88,17 +97,17 @@ export const sessionShareApi = {
       (link) => link.sessionId === sessionId && link.source === source,
     ),
   create: ({ workspaceId, sessionId, source }: Session, days: ShareDays) =>
-    adminRequest(owned(workspaceId), z.object({ url: z.url(), share: linkSchema }), {
+    request(owned(workspaceId), z.object({ url: z.url(), share: linkSchema }), {
       method: "POST",
       body: { sessionId, source, expiresInDays: days },
     }),
   revoke: async (workspaceId: string, shareId: string): Promise<void> => {
-    await adminRequest(`${owned(workspaceId)}/${enc(shareId)}`, null, { method: "DELETE" });
+    await request(`${owned(workspaceId)}/${enc(shareId)}`, null, { method: "DELETE" });
   },
   received: async (signal?: AbortSignal) =>
-    (await adminRequest(received, z.object({ shares: z.array(receivedSchema) }), { signal })).shares,
+    (await request(received, z.object({ shares: z.array(receivedSchema) }), { signal })).shares,
   content: (shareId: string, signal?: AbortSignal) =>
-    adminRequest(`${received}/${enc(shareId)}`, contentSchema, { signal }),
+    request(`${received}/${enc(shareId)}`, contentSchema, { signal }),
   /** One transcript page, with the dashboard reads' partial-history marker. */
   events: async (shareId: string, cursor: string | null, signal: AbortSignal): Promise<SharedEvents> =>
     eventsSchema.parse(
@@ -110,7 +119,7 @@ export const sessionShareApi = {
     ),
   /** Takes a share off this person's list. The link itself keeps working. */
   remove: async (shareId: string): Promise<void> => {
-    await adminRequest(`${received}/${enc(shareId)}`, null, { method: "DELETE" });
+    await request(`${received}/${enc(shareId)}`, null, { method: "DELETE" });
   },
 };
 

@@ -1,6 +1,7 @@
 // "Shared with me", a tab of Sessions: sessions other people shared by link.
 import { useEffect, useState } from "react";
 import { SignedOut } from "../../api/client";
+import { useProductCapabilities } from "../../features/product-capabilities";
 import { Button } from "../../shell/ui";
 import { dateTime, harnessName, shortDate } from "../data";
 import { HarnessIcon } from "../harness-icon";
@@ -10,7 +11,18 @@ import { SessionsSkeleton } from "../SessionsSkeleton";
 import { useLoad } from "../use-load";
 import { sessionShareApi, type ReceivedShare } from "./share-api";
 
-export function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
+/** The tab's content. Shares belong to the person, so it needs no workspace. */
+export function SharedTab({ onSignedOut }: { onSignedOut: () => void }) {
+  const { status, capabilities } = useProductCapabilities();
+  if (status === "loading") return null;
+  return status === "ready" && capabilities.session_shares ? (
+    <SharedWithMe onSignedOut={onSignedOut} />
+  ) : (
+    <p className="text-sm text-muted-foreground">Shared sessions aren’t available here.</p>
+  );
+}
+
+function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const { data, error, loading } = useLoad(String(attempt), (signal) => sessionShareApi.received(signal));

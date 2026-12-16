@@ -1,7 +1,7 @@
 // Relay Share in the dashboard: the owner's panel, the list marker and tab,
 // the read-only view and every state it can be in. All data is synthetic, and
 // every share request and answer is checked against relay-control's contract.
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { Dashboard } from "../../dashboard";
 import { ProductCapabilitiesProvider } from "../../features/product-capabilities";
@@ -172,6 +172,24 @@ it("lists links with opens and who saved them, and revokes after a second click"
   fireEvent.click(within(active).getByRole("button", { name: "Revoke" }));
   await waitFor(() => expect(within(panel).queryByRole("region", { name: "Active links" })).toBeNull());
   expect(within(panel).getByText("2 ended links")).toBeInTheDocument();
+});
+
+it("keeps the new link's URL when an older link is revoked, and drops it with its own", async () => {
+  serve({ [`DELETE ${MINE}/${L9}`]: { status: 204 } });
+  const panel = await openPanel();
+  await within(panel).findByRole("region", { name: "Active links" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  const revoke = async (index: number) => {
+    fireEvent.click(within(panel).getAllByRole("button", { name: /^Revoke the link/ })[index]!);
+    fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+  };
+  await revoke(1);
+  await waitFor(() => expect(within(panel).getAllByRole("button", { name: /^Revoke the link/ })).toHaveLength(1));
+  expect(within(panel).getByLabelText("Share link")).toHaveValue(URL_ONCE);
+  await revoke(0);
+  await within(panel).findByRole("button", { name: "Create link" });
+  expect(within(panel).queryByLabelText("Share link")).toBeNull();
 });
 
 it("keeps a link listed when revoking it fails", async () => {
@@ -388,4 +406,58 @@ it("opens the tab when several sessions were shared, and setup when none were", 
   });
   open("/dashboard/");
   expect(await screen.findByText(/No sessions yet/)).toBeInTheDocument();
+});
+
+const noWorkspace = { body: { authenticated: true, user: { id: "u1", name: "Ana" }, currentWorkspace: null } };
+
+it("lists several shared sessions for a person without a workspace", async () => {
+  serve({ "GET /auth/session": noWorkspace, [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1), saved(SH2)] } } });
+  open("/dashboard/");
+  expect(await screen.findAllByRole("row")).toHaveLength(3);
+  expect(window.location.search).toBe("?tab=shared");
+  expect(screen.queryByText(/don’t have a workspace/)).toBeNull();
+});
+
+it("goes back from a shared session to the list without a workspace, and stays there", async () => {
+  serve({ "GET /auth/session": noWorkspace });
+  open(`/dashboard/shared/${SH1}`);
+  await screen.findByText("Shared by Maya Chen");
+  act(() => {
+    window.history.pushState(null, "", "/dashboard/?tab=shared");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(await screen.findAllByRole("row")).toHaveLength(3);
+  expect(window.location.search).toBe("?tab=shared");
+});
+
+it.each([
+  ["the shared list", "/dashboard/?tab=shared", `GET ${RECEIVED}`],
+  ["a shared session", `/dashboard/shared/${SH1}`, `GET ${RECEIVED}/${SH1}`],
+])("asks to sign in again when the sign-in ended before reading %s", async (_name, href, route) => {
+  serve({ [route]: { status: 401, body: { error: "unauthorized" } } });
+  open(href);
+  expect(await screen.findByText("Taking you to sign in…")).toBeInTheDocument();
+  expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+});
+
+it("asks to sign in again when the sign-in ended before creating or revoking a link", async () => {
+  for (const route of [`POST ${MINE}`, `DELETE ${MINE}/${L1}`]) {
+    serve({ [route]: { status: 401, body: { error: "unauthorized" } } });
+    const panel = await openPanel();
+    if (route.startsWith("POST")) fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+    else {
+      fireEvent.click(await within(panel).findByRole("button", { name: /^Revoke the link/ }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+    }
+    expect(await screen.findByText("Taking you to sign in…")).toBeInTheDocument();
+    cleanup();
+  }
+});
+
+it("asks to sign in again when the sign-in ended before removing a shared session", async () => {
+  serve({ [`DELETE ${RECEIVED}/${SH1}`]: { status: 401, body: { error: "unauthorized" } } });
+  open("/dashboard/?tab=shared");
+  fireEvent.click((await screen.findAllByRole("button", { name: /^Remove/ }))[0]!);
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect(await screen.findByText("Taking you to sign in…")).toBeInTheDocument();
 });

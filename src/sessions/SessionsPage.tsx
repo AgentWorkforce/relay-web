@@ -88,7 +88,7 @@ import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
 import { SessionSearch } from "./SessionSearch";
 import { SessionsSkeleton } from "./SessionsSkeleton";
-import { SharedWithMe } from "./share/SharedWithMe";
+import { SharedTab } from "./share/SharedWithMe";
 import { useSharedLanding, useSharedSessions } from "./share/use-shares";
 import { useProductCapabilities } from "../features/product-capabilities";
 
@@ -316,10 +316,7 @@ export function SessionsPage({
           onSignedOut={onSignedOut}
         />
       )}
-      {tab === "shared" && showShared && <SharedWithMe onSignedOut={onSignedOut} />}
-      {tab === "shared" && !showShared && status !== "loading" && (
-        <p className="text-sm text-muted-foreground">Shared sessions aren’t available here.</p>
-      )}
+      {tab === "shared" && <SharedTab onSignedOut={onSignedOut} />}
       {tab === "overlaps" && overlaps.data !== null && (
         <OverlapsPanel
           workspaceId={workspaceId}
