@@ -29,3 +29,44 @@ it("refreshes from the latest tail when the final page arrives during send", asy
   expect(fetcher.mock.calls.at(-1)?.[0]).toMatch(/after=3$/);
   expect(fetcher.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
 });
+
+it.each(["close", "switch", "page"])("recovers the original send after %s", async action => {
+  const root = { id: "1", sender: "skip", text: "First", thread_id: null,
+    reply_to_message_id: null, reply_count: 1, last_reply_at: null };
+  const other = { ...root, id: "9", text: "Second", reply_count: 0 };
+  const bodies: string[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (options.method === "POST") {
+      bodies.push(String(options.body));
+      return bodies.length === 1 ? pending : new Response(null, {status:502});
+    }
+    if (url.includes("?")) return new Response(null, {status:503});
+    if (url.endsWith("/roots")) return Response.json({peer:"skip",messages:[root,other],earlier:"1"});
+    return Response.json({root:url.endsWith("/9") ? other : root, replies:[], next_after:"2"});
+  });
+  render(<PersonView account="person" hash="#/dm/team/skip" />);
+  fireEvent.click(await screen.findByText("1 reply"));
+  fireEvent.change(await screen.findByRole("textbox"), {target:{value:"Keep me"}});
+  fireEvent.click(screen.getByText("Send reply"));
+  if (action === "close") fireEvent.click(screen.getByText("Close thread"));
+  if (action === "switch") fireEvent.click(screen.getByRole("button",{name:"Reply in thread"}));
+  finish(new Response(null,{status:502}));
+  await screen.findByText(/Delivery unconfirmed/);
+  if (action === "page") {
+    fireEvent.click(screen.getByText("More replies"));
+    await screen.findByText("Retry replies");
+    fireEvent.click(screen.getByText("Older messages"));
+    await screen.findByText("Retry messages");
+  } else {
+    expect(screen.queryByDisplayValue("Keep me")).toBeNull();
+    fireEvent.click(screen.getByText("1 reply"));
+  }
+  await screen.findByDisplayValue("Keep me");
+  expect(bodies).toHaveLength(1);
+  fireEvent.click(screen.getByText("Retry reply"));
+  await screen.findByText("Retry reply");
+  expect(bodies).toEqual([bodies[0],bodies[0]]);
+  expect(JSON.parse(bodies[0]!).clientMessageId).toBeTruthy();
+});

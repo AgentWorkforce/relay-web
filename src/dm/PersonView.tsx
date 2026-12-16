@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { agentDmRoute } from "./AgentDm";
 import { displayedThrough, personApi } from "./person";
-import { Roots, ThreadPane, type Message } from "./ThreadPane";
+import { Roots, ThreadPane, type Attempt, type Message } from "./ThreadPane";
 
 type Scope = { account: string; workspace: string; peer: string };
 export function PersonView({ account, hash }: { account: string; hash: string }) {
@@ -12,6 +12,11 @@ export function PersonView({ account, hash }: { account: string; hash: string })
 
 function History(scope: Scope) {
   const api = useMemo(() => personApi(scope.workspace, scope.peer), [scope.workspace, scope.peer]);
+  const [attempts, setAttempts] = useState<Record<string, Attempt | undefined>>({});
+  const [retry, reload] = useState(0);
+  function save(id: string, attempt?: Attempt) {
+    setAttempts(old => ({ ...old, [id]: attempt }));
+  }
   const [roots, setRoots] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const [earlier, setEarlier] = useState<string | null>(null);
@@ -25,18 +30,21 @@ function History(scope: Scope) {
       setEarlier(page.earlier);
     }).catch(() => { if (!controller.signal.aborted) fail(true); });
     return () => controller.abort();
-  }, [api, before]);
-  if (failed) return <p role="alert">Conversation unavailable.</p>;
+  }, [api, before, retry]);
+
   return <section aria-label={scope.peer}>
     <h1>{scope.peer}</h1>
     <Roots messages={roots} open={open} />
-    {earlier && <button onClick={() => setBefore(earlier)}>Older messages</button>}
-    {root && <Pane key={root} scope={scope} api={api} root={root} close={() => open(null)}
+    {Object.entries(attempts).map(([id, attempt]) => id !== root && attempt?.state === "unknown" &&
+      <p key={id} role="alert">Delivery unconfirmed. <button onClick={() => open(id)}>Recover reply</button></p>)}
+    {failed ? <button onClick={() => { fail(false); reload(n => n + 1); }}>Retry messages</button> : earlier && <button onClick={() => setBefore(earlier)}>Older messages</button>}
+    {root && <Pane attempt={attempts[root]} save={attempt => save(root, attempt)} key={root} scope={scope} api={api} root={root} close={() => open(null)}
       sent={() => setRoots(old => old.map(m => m.id === root ? {...m, count: m.count + 1} : m))} />}
   </section>;
 }
 
-function Pane({ api, root, scope, close, sent }: {
+function Pane({ attempt, save, api, root, scope, close, sent }: {
+  attempt?: Attempt; save: (attempt?: Attempt) => void;
   api: ReturnType<typeof personApi>; scope: Scope; root: string; close: () => void; sent: () => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
@@ -87,11 +95,17 @@ function Pane({ api, root, scope, close, sent }: {
     pane.current?.querySelectorAll("[data-reply]").forEach(el => observer.observe(el));
     return () => observer.disconnect();
   }, [key, rows]);
-  if (failed) return <button onClick={close}>Thread unavailable. Close</button>;
+  if (failed && !parent) return <button onClick={close}>Thread unavailable. Close</button>;
   if (!parent) return <button onClick={close}>Cancel loading thread</button>;
   return <div ref={pane}>
-    <ThreadPane parent={parent} replies={rows} close={close} send={async (_, text) => {
-      const reply = await api.reply(root, root, text, crypto.randomUUID());
+    <ThreadPane attempt={attempt} dismiss={() => save()} parent={parent} replies={rows} close={close} send={async (_, text) => {
+      const key = attempt?.key ?? crypto.randomUUID();
+      save({ text, key, state: "sending" });
+      const reply = await api.reply(root, root, text, key).catch(error => {
+        save({ text, key, state: "unknown" });
+        throw error;
+      });
+      save();
       // Read the completed page, not the cursor captured at submit time.
       const latest = paging.current;
       if (latest.next) pendingReply.current = reply.id;
@@ -101,6 +115,6 @@ function Pane({ api, root, scope, close, sent }: {
       }
       sent();
     }} />
-    {next && <button onClick={() => setAfter(next)}>More replies</button>}
+    {failed ? <button onClick={() => { fail(false); refresh(n => n + 1); }}>Retry replies</button> : next && <button onClick={() => setAfter(next)}>More replies</button>}
   </div>;
 }
