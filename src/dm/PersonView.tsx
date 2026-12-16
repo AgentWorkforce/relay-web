@@ -42,6 +42,8 @@ function Pane({ api, root, scope, close, sent }: {
   const pane = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<Message[]>([]);
   const [parent, setParent] = useState<Message>();
+  const pendingReply = useRef<string | null>(null);
+  const paging = useRef<{ next: string | null; tail: string | null }>({ next: null, tail: null });
   const [revision, refresh] = useState(0);
   const [after, setAfter] = useState<string | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -53,6 +55,17 @@ function Pane({ api, root, scope, close, sent }: {
       setParent(page.parent);
       setRows(old => [...new Map([...old, ...page.replies].map(m => [m.id, m])).values()]);
       setNext(page.next);
+      const tail = page.replies.at(-1)?.id ?? after;
+      paging.current = { next: page.next, tail };
+      // If POST settled before a stale last page, reconcile from its tail.
+      if (pendingReply.current && page.replies.some(m => m.id === pendingReply.current)) {
+        pendingReply.current = null;
+      }
+      if (pendingReply.current && !page.next) {
+        pendingReply.current = null;
+        setAfter(tail);
+        refresh(n => n + 1);
+      }
     }).catch(() => { if (!controller.signal.aborted) fail(true); });
     return () => controller.abort();
   }, [api, root, after, revision]);
@@ -78,9 +91,12 @@ function Pane({ api, root, scope, close, sent }: {
   if (!parent) return <button onClick={close}>Cancel loading thread</button>;
   return <div ref={pane}>
     <ThreadPane parent={parent} replies={rows} close={close} send={async (_, text) => {
-      await api.reply(root, root, text, crypto.randomUUID());
-      if (!next) {
-        setAfter(rows.at(-1)?.id ?? null);
+      const reply = await api.reply(root, root, text, crypto.randomUUID());
+      // Read the completed page, not the cursor captured at submit time.
+      const latest = paging.current;
+      if (latest.next) pendingReply.current = reply.id;
+      else {
+        setAfter(latest.tail);
         refresh(n => n + 1);
       }
       sent();
