@@ -13,7 +13,7 @@ export function DirectoryGroups(props: Props) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function save(write: () => Promise<unknown>) {
+  async function save(write: () => Promise<unknown>, retiredId?: string) {
     setBusy(true);
     setProblem("");
     try {
@@ -25,13 +25,16 @@ export function DirectoryGroups(props: Props) {
         setProblem("Change saved, but the directory could not be published. Do not repeat the change.");
       } else if (code === "name_in_use") {
         setProblem("Choose a different group name. Names must be unique regardless of case.");
+        return;
       } else {
-        setProblem(message(error) + " Check the refreshed directory before retrying.");
+        setProblem(message(error) + " Check the directory before retrying.");
+        return;
       }
     } finally {
       setBusy(false);
-      setRevision(value => value + 1);
     }
+    if (retiredId) setSelected(current => current === retiredId ? "" : current);
+    setRevision(value => value + 1);
   }
 
   return (
@@ -48,7 +51,7 @@ export function DirectoryGroups(props: Props) {
   );
 }
 
-type Save = { save: (write: () => Promise<unknown>) => Promise<void> };
+type Save = { save: (write: () => Promise<unknown>, retiredId?: string) => Promise<void> };
 
 function Directory({ workspaceId, members, save, selected, setSelected }: Props & Save & { selected: string; setSelected: (id: string) => void }) {
   const api = directoryApi(workspaceId);
@@ -124,7 +127,7 @@ function GroupEditor({ group, workspaceId, members, save }: Props & Save & { gro
       {confirm ? (
         <div className="flex flex-wrap items-center gap-2">
           <p>Delete {group.display_name ?? group.id}? Members will lose access through this group.</p>
-          <Button onClick={() => void save(() => api.remove(group.id))}>Confirm deletion</Button>
+          <Button onClick={() => void save(() => api.remove(group.id), group.id)}>Confirm deletion</Button>
           <Button variant="outline" onClick={() => setConfirm(false)}>Cancel</Button>
         </div>
       ) : <Button variant="outline" onClick={() => setConfirm(true)}>Delete group</Button>}
