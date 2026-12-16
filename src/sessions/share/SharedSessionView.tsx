@@ -100,8 +100,8 @@ const CHECK_MS = 60_000;
 
 /**
  * Asks again whether this person may still read the share: on coming back to
- * the page and every minute while it is in view. A check that fails says
- * nothing about access, so the session stays. Its end needs no answer: once it
+ * the page and every minute while it is in view. A check that fails, or a site
+ * that stopped offering shares, says nothing about access, so the session stays. Its end needs no answer: once it
  * passes, the session goes.
  */
 function useAccessCheck(
@@ -129,7 +129,7 @@ function useAccessCheck(
         if (signal.aborted) return;
         if (error instanceof SignedOut) return onSignedOut();
         const problem = shareProblem(error);
-        if (problem !== "failed") onEnded(problem);
+        if (problem !== "failed" && problem !== "unsupported") onEnded(problem);
       }
     };
     const visible = () => {
@@ -154,6 +154,8 @@ const ENDED: Record<Exclude<ShareProblem, "failed">, { title: string; text: stri
   expired: { title: "This link has expired", text: "Ask the person who shared the session for a new link." },
   revoked: { title: "This session is no longer shared", text: "The person who shared it turned the link off." },
   not_found: { title: "Shared session not found", text: "Check the link, or open it again while signed in to this account." },
+  not_available: { title: "This session can’t be shown", text: "The link hasn’t ended, but the session’s content isn’t available." },
+  unsupported: { title: "Shared sessions aren’t available here", text: "This site doesn’t offer session sharing." },
 };
 
 function Ended({ problem, onRetry }: { problem: ShareProblem; onRetry: () => void }) {
@@ -275,7 +277,7 @@ function Conversation({
   const key = JSON.stringify([shareId, attempt]);
   const first = useLoad<SharedEvents>(key, (signal) => sessionShareApi.firstEvents(shareId, signal));
   const [later, setLater] = useState<{ key: string; pages: SharedEvents[] } | null>(null);
-  const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
+  const [more, setMore] = useState<"idle" | "busy" | "failed" | "stopped">("idle");
   const [restarted, setRestarted] = useState(false);
   const paging = useRef<AbortController | null>(null);
   useEffect(() => () => paging.current?.abort(), []);
@@ -286,16 +288,17 @@ function Conversation({
     setRestarted(changed);
     setAttempt((value) => value + 1);
   }
-  /** True when the failure is this read's alone, so it can be retried here. */
+  /** What went wrong when it is this read's alone, to say here. Null when it was handled. */
   const failed = useCallback(
     (error: unknown) => {
       if (error instanceof SignedOut) {
         onSignedOut();
-        return false;
+        return null;
       }
       const problem = shareProblem(error);
-      if (problem !== "failed") onEnded(problem);
-      return problem === "failed";
+      if (problem === "failed" || problem === "not_available" || problem === "unsupported") return problem;
+      onEnded(problem);
+      return null;
     },
     [onSignedOut, onEnded],
   );
@@ -325,7 +328,9 @@ function Conversation({
     } catch (error) {
       if (signal.aborted) return;
       if (transcriptChanged(error)) return reload(true);
-      if (failed(error)) setMore("failed");
+      const problem = failed(error);
+      // One message too large to send ends the reading; what was read stays.
+      if (problem) setMore(problem === "failed" ? "failed" : "stopped");
     }
   }
 
@@ -336,6 +341,9 @@ function Conversation({
         <Skeleton className="h-40 w-full" />
       </div>
     );
+  const refused = first.error ? shareProblem(first.error) : null;
+  if (refused === "not_available" || refused === "unsupported")
+    return <p role="alert" className="text-sm text-muted-foreground">This session’s messages can’t be shown.</p>;
   if (!first.data)
     return (
       <div className="flex flex-wrap items-center gap-3">
@@ -366,7 +374,10 @@ function Conversation({
       {!cursor && pages.at(-1)!.uploadState === "unknown" && !pages.some((page) => page.incomplete) && (
         <p className="pt-4 text-xs text-muted-foreground">This session may still be updating.</p>
       )}
-      {cursor && (
+      {more === "stopped" && (
+        <p role="alert" className="pt-4 text-sm text-muted-foreground">The rest of this session can’t be shown.</p>
+      )}
+      {cursor && more !== "stopped" && (
         <Button variant="ghost" size="sm" className="more" disabled={more === "busy"} onClick={() => void loadMore()}>
           {more === "busy" ? "Loading…" : more === "failed" ? "Couldn’t load more. Retry" : "Load later messages"}
         </Button>

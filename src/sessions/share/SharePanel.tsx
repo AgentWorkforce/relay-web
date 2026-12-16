@@ -63,6 +63,8 @@ function SharePanel({
   const live = useRef<AbortController | null>(null);
   // Counts this panel's writes: a list asked for before one is out of date.
   const writes = useRef(0);
+  // Links known to have ended: a create answer that arrives later can't undo that.
+  const over = useRef(new Set<string>());
   const session = { workspaceId, sessionId, source };
   const key = JSON.stringify(session);
 
@@ -75,6 +77,7 @@ function SharePanel({
       value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
     } while (asked !== writes.current && !signal?.aborted);
     if (signal?.aborted) return value;
+    for (const row of value) if (row.status !== "active") over.current.add(row.id);
     setLinks(value);
     setListFailed(false);
     // It may have been ended elsewhere; its URL is no use then.
@@ -111,6 +114,7 @@ function SharePanel({
       const value = await sessionShareApi.create(session, days);
       if (signal?.aborted) return;
       writes.current += 1;
+      if (over.current.has(value.share.id)) return;
       setCreated({ id: value.share.id, url: value.url, expiresAt: value.share.expiresAt });
       setLinks((rows) => [value.share, ...(rows ?? []).filter((row) => row.id !== value.share.id)]);
     } catch (error) {
@@ -201,6 +205,7 @@ function SharePanel({
                 }}
                 onRevoked={() => {
                   writes.current += 1;
+                  over.current.add(link.id);
                   // Another link's URL stays: it can't be shown again.
                   setCreated((value) => (value?.id === link.id ? null : value));
                   setLinks((rows) =>

@@ -365,6 +365,9 @@
        "role": {
         "type": "string"
        },
+       "actorName": {
+        "type": "string"
+       },
        "actorRole": {
         "type": "string"
        },
@@ -436,11 +439,17 @@
       "credential_refused",
       "csrf_rejected",
       "not_found",
+      "session_not_uploaded",
+      "unverifiable_origin",
+      "too_large",
+      "workspace_not_verified",
+      "share_not_available",
       "share_expired",
       "share_revoked",
       "share_generation_changed",
       "rate_limited",
-      "session_shares_unavailable"
+      "session_shares_unavailable",
+      "share_unsupported"
      ]
     }
    }

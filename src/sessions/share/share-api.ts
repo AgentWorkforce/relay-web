@@ -204,13 +204,19 @@ export const sessionShareApi = {
   },
 };
 
-export type ShareProblem = "expired" | "revoked" | "not_found" | "failed";
+/**
+ * "not_available": the share stands, but its content can't be shown.
+ * "unsupported": this site doesn't offer sharing. Trying again helps neither.
+ */
+export type ShareProblem = "expired" | "revoked" | "not_found" | "not_available" | "unsupported" | "failed";
 
 /** Why a shared session can't be read. */
 export function shareProblem(error: unknown): ShareProblem {
   if (!(error instanceof ApiError || error instanceof ReadError)) return "failed";
   if (error.code === "share_expired") return "expired";
   if (error.code === "share_revoked") return "revoked";
+  if (error.code === "share_not_available") return "not_available";
+  if (error.code === "share_unsupported") return "unsupported";
   return error.status === 404 ? "not_found" : "failed";
 }
 
@@ -230,6 +236,7 @@ export function createProblem(error: unknown): { text: string; unsure: boolean }
     if (error.code === "unverifiable_origin")
       return { text: "This session can’t be shared: we couldn’t verify where it was recorded.", unsure: false };
     if (error.code === "too_large") return { text: "This session is too large to share.", unsure: false };
+    if (error.code === "share_unsupported") return { text: "This site doesn’t offer session sharing.", unsure: false };
     if (error.status === 429)
       return { text: "Too many links in a short time. Wait a minute and try again.", unsure: false };
     if (error.status === 503)

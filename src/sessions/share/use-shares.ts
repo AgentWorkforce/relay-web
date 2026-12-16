@@ -40,8 +40,9 @@ export function useSharedLanding(empty: boolean): boolean {
   const asking = empty && enabled && !landed;
   const { data, loading } = useLoad(asking ? "landing" : null, (signal) => sessionShareApi.received(null, signal, LANDING_MS));
   const active = data?.shares.filter((share) => share.status === "active") ?? [];
-  // With another page there may be more than the one seen here.
-  const target = active.length === 1 && !data?.nextCursor ? sharedHref(active[0]!.id) : active.length ? listHref("", "shared") : null;
+  // Another page may hold more working shares than are seen here, or the only ones.
+  const more = Boolean(data?.nextCursor);
+  const target = active.length === 1 && !more ? sharedHref(active[0]!.id) : active.length || more ? listHref("", "shared") : null;
   useEffect(() => {
     if (!asking || loading) return;
     landed = true;

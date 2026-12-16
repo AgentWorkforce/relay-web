@@ -382,12 +382,15 @@ it.each([
   ["share_expired", 410, "This link has expired"],
   ["share_revoked", 410, "This session is no longer shared"],
   ["not_found", 404, "Shared session not found"],
+  ["share_not_available", 422, "This session can’t be shown"],
+  ["share_unsupported", 503, "This site doesn’t offer session sharing."],
   ["session_shares_unavailable", 503, "Couldn’t load this session"],
 ])("explains %s", async (error, status, title) => {
   serve({ [`GET ${RECEIVED}/${SH1}`]: { status, body: { error } } });
   open(`/dashboard/shared/${SH1}`);
   expect(await screen.findByText(title)).toBeInTheDocument();
   expect(screen.queryByText("Conversation")).toBeNull();
+  expect(screen.queryAllByRole("button", { name: "Retry" })).toHaveLength(error === "session_shares_unavailable" ? 1 : 0);
 });
 
 it("takes the session off screen when the share ends while it is open", async () => {
@@ -523,8 +526,7 @@ it("offers a retry on a direct link when the capability check fails", async () =
   expect(await screen.findByText("Shared by Maya Chen")).toBeInTheDocument();
 });
 
-// Control is adding these; they join the contract copy when it publishes them.
-it.each([["unverifiable_origin", /couldn’t verify/], ["too_large", /too large to share/], ["workspace_not_verified", /workspace isn’t verified/]])(
+it.each([["unverifiable_origin", /couldn’t verify/], ["too_large", /too large to share/], ["workspace_not_verified", /workspace isn’t verified/], ["share_unsupported", /doesn’t offer session sharing/]])(
   "says a session refused as %s can't be shared, whatever the status",
   (code, text) => {
     for (const status of [403, 409, 413, 422, 503]) {
@@ -667,6 +669,7 @@ it.each([
   ["revoked", 410, "share_revoked", "This session is no longer shared"],
   ["expired", 410, "share_expired", "This link has expired"],
   ["another account's", 404, "not_found", "Shared session not found"],
+  ["no longer to be shown", 422, "share_not_available", "This session can’t be shown"],
 ])("clears the open session on coming back when it is %s", async (_name, status, error, title) => {
   await openThen({ status, body: { error } });
   await focus();
@@ -749,6 +752,35 @@ it("starts again from the first page when the session grew while it was read", a
   expect(screen.getByText(/loaded again from the start/)).toBeInTheDocument();
   expect(cursors).toEqual([null, "c2", null]);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps the messages already read when the rest can't be shown", async () => {
+  serve({
+    [`GET ${RECEIVED}/${SH1}/events`]: (query) =>
+      query.get("cursor") ? { status: 422, body: { error: "share_not_available" } } : { body: page({ nextCursor: "c2" }) },
+  });
+  open(`/dashboard/shared/${SH1}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Load later messages" }));
+  expect(await screen.findByText("The rest of this session can’t be shown.")).toBeInTheDocument();
+  expect(screen.getByText("Fixed.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Retry|Load later/ })).toBeNull();
+});
+
+it.each([[422, "share_not_available"], [503, "share_unsupported"]])(
+  "says so, with no retry, when the first messages answer %i %s",
+  async (status, error) => {
+    serve({ [`GET ${RECEIVED}/${SH1}/events`]: { status, body: { error } } });
+    open(`/dashboard/shared/${SH1}`);
+    expect(await screen.findByText("This session’s messages can’t be shown.")).toBeInTheDocument();
+    expect(screen.getByText("Shared by Maya Chen")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  },
+);
+
+it("names who wrote a message when the share says so", async () => {
+  serve({ [`GET ${RECEIVED}/${SH1}/events`]: { body: page({ events: [{ ...events[0], actorName: "Ana Ruiz" }, events[1]] }) } });
+  open(`/dashboard/shared/${SH1}`);
+  expect((await screen.findAllByText("Ana Ruiz")).length).toBeGreaterThan(0);
 });
 
 it("brings the selected tab into view, as a phone's bar can be narrower than the tabs", async () => {
@@ -851,6 +883,27 @@ it("lists a new link once when the list had it before the create was answered", 
   expect(within(panel).getAllByRole("button", { name: /^Revoke the link/ })).toHaveLength(2);
 });
 
+it("keeps a link revoked when its create answer arrives after the revoke", async () => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => { release = resolve; });
+  const made = link(L9, { openCount: 0, lastOpenedAt: null, savedBy: [] });
+  serve({
+    [`GET ${MINE}`]: { body: { shares: [made] } },
+    [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: made }, after },
+    [`DELETE ${MINE}/${L9}`]: { status: 204 },
+  });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  fireEvent.click(await within(panel).findByRole("button", { name: /^Revoke the link/ }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+  await within(panel).findByText("1 ended link");
+  await act(async () => release());
+  expect(await within(panel).findByRole("button", { name: "Create link" })).toBeEnabled();
+  expect(within(panel).queryByLabelText("Share link")).toBeNull();
+  expect(within(panel).queryByRole("region", { name: "Active links" })).toBeNull();
+  expect(within(panel).getByText("1 ended link")).toBeInTheDocument();
+});
+
 it("stops offering the new URL when the list says that link ended elsewhere", async () => {
   let reads = 0;
   serve({
@@ -908,8 +961,11 @@ it("reads every page of a session's links, so each can be revoked", async () => 
   expect(queries).toEqual(["sessionId=s1&limit=100", "sessionId=s1&limit=100&cursor=p2"]);
 });
 
-it("opens the tab, not the one session seen, when more were shared than fit a page", async () => {
-  serve({ "GET /auth/session": noWorkspace, [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1)], nextCursor: "p2" } } });
+it.each([
+  ["one working share is", "active"],
+  ["only an ended share is", "revoked"],
+])("opens the tab when %s on the first page and more pages follow", async (_name, status) => {
+  serve({ "GET /auth/session": noWorkspace, [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1, { status })], nextCursor: "p2" } } });
   open("/dashboard/");
   await screen.findByRole("button", { name: "Load more" });
   expect(window.location.search).toBe("?tab=shared");
