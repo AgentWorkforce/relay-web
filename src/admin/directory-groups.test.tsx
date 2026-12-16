@@ -116,3 +116,29 @@ it("clears selection after deletion even if the next list still contains the ret
   }
   expect((await screen.findByRole("button", { name: "Stale entry" })).getAttribute("aria-expanded")).toBe("false");
 });
+
+it("refreshes groups and membership after a lost response without replaying or clearing typed names", async () => {
+  let writes = 0;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method !== "GET") {
+      writes++;
+      throw new TypeError("Response lost");
+    }
+    if (url.endsWith("/members")) return Response.json({ members: writes ? [{ user_id: "u1" }] : [] });
+    return Response.json({ groups: [{ id: "g1", display_name: writes ? "Updated" : "Design" }] });
+  });
+  render(<DirectoryGroups workspaceId="w1" members={[
+    { userId: "u1", name: "Jo", email: "jo@example.test", joinedAt: null, role: "member" },
+  ]} />);
+  fireEvent.click(await screen.findByText("Design"));
+  fireEvent.change(await screen.findByLabelText("New group name"), { target: { value: "Draft" } });
+  fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Studio" } });
+  fireEvent.change(await screen.findByLabelText("Group member"), { target: { value: "u1" } });
+  fireEvent.click(screen.getByText("Add member"));
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh directory" }));
+  await screen.findByText("Updated");
+  await screen.findByLabelText("Remove jo@example.test from group");
+  expect((screen.getByLabelText("New group name") as HTMLInputElement).value).toBe("Draft");
+  expect((screen.getByLabelText("Group name") as HTMLInputElement).value).toBe("Studio");
+  expect(writes).toBe(1);
+});

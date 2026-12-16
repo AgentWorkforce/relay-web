@@ -10,12 +10,15 @@ type Props = { workspaceId: string; members: Member[] };
 export function DirectoryGroups(props: Props) {
   const [selected, setSelected] = useState("");
   const [revision, setRevision] = useState(0);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [uncertain, setUncertain] = useState(false);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function save(write: () => Promise<unknown>, retiredId?: string) {
     setBusy(true);
     setProblem("");
+    setUncertain(false);
     try {
       await write();
     } catch (error) {
@@ -27,12 +30,14 @@ export function DirectoryGroups(props: Props) {
         setProblem("Choose a different group name. Names must be unique regardless of case.");
         return;
       } else {
-        setProblem(message(error) + " Check the directory before retrying.");
+        setUncertain(true);
+        setProblem(message(error) + " Refresh the directory to check what was saved before retrying.");
         return;
       }
     } finally {
       setBusy(false);
     }
+    setDrafts({});
     if (retiredId) setSelected(current => current === retiredId ? "" : current);
     setRevision(value => value + 1);
   }
@@ -44,19 +49,26 @@ export function DirectoryGroups(props: Props) {
         Members can read sessions shared with their group. Removing a member ends access through that group.
       </p>
       {problem && <p role="alert">{problem}</p>}
+      {uncertain && <Button disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh directory</Button>}
       <fieldset disabled={busy} className="min-w-0 space-y-3">
-        <Directory selected={selected} setSelected={setSelected} key={revision} {...props} save={save} />
+        <Directory drafts={drafts} edit={(id, value) => setDrafts(current => ({ ...current, [id]: value }))}
+          selected={selected} setSelected={setSelected} key={revision} {...props} save={save} />
       </fieldset>
     </section>
   );
 }
 
-type Save = { save: (write: () => Promise<unknown>, retiredId?: string) => Promise<void> };
+// Keep unsaved names across read-only refreshes, including a failed read and retry.
+type Save = {
+  drafts: Record<string, string>;
+  edit: (id: string, value: string) => void;
+  save: (write: () => Promise<unknown>, retiredId?: string) => Promise<void>;
+};
 
-function Directory({ workspaceId, members, save, selected, setSelected }: Props & Save & { selected: string; setSelected: (id: string) => void }) {
+function Directory({ workspaceId, members, save, drafts, edit, selected, setSelected }: Props & Save & { selected: string; setSelected: (id: string) => void }) {
   const api = directoryApi(workspaceId);
   const groups = useLoad(api.list);
-  const [name, setName] = useState("");
+  const name = drafts[""] ?? "";
   if (groups.error) return <p role="alert">Could not load directory groups. <Button onClick={groups.reload}>Retry</Button></p>;
   if (!groups.data) return <p role="status">Loading groups…</p>;
   return (
@@ -65,7 +77,7 @@ function Directory({ workspaceId, members, save, selected, setSelected }: Props 
         event.preventDefault();
         if (name.trim() && name.trim().length <= 80) void save(() => api.create(name.trim()));
       }}>
-        <Input maxLength={80} aria-label="New group name" placeholder="New group name" value={name} onChange={event => setName(event.target.value)} />
+        <Input maxLength={80} aria-label="New group name" placeholder="New group name" value={name} onChange={event => edit("", event.target.value)} />
         <Button disabled={!name.trim() || name.trim().length > 80} type="submit">Create group</Button>
       </form>
       {groups.data.length === 0 && <p className="text-sm">No directory groups yet.</p>}
@@ -76,7 +88,7 @@ function Directory({ workspaceId, members, save, selected, setSelected }: Props 
             {group.display_name ?? group.id}
           </Button>
           {selected === group.id && (
-            <GroupEditor group={group} members={members} workspaceId={workspaceId} save={save} />
+            <GroupEditor drafts={drafts} edit={edit} group={group} members={members} workspaceId={workspaceId} save={save} />
           )}
         </div>
       ))}
@@ -84,10 +96,10 @@ function Directory({ workspaceId, members, save, selected, setSelected }: Props 
   );
 }
 
-function GroupEditor({ group, workspaceId, members, save }: Props & Save & { group: DirectoryGroup }) {
+function GroupEditor({ group, workspaceId, members, save, drafts, edit }: Props & Save & { group: DirectoryGroup }) {
   const api = directoryApi(workspaceId);
   const roster = useLoad(signal => api.members(group.id, signal));
-  const [name, setName] = useState(group.display_name ?? "");
+  const name = drafts[group.id] ?? group.display_name ?? "";
   const [user, setUser] = useState("");
   const [confirm, setConfirm] = useState(false);
   const available = members.filter(member => !roster.data?.includes(member.userId));
@@ -97,7 +109,7 @@ function GroupEditor({ group, workspaceId, members, save }: Props & Save & { gro
         event.preventDefault();
         if (name.trim() && name.trim().length <= 80) void save(() => api.rename(group.id, name.trim()));
       }}>
-        <Input maxLength={80} aria-label="Group name" value={name} onChange={event => setName(event.target.value)} />
+        <Input maxLength={80} aria-label="Group name" value={name} onChange={event => edit(group.id, event.target.value)} />
         <Button type="submit" disabled={!name.trim() || name.trim().length > 80 || name.trim() === group.display_name}>Rename</Button>
       </form>
       {roster.error && <p role="alert">Could not load members. <Button onClick={roster.reload}>Retry</Button></p>}
