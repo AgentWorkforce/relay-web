@@ -33,6 +33,7 @@ import {
   sessionShareApi,
   shareProblem,
   shareTitle,
+  transcriptChanged,
   type SharedContent,
   type SharedEvents,
   type ShareProblem,
@@ -272,6 +273,7 @@ function Conversation({
   const first = useLoad<SharedEvents>(key, (signal) => sessionShareApi.events(shareId, null, signal));
   const [later, setLater] = useState<{ key: string; pages: SharedEvents[] } | null>(null);
   const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
+  const [restarted, setRestarted] = useState(false);
   /** True when the failure is this read's alone, so it can be retried here. */
   const failed = useCallback(
     (error: unknown) => {
@@ -305,7 +307,14 @@ function Conversation({
       const page = await sessionShareApi.events(shareId, cursor, new AbortController().signal);
       setLater((value) => ({ key, pages: [...(value?.key === key ? value.pages : []), page] }));
       setMore("idle");
+      setRestarted(false);
     } catch (error) {
+      if (transcriptChanged(error)) {
+        setMore("idle");
+        setRestarted(true);
+        setAttempt((value) => value + 1);
+        return;
+      }
       if (failed(error)) setMore("failed");
     }
   }
@@ -326,6 +335,9 @@ function Conversation({
     );
   return (
     <>
+      {restarted && (
+        <div className="mb-4"><Quiet>This session has new messages, so it was loaded again from the start.</Quiet></div>
+      )}
       {pages.some((page) => page.incomplete) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
           <Quiet>Part of this session is still uploading. Some messages may be missing.</Quiet>

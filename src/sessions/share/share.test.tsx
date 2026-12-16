@@ -56,9 +56,9 @@ const content = (extra: object = {}) => ({
 });
 
 /** The list's marker, not the tab, whose phone label is the same word. */
-const MARKER = { selector: ":not(a)" };
+const MARKER = { selector: ":not(nav *)" };
 const UNAVAILABLE = { status: 503, body: { error: "session_shares_unavailable" } };
-type Answer = { status?: number; body?: unknown; headers?: Record<string, string>; after?: Promise<void> };
+type Answer = { status?: number; body?: unknown; headers?: Record<string, string>; unpublished?: true; after?: Promise<void> };
 const mismatches: string[] = [];
 const calls: { method: string; path: string; body: unknown }[] = [];
 
@@ -89,7 +89,8 @@ function serve(routes: Record<string, Answer | (() => Answer)> = {}, enabled = t
     if (!answer) return Response.json({ error: "not_found" }, { status: 404 });
     await answer.after;
     try {
-      checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
+      // `unpublished`: agreed with Control, not in its openapi yet.
+      if (!answer.unpublished) checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
     } catch (error) {
       mismatches.push((error as Error).message);
     }
@@ -678,4 +679,30 @@ it.each([
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("shows the transcript when a summary or analysis has a status it does not know", async () => {
+  const state = { status: "not_available" };
+  serve({ [`GET ${RECEIVED}/${SH1}`]: { body: content({ shortSummary: state, longSummary: state, analysis: state }), unpublished: true } });
+  open(`/dashboard/shared/${SH1}`);
+  expect(await screen.findByText("Fixed.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("starts again from the first page when the session grew while it was read", async () => {
+  let asked = 0;
+  serve({
+    [`GET ${RECEIVED}/${SH1}/events`]: () => {
+      asked += 1;
+      if (asked === 1) return { body: page({ nextCursor: "c2" }) };
+      if (asked === 2) return { status: 409, body: { error: "share_generation_changed" }, unpublished: true };
+      return { body: page({ events: [...events, { ...events[1], eventId: "e3", ts: "2026-12-07T10:06:00Z", content: "And more." }] }) };
+    },
+  });
+  open(`/dashboard/shared/${SH1}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Load later messages" }));
+  expect(await screen.findByText("And more.")).toBeInTheDocument();
+  expect(screen.getAllByText("Fixed.")).toHaveLength(1);
+  expect(screen.getByText(/loaded again from the start/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

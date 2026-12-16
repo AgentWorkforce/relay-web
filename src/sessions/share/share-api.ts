@@ -57,12 +57,13 @@ const analysis = z.discriminatedUnion("status", [
 ]);
 export type ShareAnalysis = z.infer<typeof analysis>;
 
-// A share may carry the transcript alone.
+// A share may carry the transcript alone. These three only add to it, so one
+// that is left out or not understood counts as none and never hides the rest.
 const contentSchema = z.object({
   received: receivedSchema,
-  shortSummary: summary.default({ status: "empty" }),
-  longSummary: summary.default({ status: "empty" }),
-  analysis: analysis.default({ status: "empty" }),
+  shortSummary: summary.catch({ status: "empty" }),
+  longSummary: summary.catch({ status: "empty" }),
+  analysis: analysis.catch({ status: "empty" }),
 });
 export type SharedContent = z.infer<typeof contentSchema>;
 
@@ -138,6 +139,9 @@ export function shareProblem(error: unknown): ShareProblem {
   if (error.code === "share_revoked") return "revoked";
   return error.status === 404 ? "not_found" : "failed";
 }
+
+/** The session grew between two pages, so reading starts again at the first. */
+export const transcriptChanged = (error: unknown) => error instanceof ReadError && error.status === 409;
 
 /** What to say when a link wasn't made, and whether one may exist anyway. */
 export function createProblem(error: unknown): { text: string; unsure: boolean } {
