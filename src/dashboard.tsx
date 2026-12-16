@@ -6,6 +6,7 @@ import { SessionsPage } from "./sessions/SessionsPage";
 import { SessionsSkeleton } from "./sessions/SessionsSkeleton";
 import { SessionLink } from "./sessions/SessionLink";
 import { SharedTab } from "./sessions/share/SharedWithMe";
+import { SharesGate } from "./sessions/share/SharesGate";
 import { useSharedLanding, useSharesEnabled } from "./sessions/share/use-shares";
 import { Button, ButtonLink } from "./shell/ui";
 import { WorkspaceViewSlot } from "./shell/view-slots";
@@ -128,9 +129,15 @@ export function Dashboard() {
       {!account && !error && <SessionsSkeleton />}
       {/* A share belongs to the person, so it opens without a workspace too. */}
       {account && route.view === "shared" && (
-        <Suspense fallback={<SessionsSkeleton label="Loading shared session…" />}>
-          <SharedSessionView key={route.shareId} shareId={route.shareId} onSignedOut={signedOut} />
-        </Suspense>
+        <SharesGate
+          className="px-5 py-4"
+          loading={<SessionsSkeleton label="Loading shared session…" />}
+          onSignedOut={signedOut}
+        >
+          <Suspense fallback={<SessionsSkeleton label="Loading shared session…" />}>
+            <SharedSessionView key={route.shareId} shareId={route.shareId} onSignedOut={signedOut} />
+          </Suspense>
+        </SharesGate>
       )}
       {account && !workspace && route.view !== "shared" &&
         (route.view === "list" && route.tab === "shared" ? <SharedOnly onSignedOut={signedOut} /> : <NoWorkspace />)}

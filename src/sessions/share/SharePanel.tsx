@@ -54,14 +54,21 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const live = useRef<AbortController | null>(null);
+  // Counts this panel's writes: a list asked for before one is out of date.
+  const writes = useRef(0);
   const session = { workspaceId, sessionId, source };
   const key = JSON.stringify(session);
 
   const load = useCallback(async () => {
     const signal = live.current?.signal;
     try {
-      const value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
-      if (signal?.aborted) return;
+      let value: ShareLink[];
+      let asked: number;
+      do {
+        asked = writes.current;
+        value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
+        if (signal?.aborted) return;
+      } while (asked !== writes.current);
       setLinks(value);
       setListFailed(false);
     } catch (error) {
@@ -88,6 +95,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
     try {
       const value = await sessionShareApi.create(session, days);
       if (signal?.aborted) return;
+      writes.current += 1;
       setCreated({ id: value.share.id, url: value.url, expiresAt: value.share.expiresAt });
       setLinks((rows) => [value.share, ...(rows ?? [])]);
     } catch (error) {
@@ -174,6 +182,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
                 link={link}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 onRevoked={() => {
+                  writes.current += 1;
                   // Another link's URL stays: it can't be shown again.
                   setCreated((value) => (value?.id === link.id ? null : value));
                   setLinks((rows) =>

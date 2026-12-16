@@ -45,7 +45,7 @@ const content = (extra: object = {}) => ({
 });
 
 const UNAVAILABLE = { status: 503, body: { error: "session_shares_unavailable" } };
-type Answer = { status?: number; body?: unknown };
+type Answer = { status?: number; body?: unknown; after?: Promise<void> };
 const mismatches: string[] = [];
 const calls: { method: string; path: string; body: unknown }[] = [];
 
@@ -74,6 +74,7 @@ function serve(routes: Record<string, Answer | (() => Answer)> = {}, enabled = t
     const entry = answers[`${method} ${path}`];
     const answer = typeof entry === "function" ? entry() : entry;
     if (!answer) return Response.json({ error: "not_found" }, { status: 404 });
+    await answer.after;
     try {
       checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
     } catch (error) {
@@ -190,6 +191,20 @@ it("keeps the new link's URL when an older link is revoked, and drops it with it
   await revoke(0);
   await within(panel).findByRole("button", { name: "Create link" });
   expect(within(panel).queryByLabelText("Share link")).toBeNull();
+});
+
+it("keeps a new link listed when an older read of the links answers after it", async () => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  const made = link(L9, { openCount: 0, lastOpenedAt: null, savedBy: [] });
+  serve({ [`GET ${MINE}`]: () => ((reads += 1) === 1 ? { body: { shares: [link(L1)] }, after } : { body: { shares: [made, link(L1)] } }) });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  await act(async () => release());
+  await waitFor(() => expect(within(panel).getAllByRole("button", { name: /^Revoke the link/ })).toHaveLength(2));
+  expect(within(panel).getByText("Not opened yet")).toBeInTheDocument();
 });
 
 it("keeps a link listed when revoking it fails", async () => {
@@ -460,4 +475,22 @@ it("asks to sign in again when the sign-in ended before removing a shared sessio
   fireEvent.click((await screen.findAllByRole("button", { name: /^Remove/ }))[0]!);
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Taking you to sign in…")).toBeInTheDocument();
+});
+
+it("asks for nothing on a direct link while the server has no session shares", async () => {
+  serve({}, false);
+  open(`/dashboard/shared/${SH1}`);
+  expect(await screen.findByText("Shared sessions aren’t available here.")).toBeInTheDocument();
+  expect(sharesCalled()).toEqual([]);
+});
+
+it("offers a retry on a direct link when the capability check fails", async () => {
+  let checks = 0;
+  const enabled = { body: { capabilities: { flows: false, chief: false, relayfile: false, session_shares: true } } };
+  serve({ "GET /v1/capabilities": () => ((checks += 1) === 1 ? { status: 503, body: { error: "unavailable" } } : enabled) });
+  open(`/dashboard/shared/${SH1}`);
+  expect(await screen.findByText(/Couldn’t check whether shared sessions/)).toBeInTheDocument();
+  expect(sharesCalled()).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Shared by Maya Chen")).toBeInTheDocument();
 });
