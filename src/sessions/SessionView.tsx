@@ -54,6 +54,7 @@ import { formatSessionDuration } from "./model/session-timing";
 import { backHref, graphHref, onLinkClick, sessionHref } from "./route";
 import { DeleteSession } from "./DeleteSession";
 import { SessionAccess } from "./SessionAccess";
+import { SessionShare } from "./SessionShare";
 import { Transcript } from "./Transcript";
 import { sessionVisualizationsEnabled } from "../app-path";
 import { TraceWaterfall } from "./visualizations/trace-waterfall";
@@ -691,8 +692,8 @@ export function SessionView({
             tabIndex={-1}
             className="session-heading flex shrink-0 scroll-mt-24 flex-col gap-4 border-b border-border px-5 py-4 md:px-9"
           >
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 w-full flex-col gap-2 sm:w-auto sm:flex-1">
                 {(project || text(catalog?.gitBranch)) && (
                   <p
                     className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
@@ -734,7 +735,7 @@ export function SessionView({
                   <GroupBadge group={data.catalog?.group ?? null} />
                 </div>
               </div>
-              <div className="flex items-start gap-2">
+              <div className="flex w-full flex-wrap items-start gap-2 sm:w-auto sm:justify-end">
                 {visualizations && <ButtonLink variant="ghost" size="sm" href={graphHref(workspaceId, { sessionId, source })} onClick={onLinkClick}><Network data-icon="inline-start" /> Work graph</ButtonLink>}
                 <Button
                   variant="ghost"
@@ -752,6 +753,7 @@ export function SessionView({
                   sessionId={sessionId}
                   onSignedOut={onSignedOut}
                 />
+                <SessionShare workspaceId={workspaceId} sessionId={sessionId} source={source} onSignedOut={onSignedOut} />
                 <DeleteSession
                   workspaceId={workspaceId}
                   source={source}

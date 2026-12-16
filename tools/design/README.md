@@ -48,7 +48,8 @@ proposals in Operator concept. This sample does not claim real production analys
   are excluded so CSS assertions cannot supply their own utility candidates.
 - `transport.ts`: an entry-local fetch replacement. Only enumerated GET routes
   for the fictional workspace are supported. Unknown routes, external URLs and
-  every mutation return a fixture refusal; there is no fetch fallback, backend
+  mutations return a fixture refusal except the synthetic session-share creation
+  preview, which returns an example.test URL; there is no fetch fallback, backend
   proxy, browser credential or service credential. Backend paths on the Vite
   server itself also return 404. The frame’s CSP limits connections to this
   origin and the local HMR socket. This is a UI iteration fixture, not a

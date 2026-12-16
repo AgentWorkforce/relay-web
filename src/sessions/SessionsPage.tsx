@@ -86,6 +86,9 @@ import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
 import { SessionSearch } from "./SessionSearch";
+import { useProductCapabilities } from "../features/product-capabilities";
+import { ReceivedShares } from "./ReceivedShares";
+import { listSessionShares } from "./share-api";
 
 // Hosted session-table-data.ts: status dot colors and harness icons.
 const STATUS_COLORS = {
@@ -189,6 +192,7 @@ export function SessionsPage({
   onSignedOut: () => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
+  const shareCapability = useProductCapabilities();
   const [overlapRange, setOverlapRange] = useState<OverlapRange>(7);
   const [overlapNow] = useState(() => new Date());
   const debounced = useDebounced(query);
@@ -251,6 +255,7 @@ export function SessionsPage({
           >
             Sessions
           </a>
+          {shareCapability.status === "ready" && shareCapability.capabilities.session_shares && <a href={listHref("", "shared")} onClick={onLinkClick} aria-current={tab === "shared" ? "page" : undefined} className={buttonClass(tab === "shared" ? "secondary" : "ghost", "sm")}>Shared with me</a>}
           {showOverlapsTab && (
             <a
               href={listHref(query, "overlaps")}
@@ -311,6 +316,7 @@ export function SessionsPage({
           onSignedOut={onSignedOut}
         />
       )}
+      {tab === "shared" && shareCapability.status === "ready" && shareCapability.capabilities.session_shares && <ReceivedShares onSignedOut={onSignedOut} />}
     </section>
   );
 }
@@ -519,6 +525,14 @@ function SessionList({
   onSignedOut: () => void;
 }) {
   const [reload, setReload] = useState(0);
+  const shareCapability = useProductCapabilities();
+  const [sharedKeys, setSharedKeys] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (shareCapability.status !== "ready" || !shareCapability.capabilities.session_shares) return;
+    const request = new AbortController();
+    listSessionShares(workspaceId, request.signal).then((shares) => setSharedKeys(new Set(shares.filter((share) => share.status === "active").map((share) => `${share.source}:${share.sessionId}`)))).catch(() => {});
+    return () => request.abort();
+  }, [shareCapability.status, shareCapability.capabilities.session_shares, workspaceId, reload]);
   const [appended, setAppended] = useState<{
     key: string;
     rows: SessionRow[];
@@ -1103,6 +1117,7 @@ function SessionList({
                           )}
                         </span>
                       )}
+                      {sharedKeys.has(`${row.source}:${row.sessionId}`) && <span className="mt-1 inline-block rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">Shared</span>}
                       {row.search?.snippet && (
                         <span className="relative z-10 mt-1 block truncate text-xs text-muted-foreground">
                           {row.search.snippet}

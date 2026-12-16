@@ -3,6 +3,7 @@
 // paths (`…/dashboard/sessions/<id>?source=<source>`) are accepted as well.
 import { appPath } from "../app-path";
 export type SessionRoute =
+  | { view: "shared"; shareId: string }
   | { view: "list"; q: string; tab: SessionTab }
   | { view: "graph"; sessionId?: string; source?: string; workspaceId?: string }
   | {
@@ -24,7 +25,7 @@ export type SessionRoute =
     };
 
 const base = () => appPath();
-export type SessionTab = "sessions" | "activity" | "overlaps";
+export type SessionTab = "sessions" | "activity" | "overlaps" | "shared";
 
 export function parseRoute(location: {
   pathname: string;
@@ -32,6 +33,8 @@ export function parseRoute(location: {
   hash?: string;
 }): SessionRoute {
   const params = new URLSearchParams(location.search);
+  const sharedPath = /\/shared\/([^/]+)\/?$/.exec(location.pathname);
+  if (sharedPath) return { view: "shared", shareId: safeDecode(sharedPath[1]!) };
   const workspace = params.get("workspace");
   if (params.get("view") === "graph") return {
     view: "graph", ...(workspace ? { workspaceId: workspace } : {}),
@@ -55,7 +58,7 @@ export function parseRoute(location: {
   return {
     view: "list",
     q: params.get("q") ?? "",
-    tab: tab === "activity" || tab === "overlaps" ? tab : "sessions",
+    tab: tab === "activity" || tab === "overlaps" || tab === "shared" ? tab : "sessions",
   };
 }
 
@@ -107,7 +110,7 @@ export function backHref(from: string | null) {
   const tab = params.get("tab");
   return listHref(
     params.get("q") ?? "",
-    tab === "activity" || tab === "overlaps" ? tab : "sessions",
+    tab === "activity" || tab === "overlaps" || tab === "shared" ? tab : "sessions",
   );
 }
 
@@ -141,4 +144,8 @@ export function onLinkClick(event: React.MouseEvent<HTMLAnchorElement>) {
 
 export function graphHref(workspaceId: string, focus?: { sessionId: string; source: string }) {
   return `${base()}?${new URLSearchParams({ view: "graph", workspace: workspaceId, ...(focus ?? {}) })}`;
+}
+export function sharedHref(shareId: string) {
+  const mount = base();
+  return `${mount === "/" ? "/dashboard/" : mount}shared/${encodeURIComponent(shareId)}`;
 }

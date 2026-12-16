@@ -18,6 +18,7 @@ const responseSchema = z.object({
     session_delete_own: z.boolean().default(false),
     // Per-session read access managed through relaygate; older installs omit it.
     session_access: z.boolean().default(false),
+    session_shares: z.boolean().default(false),
   }),
 });
 export type ProductCapabilities = z.infer<
@@ -32,6 +33,7 @@ export const NO_CAPABILITIES: ProductCapabilities = Object.freeze({
   session_delete: false,
   session_delete_own: false,
   session_access: false,
+  session_shares: false,
 });
 
 export async function getProductCapabilities(signal: AbortSignal) {

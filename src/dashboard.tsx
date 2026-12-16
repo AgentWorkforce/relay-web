@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { getAccount, SignedOut } from "./api/client";
 import type { Account } from "./api/contracts";
 import { parseRoute, type SessionRoute } from "./sessions/route";
@@ -8,6 +8,11 @@ import { Button } from "./shell/ui";
 import "./sessions/sessions.css";
 import { loginHref, sessionVisualizationsEnabled } from "./app-path";
 import { analytics } from "./analytics";
+import { useProductCapabilities } from "./features/product-capabilities";
+import { ReceivedShares, ReceivedShareView } from "./sessions/ReceivedShares";
+import { listReceivedShares } from "./sessions/share-api";
+import { navigate, sharedHref } from "./sessions/route";
+import { listSessions } from "./sessions/api";
 
 // The transcript renderer (Markdown, diff parsing) loads with the first session opened.
 const SessionView = lazy(() =>
@@ -33,9 +38,29 @@ export function Dashboard() {
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
   const route = useRoute();
+  const routeTab = route.view === "list" ? route.tab : null;
+  const initialSessionsLanding = useRef(routeTab === "sessions");
+  const shareCapability = useProductCapabilities();
   const workspace = account?.currentWorkspace;
-  const requestedWorkspace = route.view !== "list" ? route.workspaceId : undefined;
+  const requestedWorkspace = route.view !== "list" && route.view !== "shared" ? route.workspaceId : undefined;
   const workspaceMismatch = Boolean(workspace && requestedWorkspace && workspace.id !== requestedWorkspace);
+  useEffect(() => {
+    if (routeTab !== "sessions") initialSessionsLanding.current = false;
+    if (!initialSessionsLanding.current || !account || shareCapability.status !== "ready" || !shareCapability.capabilities.session_shares) return;
+    initialSessionsLanding.current = false;
+    const request = new AbortController();
+    Promise.allSettled([
+      listReceivedShares(request.signal),
+      workspace ? listSessions(workspace.id, {}, null, request.signal).then((page) => page.items.length > 0 || Boolean(page.nextCursor)) : Promise.resolve(false),
+    ]).then(([received, own]) => {
+      if (request.signal.aborted || received.status !== "fulfilled") return;
+      if (own.status !== "fulfilled") return;
+      const hasOwnSessions = own.value;
+      const firstActive = received.value.find((share) => share.status === "active");
+      if (!hasOwnSessions && firstActive) navigate(sharedHref(firstActive.id));
+    });
+    return () => request.abort();
+  }, [account, workspace, routeTab, shareCapability.status, shareCapability.capabilities.session_shares]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -86,12 +111,15 @@ export function Dashboard() {
         </div>
       )}
       {!account && !error && <SessionsSkeleton />}
-      {account && !workspace && (
+      {account && !workspace && route.view === "list" && shareCapability.status === "loading" && <SessionsSkeleton label="Checking sessions…" />}
+      {account && !workspace && route.view !== "shared" && shareCapability.status !== "loading" && !(route.view === "list" && shareCapability.status === "ready" && shareCapability.capabilities.session_shares) && (
         <p className="text-sm text-muted-foreground">
           You don’t have a workspace yet.
         </p>
       )}
       {workspaceMismatch && <p role="status" className="p-6 text-sm text-muted-foreground">This link belongs to a different workspace.</p>}
+      {account && route.view === "shared" && <ReceivedShareView key={route.shareId} shareId={route.shareId} onSignedOut={signedOut} />}
+      {account && route.view === "list" && !workspace && shareCapability.status === "ready" && shareCapability.capabilities.session_shares && <ReceivedShares onSignedOut={signedOut} />}
       {workspace && !workspaceMismatch && route.view === "graph" && <Suspense fallback={<SessionsSkeleton label="Loading work graph…" />}>
         {sessionVisualizationsEnabled() ? <GraphPage key={JSON.stringify([account?.user.id, workspace.id, route.sessionId, route.source])} accountId={account?.user.id ?? ""} workspaceId={workspace.id} initialFocus={route.sessionId && route.source ? { sessionId: route.sessionId, source: route.source } : undefined} onSignedOut={signedOut} /> : <p className="p-6 text-sm text-muted-foreground">Session visualizations are not enabled.</p>}
       </Suspense>}

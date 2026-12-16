@@ -34,7 +34,8 @@ export function fixtureReply(
   method: string,
   scenario: ScenarioId,
 ): FixtureReply {
-  if (url.origin !== "http://design.test" || method.toUpperCase() !== "GET")
+  const shareWrite = url.pathname === `/cloud/api/v1/workspaces/${workspace.id}/session-shares` && method.toUpperCase() === "POST";
+  if (url.origin !== "http://design.test" || (method.toUpperCase() !== "GET" && !shareWrite))
     return reply(
       {
         error: "design_request_blocked",
@@ -44,6 +45,36 @@ export function fixtureReply(
     );
   if (!url.pathname.startsWith("/cloud/api/")) return missing();
   const path = url.pathname.replace(/^\/cloud\/api/, "");
+  const syntheticShare = {
+    id: "design-share-1", sessionId: "design-session-1", source: "codex",
+    title: "Move asset delivery to the edge", createdAt: fixtureClock,
+    expiresAt: "2026-12-23T12:00:00Z", revokedAt: null, status: "active",
+    openCount: 2, lastOpenedAt: fixtureClock,
+    savedBy: [{ userId: "design-reader", name: "Leo Martin", savedAt: fixtureClock }],
+  };
+  const syntheticReceived = {
+    id: "design-share-1", title: "Move asset delivery to the edge", source: "codex",
+    sharedBy: { name: "Ana Silva" }, sharedAt: fixtureClock, savedAt: fixtureClock,
+    expiresAt: "2026-12-23T12:00:00Z", status: "active",
+  };
+  if (path === `/v1/workspaces/${workspace.id}/session-shares` && shareWrite)
+    return reply({ share: { ...syntheticShare, id: "design-share-2" }, url: "https://example.test/cloud/shared/design-token" }, 201);
+  if (path === `/v1/workspaces/${workspace.id}/session-shares`) return reply({ shares: [syntheticShare] });
+  if (path === "/v1/session-shares/received") return reply({ shares: [syntheticReceived] });
+  const receivedMatch = /^\/v1\/session-shares\/received\/([^/]+)(?:\/(events))?$/.exec(path);
+  if (receivedMatch) {
+    if (scenario === "loading") return { ...reply({}), delay: 30_000 };
+    if (receivedMatch[1] === "missing") return reply({ reason: "not_found" }, 404);
+    if (receivedMatch[1] === "expired") return reply({ error: "share_expired" }, 410);
+    if (receivedMatch[1] === "revoked") return reply({ error: "share_revoked" }, 410);
+    if (scenario === "error") return reply({ reason: "unavailable" }, 503);
+    if (receivedMatch[2] === "events") return reply({ events: dataset("small")[0]!.events, nextCursor: null });
+    return reply({ received: syntheticReceived,
+      shortSummary: { status: "ready", summary: "Asset routing is implemented. Staging validation is next.", model: "synthetic-model", builtAt: fixtureClock },
+      longSummary: scenario === "partial" ? { status: "unavailable" } : { status: "ready", summary: "The agent moved asset delivery to the edge and prepared cache invalidation checks for staging.", model: "synthetic-model", builtAt: fixtureClock },
+      analysis: scenario === "partial" ? { status: "empty" } : { status: "ready", result: { analysis: { description: "Edge delivery is ready for staging checks.", understanding: { outcome: { text: "Asset routing is implemented. Cache invalidation remains to validate." }, intents: [{ text: "Move asset delivery to the edge." }], risks: [{ text: "Cache invalidation needs a staging run." }] } } } },
+    });
+  }
   if (path === "/auth/session") return reply(account);
   if (path === "/v1/auth/whoami") return reply(context);
   if (path === "/v1/capabilities")
@@ -56,13 +87,14 @@ export function fixtureReply(
         usage_people: true,
         session_delete: false,
         session_access: false,
+        session_shares: true,
       },
     });
   if (path === "/v1/auth/login-config")
     return reply({ error: "not_configured" }, 404);
   const dataRead =
     path.startsWith(`/v1/workspaces/${workspace.id}/sessions`) ||
-    path.startsWith(`/v1/organizations/${organization.id}/usage`);
+    path.startsWith(`/v1/organizations/${organization.id}/usage`) || path.startsWith("/v1/session-shares/received");
   if (dataRead && scenario === "error")
     return reply(
       {
