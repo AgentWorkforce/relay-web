@@ -66,6 +66,7 @@ beforeEach(() => {
     usage_people: false,
     session_delete: false,
     session_delete_own: false,
+    session_upload_remove_own: false,
     session_access: false,
   });
   window.location.hash = "";

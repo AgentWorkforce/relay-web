@@ -65,6 +65,8 @@ export class ApiError extends Error {
     message: string,
     /** The parsed error body, for answers that carry more than a code. */
     readonly body: unknown = null,
+    /** A server-supplied backoff for a refused request. */
+    readonly retryAfterMs: number | null = null,
   ) {
     super(message);
   }
@@ -72,6 +74,14 @@ export class ApiError extends Error {
 
 const base = "/cloud/api";
 const enc = encodeURIComponent;
+
+function retryAfterMs(header: string | null): number | null {
+  const value = header?.trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : null;
+}
 
 async function call<T>(
   path: string,
@@ -124,6 +134,7 @@ async function call<T>(
           ? "Only organization owners and admins can do that."
           : "Something went wrong. Please try again."),
       body,
+      retryAfterMs(response.headers?.get("Retry-After") ?? null),
     );
   }
   return schema ? schema.parse(body) : (body as T);

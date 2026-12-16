@@ -256,11 +256,12 @@ function DeleteSessionControl({
         Delete session
       </Button>
       {confirming && (
-        <DeleteConfirmation
+        <SessionConfirmation
           onClose={close}
           opener={deleteButton}
           busy={busy}
           descriptionId={descriptionId}
+          title="Confirm delete session"
         >
           <CardDescription id={descriptionId}>
             {own
@@ -279,7 +280,7 @@ function DeleteSessionControl({
             <Button
               variant="ghost"
               size="sm"
-              data-cancel-delete
+              data-cancel-confirmation
               onClick={close}
             >
               Cancel
@@ -296,7 +297,7 @@ function DeleteSessionControl({
             </p>
           )}
           {error && <p role="alert">{error}</p>}
-        </DeleteConfirmation>
+        </SessionConfirmation>
       )}
     </>
   );
@@ -304,17 +305,19 @@ function DeleteSessionControl({
 
 // Match InviteMemberDialog's portal, background isolation and focus behavior.
 // There is no shared Dialog primitive in the self-hosted shell.
-function DeleteConfirmation({
+export function SessionConfirmation({
   onClose,
   opener,
   busy,
   descriptionId,
+  title,
   children,
 }: {
   onClose: () => void;
   opener: RefObject<HTMLButtonElement | null>;
   busy: boolean;
   descriptionId: string;
+  title: string;
   children: ReactNode;
 }) {
   const overlay = useRef<HTMLDivElement>(null);
@@ -328,7 +331,7 @@ function DeleteConfirmation({
     const panel = dialog.current!;
     const trigger = opener.current;
     const cancel = panel.querySelector<HTMLButtonElement>(
-      "[data-cancel-delete]",
+      "[data-cancel-confirmation]",
     )!;
     const background = [...document.body.children]
       .filter(
@@ -405,7 +408,7 @@ function DeleteConfirmation({
       >
         <Card>
           <CardHeader className="bg-[var(--surface-strong)]">
-            <CardTitle id={titleId}>Confirm delete session</CardTitle>
+            <CardTitle id={titleId}>{title}</CardTitle>
           </CardHeader>
           <CardContent className="pt-4">{children}</CardContent>
         </Card>
