@@ -108,7 +108,7 @@ function Output({ text, empty }: { text: string | null; empty?: string }) {
  */
 const ForeignText = createContext(false);
 
-const hostName = (name: string) => name.toLowerCase().replace(/\.$/, "");
+const hostName = (name: string) => name.toLowerCase().replace(/\.+$/, "");
 
 /**
  * Where the browser would go for an http(s) link to another host, or null.
@@ -118,7 +118,8 @@ export function externalHref(href: string | undefined, here: string = window.loc
   if (!href) return null;
   try {
     const url = new URL(href, here);
-    return /^https?:$/.test(url.protocol) && hostName(url.hostname) !== hostName(new URL(here).hostname)
+    const host = hostName(url.hostname);
+    return /^https?:$/.test(url.protocol) && host && host !== hostName(new URL(here).hostname)
       ? url.href
       : null;
   } catch {
