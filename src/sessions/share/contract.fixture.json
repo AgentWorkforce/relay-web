@@ -397,10 +397,6 @@
      "type": "string",
      "maxLength": 128
     },
-    "sourceFingerprint": {
-     "type": "string",
-     "maxLength": 2048
-    },
     "analysis": {
      "type": "object",
      "properties": {
@@ -415,14 +411,6 @@
       "description": {
        "type": "string",
        "maxLength": 10000
-      },
-      "snapshotId": {
-       "type": "string",
-       "maxLength": 1024
-      },
-      "inputFingerprint": {
-       "type": "string",
-       "maxLength": 1024
       },
       "source": {
        "type": "string",
@@ -439,70 +427,6 @@
       "analyzerVersion": {
        "type": "string",
        "maxLength": 128
-      },
-      "backend": {
-       "anyOf": [
-        {
-         "type": "object",
-         "properties": {
-          "requestId": {
-           "type": "string",
-           "maxLength": 1024
-          },
-          "model": {
-           "type": "string",
-           "maxLength": 256
-          },
-          "inputTokens": {
-           "type": "number",
-           "minimum": 0
-          },
-          "outputTokens": {
-           "type": "number",
-           "minimum": 0
-          },
-          "totalTokens": {
-           "type": "number",
-           "minimum": 0
-          },
-          "modelDurationMs": {
-           "anyOf": [
-            {
-             "type": "number",
-             "minimum": 0
-            },
-            {
-             "type": "null"
-            }
-           ]
-          },
-          "totalDurationMs": {
-           "anyOf": [
-            {
-             "type": "number",
-             "minimum": 0
-            },
-            {
-             "type": "null"
-            }
-           ]
-          }
-         },
-         "required": [
-          "requestId",
-          "model",
-          "inputTokens",
-          "outputTokens",
-          "totalTokens",
-          "modelDurationMs",
-          "totalDurationMs"
-         ],
-         "additionalProperties": false
-        },
-        {
-         "type": "null"
-        }
-       ]
       },
       "evidence": {
        "type": "object",
@@ -740,17 +664,6 @@
            "minimum": 0,
            "maximum": 9007199254740991
           },
-          "sourceStamp": {
-           "anyOf": [
-            {
-             "type": "string",
-             "maxLength": 2048
-            },
-            {
-             "type": "null"
-            }
-           ]
-          },
           "indexedThroughMs": {
            "anyOf": [
             {
@@ -771,7 +684,6 @@
           "unlinkedDelegationCount",
           "hydrationStatus",
           "diagnosticCount",
-          "sourceStamp",
           "indexedThroughMs"
          ],
          "additionalProperties": false
@@ -1856,13 +1768,10 @@
       "schemaVersion",
       "title",
       "description",
-      "snapshotId",
-      "inputFingerprint",
       "source",
       "sessionId",
       "analyzedAt",
       "analyzerVersion",
-      "backend",
       "evidence",
       "metrics",
       "understanding"
@@ -1872,88 +1781,11 @@
     "durationMs": {
      "type": "number",
      "minimum": 0
-    },
-    "brief": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "schemaVersion",
-      "promptVersion",
-      "title",
-      "description",
-      "state",
-      "inputFingerprint",
-      "generatedAt",
-      "messageCount",
-      "shortenedMessages",
-      "backend"
-     ],
-     "properties": {
-      "schemaVersion": {
-       "type": "integer",
-       "const": 1
-      },
-      "promptVersion": {
-       "type": "string",
-       "const": "session-summary-v3"
-      },
-      "title": {
-       "type": "string"
-      },
-      "description": {
-       "type": "string"
-      },
-      "state": {
-       "type": "string"
-      },
-      "inputFingerprint": {
-       "type": "string"
-      },
-      "generatedAt": {
-       "type": "string"
-      },
-      "messageCount": {
-       "type": "integer",
-       "minimum": 0
-      },
-      "shortenedMessages": {
-       "type": "integer",
-       "minimum": 0
-      },
-      "backend": {
-       "type": "object",
-       "additionalProperties": false,
-       "required": [
-        "model",
-        "inputTokens",
-        "outputTokens",
-        "durationMs"
-       ],
-       "properties": {
-        "model": {
-         "type": "string"
-        },
-        "inputTokens": {
-         "type": "integer",
-         "minimum": 0
-        },
-        "outputTokens": {
-         "type": "integer",
-         "minimum": 0
-        },
-        "durationMs": {
-         "type": "number",
-         "minimum": 0
-        }
-       }
-      }
-     }
     }
    },
    "required": [
     "schemaVersion",
     "analysisVersion",
-    "sourceFingerprint",
     "analysis",
     "durationMs"
    ],
@@ -2033,6 +1865,21 @@
       "string",
       "null"
      ]
+    },
+    "incomplete": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "reason"
+     ],
+     "properties": {
+      "reason": {
+       "enum": [
+        "session_partial",
+        "session_partial_unbounded"
+       ]
+      }
+     }
     }
    }
   },

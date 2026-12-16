@@ -238,6 +238,11 @@ export function SessionsPage({
 
   const { status, capabilities } = useProductCapabilities();
   const showShared = status === "ready" && capabilities.session_shares;
+  // On a phone the views can be wider than the bar, and tabs arrive late.
+  const current = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab, showShared, showOverlapsTab]);
 
   return (
     <section className={styles.sessions}>
@@ -252,6 +257,7 @@ export function SessionsPage({
             href={listHref(query, "sessions")}
             onClick={onLinkClick}
             aria-current={tab === "sessions" ? "page" : undefined}
+            ref={tab === "sessions" ? current : undefined}
             className={buttonClass(
               tab === "sessions" ? "secondary" : "ghost",
               "sm",
@@ -264,6 +270,7 @@ export function SessionsPage({
               href={listHref(query, "overlaps")}
               onClick={onLinkClick}
               aria-current={tab === "overlaps" ? "page" : undefined}
+              ref={tab === "overlaps" ? current : undefined}
               className={buttonClass(
                 tab === "overlaps" ? "secondary" : "ghost",
                 "sm",
@@ -277,6 +284,7 @@ export function SessionsPage({
               href={listHref("", "shared")}
               onClick={onLinkClick}
               aria-current={tab === "shared" ? "page" : undefined}
+              ref={tab === "shared" ? current : undefined}
               aria-label="Shared with me"
               className={buttonClass(tab === "shared" ? "secondary" : "ghost", "sm")}
             >

@@ -100,9 +100,9 @@ const CHECK_MS = 60_000;
 
 /**
  * Asks again whether this person may still read the share: on coming back to
- * the page, when the share is due to end, and every minute while it is in
- * view. A check that fails says nothing about access, so the session stays,
- * unless its own end has passed.
+ * the page and every minute while it is in view. A check that fails says
+ * nothing about access, so the session stays. Its end needs no answer: once it
+ * passes, the session goes.
  */
 function useAccessCheck(
   shareId: string,
@@ -113,9 +113,14 @@ function useAccessCheck(
   useEffect(() => {
     if (!expiresAt) return;
     const end = Date.parse(expiresAt);
+    const left = end - Date.now();
     let request: AbortController | null = null;
+    // A share the server just gave with its end already past means this clock
+    // is wrong, so then only the server decides.
+    const over = () => left > 0 && Date.now() >= end;
     const check = async () => {
       request?.abort();
+      if (over()) return onEnded("expired");
       const { signal } = (request = new AbortController());
       try {
         const { received } = await sessionShareApi.content(shareId, signal);
@@ -125,13 +130,11 @@ function useAccessCheck(
         if (error instanceof SignedOut) return onSignedOut();
         const problem = shareProblem(error);
         if (problem !== "failed") onEnded(problem);
-        else if (Date.now() >= end) onEnded("expired");
       }
     };
     const visible = () => {
       if (document.visibilityState === "visible") void check();
     };
-    const left = end - Date.now();
     // setTimeout holds at most 2^31-1 ms; the minute check covers a longer stay.
     const atEnd = left > 0 && left < 2 ** 31 ? window.setTimeout(() => void check(), left) : undefined;
     const timer = window.setInterval(visible, CHECK_MS);
@@ -336,7 +339,7 @@ function Conversation({
   return (
     <>
       {restarted && (
-        <div className="mb-4"><Quiet>This session has new messages, so it was loaded again from the start.</Quiet></div>
+        <div className="mb-4"><Quiet>This session was updated, so it was loaded again from the start.</Quiet></div>
       )}
       {pages.some((page) => page.incomplete) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">

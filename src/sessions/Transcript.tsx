@@ -108,14 +108,19 @@ function Output({ text, empty }: { text: string | null; empty?: string }) {
  */
 const ForeignText = createContext(false);
 
-/** An absolute http(s) link to another site, as the browser will open it. */
-export function externalHref(href: string | undefined): string | null {
+const hostName = (name: string) => name.toLowerCase().replace(/\.$/, "");
+
+/**
+ * Where the browser would go for an http(s) link to another host, or null.
+ * Every port and scheme of this host counts as this dashboard.
+ */
+export function externalHref(href: string | undefined, here: string = window.location.href): string | null {
   if (!href) return null;
   try {
-    // Without a base, so a relative link has no URL and stays text. The parsed
-    // form is used because "https:/x" is relative to an https page as written.
-    const url = new URL(href);
-    return /^https?:$/.test(url.protocol) && url.host !== window.location.host ? url.href : null;
+    const url = new URL(href, here);
+    return /^https?:$/.test(url.protocol) && hostName(url.hostname) !== hostName(new URL(here).hostname)
+      ? url.href
+      : null;
   } catch {
     return null;
   }

@@ -43,6 +43,9 @@ const events = [
 const narrowed = (() => {
   const result = structuredClone(fixture);
   const drop = (value: object, keys: string[]) => keys.forEach((key) => Reflect.deleteProperty(value, key));
+  drop(result, ["sourceFingerprint", "brief"]);
+  drop(result.analysis, ["snapshotId", "inputFingerprint", "backend"]);
+  drop(result.analysis.evidence.coverage, ["sourceStamp"]);
   drop(result.analysis.evidence, ["sourceStamp", "relatedSessionIds", "diagnostics"]);
   for (const item of result.analysis.evidence.references) drop(item, ["source", "sessionId", "locator"]);
   return result;
@@ -58,7 +61,7 @@ const content = (extra: object = {}) => ({
 /** The list's marker, not the tab, whose phone label is the same word. */
 const MARKER = { selector: ":not(nav *)" };
 const UNAVAILABLE = { status: 503, body: { error: "session_shares_unavailable" } };
-type Answer = { status?: number; body?: unknown; headers?: Record<string, string>; unpublished?: true; after?: Promise<void> };
+type Answer = { status?: number; body?: unknown; unpublished?: true; after?: Promise<void> };
 const mismatches: string[] = [];
 const calls: { method: string; path: string; body: unknown }[] = [];
 
@@ -89,12 +92,12 @@ function serve(routes: Record<string, Answer | (() => Answer)> = {}, enabled = t
     if (!answer) return Response.json({ error: "not_found" }, { status: 404 });
     await answer.after;
     try {
-      // `unpublished`: agreed with Control, not in its openapi yet.
+      // `unpublished`: planned by the new share read, not in the openapi yet.
       if (!answer.unpublished) checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
     } catch (error) {
       mismatches.push((error as Error).message);
     }
-    return answer.status === 204 ? new Response(null, { status: 204 }) : Response.json(answer.body ?? {}, { status: answer.status ?? 200, headers: answer.headers });
+    return answer.status === 204 ? new Response(null, { status: 204 }) : Response.json(answer.body ?? {}, { status: answer.status ?? 200 });
   }));
 }
 
@@ -402,7 +405,7 @@ it("takes the session off screen when the share ends while it is open", async ()
 });
 
 it.each([
-  ["partial", { body: page(), headers: { "X-Sessions-Read-Incomplete": "session_partial" } }, /still uploading/],
+  ["partial", { body: page({ incomplete: { reason: "session_partial" } }) }, /still uploading/],
   ["empty", { body: page({ events: [] }) }, /No messages were recorded/],
   ["failed", UNAVAILABLE, /Couldn’t load the transcript/],
 ])("keeps the page when the transcript is %s", async (_name, answer, text) => {
@@ -611,14 +614,37 @@ it("turns links into this dashboard into text, and keeps links to other sites", 
   expect(out[0]).toHaveAttribute("href", "https://example.com/a");
   expect(out[0]).toHaveAttribute("rel", "noreferrer noopener nofollow");
   expect(within(transcript).getAllByText("one")).toHaveLength(2);
-  for (const name of ["one", "two", "three", "four", "five", "six", "seven"])
+  expect(within(transcript).getAllByRole("link", { name: "four" })[0]).toHaveAttribute("href", "http://example.com/a");
+  for (const name of ["one", "two", "three", "five", "six", "seven"])
     expect(within(transcript).queryByRole("link", { name })).toBeNull();
 });
 
-it("reads a link the way the browser will open it", () => {
-  expect(externalHref("https:/dashboard/?session=x")).toBe("https://dashboard/?session=x");
-  expect(externalHref("javascript:alert(1)")).toBeNull();
-  expect(externalHref("/\\example.com")).toBeNull();
+it.each([
+  ["another port", "http://relay.example.test:8080/dashboard/?session=x"],
+  ["another scheme", "http://relay.example.test/dashboard/"],
+  ["a trailing dot", "https://relay.example.test./dashboard/"],
+  ["capitals", "HTTPS://RELAY.example.TEST/dashboard/"],
+  ["a user name", "https://example.com@relay.example.test/dashboard/"],
+  ["one slash", "https:/dashboard/?session=x"],
+  ["no slash", "https:dashboard"],
+  ["backslashes", "\\\\relay.example.test\\dashboard"],
+  ["an absolute path", "/dashboard/?session=x"],
+  ["a relative path", "x"],
+  ["only a query", "?session=x"],
+  ["only a fragment", "#cell-1"],
+  ["another protocol", "mailto:a@example.com"],
+  ["a script", "javascript:alert(1)"],
+  ["no host", "https://"],
+])("does not link to this host written with %s", (_name, href) => {
+  expect(externalHref(href, "https://relay.example.test/dashboard/shared/1")).toBeNull();
+});
+
+it.each([
+  ["https://example.com/a", "https://example.com/a"],
+  ["//example.com/a", "https://example.com/a"],
+  ["http://relay.example.test.example.com/", "http://relay.example.test.example.com/"],
+])("links to another host: %s", (href, opened) => {
+  expect(externalHref(href, "https://relay.example.test/dashboard/shared/1")).toBe(opened);
 });
 
 /** Opens the share, then answers every later check with `later`. */
@@ -689,6 +715,20 @@ it("shows the transcript when a summary or analysis has a status it does not kno
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it("clears the session at its end without waiting for an answer", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await openThen({ ...UNAVAILABLE, after: new Promise(() => {}) }, {
+      received: saved(SH1, { expiresAt: new Date(Date.now() + 5_000).toISOString() }),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText("This link has expired")).toBeInTheDocument();
+    expect(screen.queryByText("Fixed.")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("starts again from the first page when the session grew while it was read", async () => {
   let asked = 0;
   serve({
@@ -705,4 +745,17 @@ it("starts again from the first page when the session grew while it was read", a
   expect(screen.getAllByText("Fixed.")).toHaveLength(1);
   expect(screen.getByText(/loaded again from the start/)).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("brings the selected tab into view, as a phone's bar can be narrower than the tabs", async () => {
+  const seen: string[] = [];
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { seen.push(this.getAttribute("aria-label") ?? this.textContent ?? ""); };
+  try {
+    serve();
+    open("/dashboard/?tab=shared");
+    await screen.findAllByRole("row");
+    expect(seen.at(-1)).toBe("Shared with me");
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
