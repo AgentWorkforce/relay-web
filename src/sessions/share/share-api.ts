@@ -5,7 +5,7 @@ import { z } from "zod";
 import { adminRequest, ApiError, SignedOut as AdminSignedOut } from "../../admin/api";
 import { read, ReadError, SignedOut } from "../../api/client";
 import { readCoverageSchema } from "../../api/read-coverage";
-import { harnessName } from "../data";
+import { harnessName, shortDate } from "../data";
 
 export const SHARE_DAYS = [1, 7, 30] as const;
 export type ShareDays = (typeof SHARE_DAYS)[number];
@@ -39,13 +39,11 @@ const receivedSchema = z.object({
   status,
 });
 export type ReceivedShare = z.infer<typeof receivedSchema>;
-/** Its title, or what it is when the share carries none. */
-export const shareTitle = (share: ReceivedShare) => share.title.trim() || `${harnessName(share.source)} session`;
+/** Its title, or its agent and date when the share carries none. */
+export const shareTitle = (share: ReceivedShare) =>
+  share.title.trim() || `${harnessName(share.source)} session shared ${shortDate(share.sharedAt)}`;
 
-const missing = [
-  z.object({ status: z.literal("empty") }),
-  z.object({ status: z.literal("unavailable") }),
-] as const;
+const missing = [z.object({ status: z.literal("not_available") })] as const;
 const summary = z.discriminatedUnion("status", [
   z.object({ status: z.literal("ready"), summary: z.string() }),
   ...missing,
@@ -57,13 +55,14 @@ const analysis = z.discriminatedUnion("status", [
 ]);
 export type ShareAnalysis = z.infer<typeof analysis>;
 
+const NOT_AVAILABLE = { status: "not_available" } as const;
 // A share may carry the transcript alone. These three only add to it, so one
 // that is left out or not understood counts as none and never hides the rest.
 const contentSchema = z.object({
   received: receivedSchema,
-  shortSummary: summary.catch({ status: "empty" }),
-  longSummary: summary.catch({ status: "empty" }),
-  analysis: analysis.catch({ status: "empty" }),
+  shortSummary: summary.catch(NOT_AVAILABLE),
+  longSummary: summary.catch(NOT_AVAILABLE),
+  analysis: analysis.catch(NOT_AVAILABLE),
 });
 export type SharedContent = z.infer<typeof contentSchema>;
 
@@ -74,6 +73,8 @@ const eventsSchema = z.object({
     .default([]),
   nextCursor: z.string().nullish().transform((value) => value ?? null),
   incomplete: readCoverageSchema.optional(),
+  /** "unknown": whether more of the session will be uploaded can't be told. */
+  uploadState: z.string().nullish().catch(null),
 });
 export type SharedEvents = z.infer<typeof eventsSchema>;
 
@@ -114,17 +115,45 @@ const enc = encodeURIComponent;
 const owned = (workspaceId: string) => `/v1/workspaces/${enc(workspaceId)}/session-shares`;
 const received = "/v1/session-shares/received";
 
-const ownLinks = async (workspaceId: string, query: string, signal?: AbortSignal) =>
-  (await request(`${owned(workspaceId)}${query}`, z.object({ shares: z.array(linkSchema) }), { signal })).shares;
+const pageOf = <T>(row: z.ZodType<T>) =>
+  z.object({ shares: z.array(row), nextCursor: z.string().nullish().transform((value) => value ?? null) });
+
+/** The person's links, page after page, up to a number of pages. */
+async function ownLinks(workspaceId: string, filter: Record<string, string>, pages: number, signal?: AbortSignal) {
+  const links: ShareLink[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < pages; page += 1) {
+    const query: URLSearchParams = new URLSearchParams({ ...filter, limit: "100", ...(cursor ? { cursor } : {}) });
+    const answer: { shares: ShareLink[]; nextCursor: string | null } = await request(
+      `${owned(workspaceId)}?${query}`,
+      pageOf(linkSchema),
+      { signal },
+    );
+    links.push(...answer.shares);
+    cursor = answer.nextCursor;
+    if (!cursor) break;
+  }
+  return { links, complete: !cursor };
+}
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason as Error); }, { once: true });
+  });
+/** Waits before reading a first page again that changed while it was read. */
+const CHANGED_MS = [500, 1_500];
 
 export const sessionShareApi = {
-  /** Every link the signed-in person made in this workspace. */
-  all: (workspaceId: string, signal?: AbortSignal) => ownLinks(workspaceId, "", signal),
+  /** The signed-in person's latest links in this workspace, for the list's markers. */
+  latest: async (workspaceId: string, signal?: AbortSignal) => (await ownLinks(workspaceId, {}, 5, signal)).links,
   /** The links to one session. An id can exist under two harnesses. */
-  links: async ({ workspaceId, sessionId, source }: Session, signal?: AbortSignal) =>
-    (await ownLinks(workspaceId, `?${new URLSearchParams({ sessionId })}`, signal)).filter(
-      (link) => link.sessionId === sessionId && link.source === source,
-    ),
+  links: async ({ workspaceId, sessionId, source }: Session, signal?: AbortSignal) => {
+    const { links, complete } = await ownLinks(workspaceId, { sessionId }, 50, signal);
+    // A link left out here could not be revoked, so a partial list is a failure.
+    if (!complete) throw new Error("The links could not all be read.");
+    return links.filter((link) => link.sessionId === sessionId && link.source === source);
+  },
   create: ({ workspaceId, sessionId, source }: Session, days: ShareDays) =>
     request(owned(workspaceId), z.object({ url: z.url(), share: linkSchema }), {
       method: "POST",
@@ -133,8 +162,11 @@ export const sessionShareApi = {
   revoke: async (workspaceId: string, shareId: string): Promise<void> => {
     await request(`${owned(workspaceId)}/${enc(shareId)}`, null, { method: "DELETE" });
   },
-  received: async (signal?: AbortSignal, ms?: number) =>
-    (await request(received, z.object({ shares: z.array(receivedSchema) }), { signal, ms })).shares,
+  received: (cursor: string | null, signal?: AbortSignal, ms?: number) =>
+    request(`${received}?${new URLSearchParams({ limit: "50", ...(cursor ? { cursor } : {}) })}`, pageOf(receivedSchema), {
+      signal,
+      ms,
+    }),
   content: (shareId: string, signal?: AbortSignal) =>
     request(`${received}/${enc(shareId)}`, contentSchema, { signal }),
   /** One transcript page, with the dashboard reads' partial-history marker. */
@@ -146,6 +178,18 @@ export const sessionShareApi = {
         }),
       ),
     ),
+  /** The first page. The session can change while it is read, so it is tried three times. */
+  firstEvents: async (shareId: string, signal: AbortSignal): Promise<SharedEvents> => {
+    for (const ms of CHANGED_MS) {
+      try {
+        return await sessionShareApi.events(shareId, null, signal);
+      } catch (error) {
+        if (!transcriptChanged(error)) throw error;
+        await pause(ms, signal);
+      }
+    }
+    return sessionShareApi.events(shareId, null, signal);
+  },
   /** Takes a share off this person's list. The link itself keeps working. */
   remove: async (shareId: string): Promise<void> => {
     await request(`${received}/${enc(shareId)}`, null, { method: "DELETE" });
@@ -162,7 +206,7 @@ export function shareProblem(error: unknown): ShareProblem {
   return error.status === 404 ? "not_found" : "failed";
 }
 
-/** The session grew between two pages, so reading starts again at the first. */
+/** The session changed while it was read, so reading starts again at the first page. */
 export const transcriptChanged = (error: unknown) => error instanceof ReadError && error.status === 409;
 
 /** What to say when a link wasn't made, and whether one may exist anyway. */
@@ -170,7 +214,11 @@ export function createProblem(error: unknown): { text: string; unsure: boolean }
   if (error instanceof ApiError) {
     if (error.code === "not_session_owner")
       return { text: "Only the person who ran this session can share it.", unsure: false };
-    // Permanent for this session, so neither says to try again.
+    if (error.code === "session_not_uploaded")
+      return { text: "This session isn’t fully uploaded yet. Try again shortly.", unsure: false };
+    // Permanent for this session, so none of these says to try again.
+    if (error.code === "workspace_not_verified")
+      return { text: "This session can’t be shared: its workspace isn’t verified.", unsure: false };
     if (error.code === "unverifiable_origin")
       return { text: "This session can’t be shared: we couldn’t verify where it was recorded.", unsure: false };
     if (error.code === "too_large") return { text: "This session is too large to share.", unsure: false };

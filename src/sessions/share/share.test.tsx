@@ -10,8 +10,9 @@ import fixture from "../analysis/analysis.fixture.json";
 import { citedEvidence, decodeAnalysis } from "../analysis/contract";
 import { checkShareContract } from "./contract-check";
 import { shortDate } from "../data";
+import { parseRoute } from "../route";
 import { externalHref } from "../Transcript";
-import { createProblem, sessionShareApi } from "./share-api";
+import { createProblem } from "./share-api";
 import { resetSharedLanding } from "./use-shares";
 
 const URL_ONCE = "https://relay.example.test/cloud/shared/synthetic-token";
@@ -25,38 +26,34 @@ const [L1, L2, L9, SH1, SH2] = [1, 2, 9, 11, 12].map(
 const MINE = "/v1/workspaces/w/session-shares";
 const RECEIVED = "/v1/session-shares/received";
 const link = (id: string, extra: object = {}) => ({
-  id, sessionId: "s1", source: "codex", title: "Move assets to the edge",
+  id, sessionId: "s1", source: "codex", title: null,
   createdAt: "2026-12-10T10:00:00Z", expiresAt: "2026-12-20T10:00:00Z", revokedAt: null, status: "active",
   openCount: 3, lastOpenedAt: "2026-12-11T10:00:00Z",
   savedBy: [{ userId: SH1, name: "Leo Martin", savedAt: "2026-12-11T10:00:00Z" }], ...extra,
 });
 const saved = (id: string, extra: object = {}) => ({
-  id, title: "Handle duplicate events", source: "claude", sharedBy: { name: "Maya Chen" },
+  id, title: null, source: "claude", sharedBy: { name: "Maya Chen" },
   sharedAt: "2026-12-10T10:00:00Z", savedAt: "2026-12-10T11:00:00Z", expiresAt: "2026-12-20T10:00:00Z", status: "active", ...extra,
 });
 const summary = (text: string) => ({ status: "ready", summary: text, model: "synthetic", builtAt: "2026-12-07T12:00:00Z" });
-const page = (extra: object = {}) => ({ events, nextCursor: null, error: false, ...extra });
+const page = (extra: object = {}) => ({ events, nextCursor: null, error: false, uploadState: "unknown", ...extra });
 const events = [
   { eventId: "e1", source: "claude", ts: "2026-12-07T10:00:00Z", kind: "prompt", content: "Fix it <img src=x onerror=alert(1)>" },
   { eventId: "e2", source: "claude", ts: "2026-12-07T10:05:00Z", kind: "assistant", content: "Fixed." },
 ];
-/** The analysis as Control narrows it for a share: nothing about other sessions. */
-const narrowed = (() => {
-  const result = structuredClone(fixture);
-  const drop = (value: object, keys: string[]) => keys.forEach((key) => Reflect.deleteProperty(value, key));
-  drop(result, ["sourceFingerprint", "brief"]);
-  drop(result.analysis, ["snapshotId", "inputFingerprint", "backend"]);
-  drop(result.analysis.evidence.coverage, ["sourceStamp"]);
-  drop(result.analysis.evidence, ["sourceStamp", "relatedSessionIds", "diagnostics"]);
-  for (const item of result.analysis.evidence.references) drop(item, ["source", "sessionId", "locator"]);
-  return result;
-})();
-const content = (extra: object = {}) => ({
-  received: saved(SH1),
-  shortSummary: summary("Duplicates are ignored."),
-  longSummary: summary("A longer account."),
-  analysis: { status: "ready", result: narrowed },
-  ...extra,
+/** What a share with no title is called. */
+const LABEL = `Claude Code session shared ${shortDate("2026-12-10T10:00:00Z")}`;
+const NONE = { status: "not_available" };
+const content = (extra: object = {}) => ({ received: saved(SH1), shortSummary: NONE, longSummary: NONE, analysis: NONE, ...extra });
+/** A title, summaries and analysis: a later release's answer, not in the contract yet. */
+const rich = () => ({
+  unpublished: true as const,
+  body: content({
+    received: saved(SH1, { title: "Handle duplicate events" }),
+    shortSummary: summary("Duplicates are ignored."),
+    longSummary: summary("A longer account."),
+    analysis: { status: "ready", result: fixture },
+  }),
 });
 
 /** The list's marker, not the tab, whose phone label is the same word. */
@@ -92,6 +89,8 @@ function serve(routes: Record<string, Reply> = {}, enabled = true) {
     calls.push({ method, path, body: request });
     const entry = answers[`${method} ${path}`];
     const answer = typeof entry === "function" ? entry(url.searchParams) : entry;
+    // Lists are one page unless a test says otherwise.
+    if (answer?.body && "shares" in (answer.body as object)) answer.body = { nextCursor: null, ...(answer.body as object) };
     if (!answer) return Response.json({ error: "not_found" }, { status: 404 });
     // An unanswered request ends when the dashboard gives up on it.
     if (answer.after)
@@ -100,7 +99,7 @@ function serve(routes: Record<string, Reply> = {}, enabled = true) {
         new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason as Error))),
       ]);
     try {
-      // `unpublished`: planned by the new share read, not in the openapi yet.
+      // `unpublished`: not in the copied schemas (the 409 has its own), or planned.
       if (!answer.unpublished) checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
     } catch (error) {
       mismatches.push((error as Error).message);
@@ -290,7 +289,7 @@ it("removes a saved session from the list after a second click", async () => {
   serve();
   open("/dashboard/?tab=shared");
   const row = (await screen.findAllByRole("row"))[1]!;
-  fireEvent.click(within(row).getByRole("button", { name: "Remove Handle duplicate events" }));
+  fireEvent.click(within(row).getByRole("button", { name: `Remove ${LABEL}` }));
   expect(within(row).getByText("You’ll need the link to add it again.")).toBeInTheDocument();
   expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
@@ -323,7 +322,7 @@ it.each([
 });
 
 it("shows a shared session read only, with nothing that leads into the owner's workspace", async () => {
-  serve();
+  serve({ [`GET ${RECEIVED}/${SH1}`]: rich() });
   const { container } = open(`/dashboard/shared/${SH1}`);
   expect(await screen.findByText("Handle duplicate events")).toBeInTheDocument();
   expect(screen.getByText("Shared by Maya Chen")).toBeInTheDocument();
@@ -338,7 +337,7 @@ it("shows a shared session read only, with nothing that leads into the owner's w
 });
 
 it("shows the saved analysis and the excerpts it cites", async () => {
-  serve();
+  serve({ [`GET ${RECEIVED}/${SH1}`]: rich() });
   open(`/dashboard/shared/${SH1}`);
   fireEvent.click(await screen.findByRole("button", { name: "Analysis" }));
   const analysis = screen.getByRole("region", { name: "Analysis" });
@@ -355,29 +354,22 @@ it("never cites an excerpt that names another session", () => {
   expect(citedEvidence(analysis, [own.id])).toEqual([]);
 });
 
-it.each(["empty", "unavailable"])("is a complete page with the transcript alone (%s)", async (status) => {
-  const state = { status };
-  serve({ [`GET ${RECEIVED}/${SH1}`]: { body: content({ received: saved(SH1, { title: "" }), shortSummary: state, longSummary: state, analysis: state }) } });
+it("is a complete page with the transcript alone", async () => {
+  serve();
   open(`/dashboard/shared/${SH1}`);
   expect(await screen.findByText("Fixed.")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Claude Code session" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: LABEL })).toBeInTheDocument();
   expect(screen.getByText("Shared by Maya Chen")).toBeInTheDocument();
+  expect(screen.getByText("This session may still be updating.")).toBeInTheDocument();
   expect(screen.queryByText(/summary|analysis|untitled|available/i)).toBeNull();
   expect(screen.queryByRole("group", { name: "Session view" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("accepts an answer that leaves title, summaries and analysis out", async () => {
-  const received = { ...saved(SH1), title: undefined };
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ received })));
-  const answer = await sessionShareApi.content(SH1);
-  expect(answer).toMatchObject({ received: { title: "" }, shortSummary: { status: "empty" }, longSummary: { status: "empty" }, analysis: { status: "empty" } });
-});
-
-it("names a listed session by its agent when the share has no title", async () => {
-  serve({ [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1, { title: "" })] } } });
+it("names a listed session by its agent and date when the share has no title", async () => {
+  serve();
   open("/dashboard/?tab=shared");
-  expect(await screen.findByText("Claude Code session")).toBeInTheDocument();
+  expect(await screen.findAllByText(LABEL)).toHaveLength(2);
 });
 
 it("decodes the contract's analysis and refuses any other version", () => {
@@ -419,7 +411,7 @@ it.each([
   serve({ [`GET ${RECEIVED}/${SH1}/events`]: answer });
   open(`/dashboard/shared/${SH1}`);
   expect(await screen.findByText(text)).toBeInTheDocument();
-  expect(screen.getByText("Duplicates are ignored.")).toBeInTheDocument();
+  expect(screen.getByText("Shared by Maya Chen")).toBeInTheDocument();
 });
 
 const noSessions = { body: { items: [], members: [], nextCursor: null, error: false } };
@@ -532,10 +524,10 @@ it("offers a retry on a direct link when the capability check fails", async () =
 });
 
 // Control is adding these; they join the contract copy when it publishes them.
-it.each([["unverifiable_origin", /couldn’t verify/], ["too_large", /too large to share/]])(
+it.each([["unverifiable_origin", /couldn’t verify/], ["too_large", /too large to share/], ["workspace_not_verified", /workspace isn’t verified/]])(
   "says a session refused as %s can't be shared, whatever the status",
   (code, text) => {
-    for (const status of [409, 413, 422, 503]) {
+    for (const status of [403, 409, 413, 422, 503]) {
       const problem = createProblem(new ApiError(status, code, ""));
       expect(problem).toEqual({ text: expect.stringMatching(text), unsure: false });
       expect(problem.text).not.toMatch(/try again/i);
@@ -680,7 +672,7 @@ it.each([
   await focus();
   expect(await screen.findByText(title)).toBeInTheDocument();
   expect(screen.queryByText("Fixed.")).toBeNull();
-  expect(screen.queryByText("Duplicates are ignored.")).toBeNull();
+  expect(screen.queryByText("Shared by Maya Chen")).toBeNull();
 });
 
 it("clears the open session when the sign-in has ended", async () => {
@@ -719,7 +711,7 @@ it.each([
 });
 
 it("shows the transcript when a summary or analysis has a status it does not know", async () => {
-  const state = { status: "not_available" };
+  const state = { status: "later" };
   serve({ [`GET ${RECEIVED}/${SH1}`]: { body: content({ shortSummary: state, longSummary: state, analysis: state }), unpublished: true } });
   open(`/dashboard/shared/${SH1}`);
   expect(await screen.findByText("Fixed.")).toBeInTheDocument();
@@ -746,7 +738,7 @@ it("starts again from the first page when the session grew while it was read", a
     [`GET ${RECEIVED}/${SH1}/events`]: (query) => {
       cursors.push(query.get("cursor"));
       if (cursors.length === 1) return { body: page({ nextCursor: "c2" }) };
-      if (query.get("cursor") === "c2") return { status: 409, body: { error: "share_generation_changed" }, unpublished: true };
+      if (query.get("cursor") === "c2") return { status: 409, body: { error: "share_generation_changed", message: "Changed" }, unpublished: true };
       return { body: page({ events: [...events, { ...events[1], eventId: "e3", ts: "2026-12-07T10:06:00Z", content: "And more." }] }) };
     },
   });
@@ -873,3 +865,69 @@ it("stops offering the new URL when the list says that link ended elsewhere", as
   fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
   await waitFor(() => expect(within(panel).queryByLabelText("Share link")).toBeNull());
 });
+
+it("says to try a session again that is still uploading, and stays calm about unknown refusals", () => {
+  expect(createProblem(new ApiError(409, "session_not_uploaded", ""))).toEqual({ text: expect.stringMatching(/Try again shortly/), unsure: false });
+  expect(createProblem(new ApiError(422, "something_new", ""))).toEqual({ text: "The link wasn’t created.", unsure: false });
+  expect(createProblem(new ApiError(500, { odd: true } as unknown as string, "")).unsure).toBe(true);
+});
+
+it.each([["/cloud/shared/continue"], ["/cloud/shared/continue/"], ["/cloud/shared/a-token"]])(
+  "does not take Control's own page %s for a saved share",
+  (pathname) => expect(parseRoute({ pathname, search: "" }).view).toBe("list"),
+);
+
+it("pages through the sessions shared with me", async () => {
+  let failing = true;
+  serve({
+    [`GET ${RECEIVED}`]: (query) => {
+      if (query.get("cursor") !== "p2") return { body: { shares: [saved(SH1)], nextCursor: "p2" } };
+      return failing ? UNAVAILABLE : { body: { shares: [saved(SH1), saved(SH2)] } };
+    },
+  });
+  open("/dashboard/?tab=shared");
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  const retry = await screen.findByRole("button", { name: "Couldn’t load more. Retry" });
+  expect(screen.getAllByRole("row")).toHaveLength(2);
+  failing = false;
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(3));
+  expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
+});
+
+it("reads every page of a session's links, so each can be revoked", async () => {
+  const queries: string[] = [];
+  serve({
+    [`GET ${MINE}`]: (query) => {
+      queries.push(query.toString());
+      return query.get("cursor") ? { body: { shares: [link(L9)] } } : { body: { shares: [link(L1)], nextCursor: "p2" } };
+    },
+  });
+  const panel = await openPanel();
+  expect(await within(panel).findAllByRole("button", { name: /^Revoke the link/ })).toHaveLength(2);
+  expect(queries).toEqual(["sessionId=s1&limit=100", "sessionId=s1&limit=100&cursor=p2"]);
+});
+
+it("opens the tab, not the one session seen, when more were shared than fit a page", async () => {
+  serve({ "GET /auth/session": noWorkspace, [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1)], nextCursor: "p2" } } });
+  open("/dashboard/");
+  await screen.findByRole("button", { name: "Load more" });
+  expect(window.location.search).toBe("?tab=shared");
+});
+
+it.each([[1, "Fixed."], [3, "This session is changing right now. Please try again shortly."]])(
+  "reads a first page again that changed while it was read (%i times)",
+  (times, text) =>
+    onFakeTime(async (pass) => {
+      let asked = 0;
+      serve({
+        [`GET ${RECEIVED}/${SH1}/events`]: () =>
+          (asked += 1) <= times ? { status: 409, body: { error: "share_generation_changed", message: "Changed" }, unpublished: true } : { body: page() },
+      });
+      open(`/dashboard/shared/${SH1}`);
+      await waitFor(() => expect(asked).toBe(1));
+      await pass(2_500);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(asked).toBe(times === 1 ? 2 : 3);
+    }),
+);

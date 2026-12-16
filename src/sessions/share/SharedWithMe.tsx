@@ -1,5 +1,5 @@
 // "Shared with me", a tab of Sessions: sessions other people shared by link.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SignedOut } from "../../api/client";
 import { Button } from "../../shell/ui";
 import { dateTime, harnessName, shortDate } from "../data";
@@ -23,7 +23,11 @@ export function SharedTab({ onSignedOut }: { onSignedOut: () => void }) {
 function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
-  const { data, error, loading } = useLoad(String(attempt), (signal) => sessionShareApi.received(signal));
+  const { data, error, loading } = useLoad(String(attempt), (signal) => sessionShareApi.received(null, signal));
+  const [later, setLater] = useState<{ shares: ReceivedShare[]; nextCursor: string | null } | null>(null);
+  const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
+  const paging = useRef<AbortController | null>(null);
+  useEffect(() => () => paging.current?.abort(), []);
   useEffect(() => {
     if (error instanceof SignedOut) onSignedOut();
   }, [error, onSignedOut]);
@@ -39,8 +43,27 @@ function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
       </div>
     );
 
-  const rows = data.filter((row) => !removed.has(row.id));
-  if (!rows.length)
+  const cursor = (later ?? data).nextCursor;
+  async function loadMore() {
+    if (!cursor || more === "busy") return;
+    setMore("busy");
+    const { signal } = (paging.current = new AbortController());
+    try {
+      const page = await sessionShareApi.received(cursor, signal);
+      if (signal.aborted) return;
+      setLater((value) => ({ shares: [...(value?.shares ?? []), ...page.shares], nextCursor: page.nextCursor }));
+      setMore("idle");
+    } catch (failure) {
+      if (signal.aborted) return;
+      if (failure instanceof SignedOut) return onSignedOut();
+      setMore("failed");
+    }
+  }
+  // A share saved while paging can come twice.
+  const rows = [...new Map([...data.shares, ...(later?.shares ?? [])].map((row) => [row.id, row])).values()].filter(
+    (row) => !removed.has(row.id),
+  );
+  if (!rows.length && !cursor)
     return (
       <p className="px-5 py-12 text-center text-sm text-muted-foreground">
         No sessions are shared with you. A session appears here after you open
@@ -48,6 +71,7 @@ function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
       </p>
     );
   return (
+    <>
     <div className={styles.tableSurface} style={{ flex: "0 0 auto" }}>
       <table className="w-full text-sm">
         <caption className="sr-only">Sessions shared with you</caption>
@@ -72,6 +96,12 @@ function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
         </tbody>
       </table>
     </div>
+      {cursor && (
+        <Button variant="ghost" size="sm" className="self-center" disabled={more === "busy"} onClick={() => void loadMore()}>
+          {more === "busy" ? "Loading…" : more === "failed" ? "Couldn’t load more. Retry" : "Load more"}
+        </Button>
+      )}
+    </>
   );
 }
 

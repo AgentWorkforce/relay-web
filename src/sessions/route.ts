@@ -37,7 +37,8 @@ export function parseRoute(location: {
 }): SessionRoute {
   const params = new URLSearchParams(location.search);
   const shared = /\/shared\/([^/]+)\/?$/.exec(location.pathname);
-  if (shared) return { view: "shared", shareId: safeDecode(shared[1]!) };
+  // Control's own pages for a link, `/cloud/shared/…`, are never a saved share.
+  if (shared && !location.pathname.startsWith("/cloud/shared/")) return { view: "shared", shareId: safeDecode(shared[1]!) };
   const workspace = params.get("workspace");
   if (params.get("view") === "graph") return {
     view: "graph", ...(workspace ? { workspaceId: workspace } : {}),

@@ -273,7 +273,7 @@ function Conversation({
 }) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([shareId, attempt]);
-  const first = useLoad<SharedEvents>(key, (signal) => sessionShareApi.events(shareId, null, signal));
+  const first = useLoad<SharedEvents>(key, (signal) => sessionShareApi.firstEvents(shareId, signal));
   const [later, setLater] = useState<{ key: string; pages: SharedEvents[] } | null>(null);
   const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
   const [restarted, setRestarted] = useState(false);
@@ -339,7 +339,11 @@ function Conversation({
   if (!first.data)
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <p role="alert">Couldn’t load the transcript.</p>
+        <p role="alert">
+          {transcriptChanged(first.error)
+            ? "This session is changing right now. Please try again shortly."
+            : "Couldn’t load the transcript."}
+        </p>
         <Button variant="outline" size="sm" onClick={() => reload()}>Retry</Button>
       </div>
     );
@@ -358,6 +362,9 @@ function Conversation({
         <Transcript foreign cells={cells} events={replay} members={pages[0]!.members} source={source} />
       ) : (
         !cursor && <Quiet>No messages were recorded in this session.</Quiet>
+      )}
+      {!cursor && pages.at(-1)!.uploadState === "unknown" && !pages.some((page) => page.incomplete) && (
+        <p className="pt-4 text-xs text-muted-foreground">This session may still be updating.</p>
       )}
       {cursor && (
         <Button variant="ghost" size="sm" className="more" disabled={more === "busy"} onClick={() => void loadMore()}>
