@@ -404,6 +404,8 @@ it("takes the session off screen when the share ends while it is open", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Load later messages" }));
   expect(await screen.findByText("This session is no longer shared")).toBeInTheDocument();
   expect(screen.queryByText("Fixed.")).toBeNull();
+  // The same answer covers a session that is gone and an owner who left, so it names nobody’s action.
+  expect(screen.getByText("The link was turned off, or the session is no longer available.")).toBeInTheDocument();
 });
 
 it.each([

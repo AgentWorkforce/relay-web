@@ -152,7 +152,7 @@ function useAccessCheck(
 
 const ENDED: Record<Exclude<ShareProblem, "failed">, { title: string; text: string }> = {
   expired: { title: "This link has expired", text: "Ask the person who shared the session for a new link." },
-  revoked: { title: "This session is no longer shared", text: "The person who shared it turned the link off." },
+  revoked: { title: "This session is no longer shared", text: "The link was turned off, or the session is no longer available." },
   not_found: { title: "Shared session not found", text: "Check the link, or open it again while signed in to this account." },
   not_available: { title: "This session can’t be shown", text: "The link hasn’t ended, but the session’s content isn’t available." },
   unsupported: { title: "Shared sessions aren’t available here", text: "This site doesn’t offer session sharing." },
