@@ -32,7 +32,7 @@ import { ToggleGroup, ToggleGroupItem } from "../visualizations/view-toggle";
 import {
   sessionShareApi,
   shareProblem,
-  type ShareAnalysis,
+  shareTitle,
   type SharedContent,
   type SharedEvents,
   type ShareProblem,
@@ -188,11 +188,13 @@ function SharedSession({
 }) {
   const share = content.received;
   const [view, setView] = useState("conversation");
+  const { analysis } = content;
+  const result = useMemo(() => (analysis.status === "ready" ? decodeAnalysis(analysis.result) : null), [analysis]);
   return (
     <>
       <header className="session-heading flex flex-col gap-2 border-b border-border px-5 py-4 md:px-9">
-        <h1 className="line-clamp-2 text-xl font-semibold leading-8 tracking-tight" title={share.title || undefined}>
-          {share.title || "Untitled session"}
+        <h1 className="line-clamp-2 text-xl font-semibold leading-8 tracking-tight" title={shareTitle(share)}>
+          {shareTitle(share)}
         </h1>
         <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span className="flex items-center gap-2">
@@ -208,36 +210,36 @@ function SharedSession({
       <div className="w-full px-5 py-5 md:px-9">
         <div className="mx-auto flex max-w-[760px] flex-col gap-5">
           <Summary short={content.shortSummary} long={content.longSummary} />
-          <ToggleGroup aria-label="Session view" value={view} onValueChange={setView}>
-            <ToggleGroupItem value="conversation">Conversation</ToggleGroupItem>
-            <ToggleGroupItem value="analysis">Analysis</ToggleGroupItem>
-          </ToggleGroup>
+          {result && (
+            <ToggleGroup aria-label="Session view" value={view} onValueChange={setView}>
+              <ToggleGroupItem value="conversation">Conversation</ToggleGroupItem>
+              <ToggleGroupItem value="analysis">Analysis</ToggleGroupItem>
+            </ToggleGroup>
+          )}
           {/* Both stay mounted, so switching keeps the pages already read. */}
-          <section aria-label="Conversation" hidden={view !== "conversation"}>
+          <section aria-label="Conversation" hidden={!!result && view !== "conversation"}>
             <Conversation shareId={share.id} source={share.source} onSignedOut={onSignedOut} onEnded={onEnded} />
           </section>
-          <section aria-label="Analysis" hidden={view !== "analysis"}>
-            <Analysis analysis={content.analysis} />
-          </section>
+          {result && (
+            <section aria-label="Analysis" hidden={view !== "analysis"}>
+              <AnalysisContent result={result} />
+            </section>
+          )}
         </div>
       </div>
     </>
   );
 }
 
+/** Nothing at all when the share has no summary: the transcript is the page. */
 function Summary({ short, long }: { short: ShareSummary; long: ShareSummary }) {
   const brief = short.status === "ready" ? short.summary : null;
   const full = long.status === "ready" ? long.summary : null;
+  if (!brief && !full) return null;
   return (
     <section aria-label="Summary" className="flex flex-col gap-1.5">
       <h2 className="text-xs font-medium text-muted-foreground">Summary</h2>
-      {(brief ?? full) ? (
-        <p className="whitespace-pre-wrap break-words text-sm leading-6">{brief ?? full}</p>
-      ) : (
-        <Quiet>
-          {short.status === "unavailable" ? "The summary isn’t available right now." : "No summary yet."}
-        </Quiet>
-      )}
+      <p className="whitespace-pre-wrap break-words text-sm leading-6">{brief ?? full}</p>
       {brief && full && full !== brief && (
         <details className="text-sm">
           <summary className="w-fit cursor-pointer rounded text-xs text-muted-foreground hover:text-foreground">
@@ -253,23 +255,6 @@ function Summary({ short, long }: { short: ShareSummary; long: ShareSummary }) {
 const Quiet = ({ children }: { children: ReactNode }) => (
   <p role="status" className="text-sm text-muted-foreground">{children}</p>
 );
-
-function Analysis({ analysis }: { analysis: ShareAnalysis }) {
-  const result = useMemo(
-    () => (analysis.status === "ready" ? decodeAnalysis(analysis.result) : null),
-    [analysis],
-  );
-  if (result) return <AnalysisContent result={result} />;
-  return (
-    <Quiet>
-      {analysis.status === "empty"
-        ? "No analysis yet. The conversation has everything that was recorded."
-        : analysis.status === "unavailable"
-          ? "The analysis isn’t available right now."
-          : "This analysis can’t be shown here."}
-    </Quiet>
-  );
-}
 
 function Conversation({
   shareId,

@@ -280,7 +280,8 @@ export function SessionsPage({
               aria-label="Shared with me"
               className={buttonClass(tab === "shared" ? "secondary" : "ghost", "sm")}
             >
-              Shared<span className="max-md:hidden">with me</span>
+              {/* One child, as the link spaces its children apart. */}
+              <span>Shared<span className="max-md:hidden"> with me</span></span>
             </a>
           )}
           {sessionVisualizationsEnabled() && (

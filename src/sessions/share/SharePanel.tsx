@@ -151,9 +151,8 @@ function SharePanel({
       ) : (
         <section aria-label="Create a link" className="flex flex-col gap-3">
           <p className="leading-6 text-muted-foreground">
-            Anyone with the link can see the title and short summary. Anyone who
-            signs in can read the full session. Check it for private material
-            first.
+            Anyone with the link can sign in and read the full session. Check it
+            for private material first.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <ToggleGroup

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { adminRequest, ApiError, SignedOut as AdminSignedOut } from "../../admin/api";
 import { read, ReadError, SignedOut } from "../../api/client";
 import { readCoverageSchema } from "../../api/read-coverage";
+import { harnessName } from "../data";
 
 export const SHARE_DAYS = [1, 7, 30] as const;
 export type ShareDays = (typeof SHARE_DAYS)[number];
@@ -38,6 +39,8 @@ const receivedSchema = z.object({
   status,
 });
 export type ReceivedShare = z.infer<typeof receivedSchema>;
+/** Its title, or what it is when the share carries none. */
+export const shareTitle = (share: ReceivedShare) => share.title.trim() || `${harnessName(share.source)} session`;
 
 const missing = [
   z.object({ status: z.literal("empty") }),
@@ -54,11 +57,12 @@ const analysis = z.discriminatedUnion("status", [
 ]);
 export type ShareAnalysis = z.infer<typeof analysis>;
 
+// A share may carry the transcript alone.
 const contentSchema = z.object({
   received: receivedSchema,
-  shortSummary: summary,
-  longSummary: summary,
-  analysis,
+  shortSummary: summary.default({ status: "empty" }),
+  longSummary: summary.default({ status: "empty" }),
+  analysis: analysis.default({ status: "empty" }),
 });
 export type SharedContent = z.infer<typeof contentSchema>;
 

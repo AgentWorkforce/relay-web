@@ -8,7 +8,7 @@ import { onLinkClick, sharedHref } from "../route";
 import styles from "../sessions.module.css";
 import { SessionsSkeleton } from "../SessionsSkeleton";
 import { useLoad } from "../use-load";
-import { sessionShareApi, type ReceivedShare } from "./share-api";
+import { sessionShareApi, shareTitle, type ReceivedShare } from "./share-api";
 import { SharesGate } from "./SharesGate";
 
 /** The tab's content. Shares belong to the person, so it needs no workspace. */
@@ -92,7 +92,7 @@ function SharedRow({
   onSignedOut: () => void;
 }) {
   const [step, setStep] = useState<"idle" | "confirm" | "busy" | "failed">("idle");
-  const title = row.title || (row.status === "active" ? "Untitled session" : "Shared session");
+  const title = shareTitle(row);
   const by = row.sharedBy.name || "Someone";
   async function remove() {
     setStep("busy");

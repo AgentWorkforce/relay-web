@@ -10,7 +10,7 @@ import fixture from "../analysis/analysis.fixture.json";
 import { citedEvidence, decodeAnalysis } from "../analysis/contract";
 import { checkShareContract } from "./contract-check";
 import { externalHref } from "../Transcript";
-import { createProblem } from "./share-api";
+import { createProblem, sessionShareApi } from "./share-api";
 import { resetSharedLanding } from "./use-shares";
 
 const URL_ONCE = "https://relay.example.test/cloud/shared/synthetic-token";
@@ -143,7 +143,7 @@ it("offers nothing and asks nothing while the server has no session shares", asy
 it("says who can see what, then shows the new link once and keeps it out of storage", async () => {
   serve();
   const panel = await openPanel();
-  expect(within(panel).getByText(/Anyone with the link can see the title and short summary/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Anyone with the link can sign in and read the full session/)).toBeInTheDocument();
   expect(within(panel).getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(within(panel).getByRole("button", { name: "30 days" }));
   fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
@@ -343,16 +343,29 @@ it("never cites an excerpt that names another session", () => {
   expect(citedEvidence(analysis, [own.id])).toEqual([]);
 });
 
-it.each([
-  ["empty", { status: "empty" }, "No summary yet.", /No analysis yet/],
-  ["unavailable", { status: "unavailable" }, "The summary isn’t available right now.", /analysis isn’t available/],
-])("stays complete when summary and analysis are %s", async (_name, state, summary, analysis) => {
-  serve({ [`GET ${RECEIVED}/${SH1}`]: { body: content({ shortSummary: state, longSummary: state, analysis: state }) } });
+it.each(["empty", "unavailable"])("is a complete page with the transcript alone (%s)", async (status) => {
+  const state = { status };
+  serve({ [`GET ${RECEIVED}/${SH1}`]: { body: content({ received: saved(SH1, { title: "" }), shortSummary: state, longSummary: state, analysis: state }) } });
   open(`/dashboard/shared/${SH1}`);
-  expect(await screen.findByText(summary)).toBeInTheDocument();
   expect(await screen.findByText("Fixed.")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Analysis" }));
-  expect(screen.getByText(analysis)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Claude Code session" })).toBeInTheDocument();
+  expect(screen.getByText("Shared by Maya Chen")).toBeInTheDocument();
+  expect(screen.queryByText(/summary|analysis|untitled|available/i)).toBeNull();
+  expect(screen.queryByRole("group", { name: "Session view" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("accepts an answer that leaves title, summaries and analysis out", async () => {
+  const received = { ...saved(SH1), title: undefined };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ received })));
+  const answer = await sessionShareApi.content(SH1);
+  expect(answer).toMatchObject({ received: { title: "" }, shortSummary: { status: "empty" }, longSummary: { status: "empty" }, analysis: { status: "empty" } });
+});
+
+it("names a listed session by its agent when the share has no title", async () => {
+  serve({ [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1, { title: "" })] } } });
+  open("/dashboard/?tab=shared");
+  expect(await screen.findByText("Claude Code session")).toBeInTheDocument();
 });
 
 it("decodes the contract's analysis and refuses any other version", () => {
