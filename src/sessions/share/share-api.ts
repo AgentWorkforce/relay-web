@@ -118,9 +118,16 @@ const received = "/v1/session-shares/received";
 const pageOf = <T>(row: z.ZodType<T>) =>
   z.object({ shares: z.array(row), nextCursor: z.string().nullish().transform((value) => value ?? null) });
 
-/** The person's links, page after page, up to a number of pages. */
-async function ownLinks(workspaceId: string, filter: Record<string, string>, pages: number, signal?: AbortSignal) {
+/**
+ * The person's links, page after page, up to a number of pages and within one
+ * deadline for all of them. A cursor that comes back ends it, incomplete.
+ */
+const ownLinks = (workspaceId: string, filter: Record<string, string>, pages: number, signal?: AbortSignal) =>
+  withDeadline(signal, REQUEST_MS, (limited) => readLinks(workspaceId, filter, pages, limited));
+
+async function readLinks(workspaceId: string, filter: Record<string, string>, pages: number, signal: AbortSignal) {
   const links: ShareLink[] = [];
+  const seen = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < pages; page += 1) {
     const query: URLSearchParams = new URLSearchParams({ ...filter, limit: "100", ...(cursor ? { cursor } : {}) });
@@ -131,7 +138,8 @@ async function ownLinks(workspaceId: string, filter: Record<string, string>, pag
     );
     links.push(...answer.shares);
     cursor = answer.nextCursor;
-    if (!cursor) break;
+    if (!cursor || seen.has(cursor)) break;
+    seen.add(cursor);
   }
   return { links, complete: !cursor };
 }

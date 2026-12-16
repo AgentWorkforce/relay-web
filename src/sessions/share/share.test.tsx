@@ -931,3 +931,42 @@ it.each([[1, "Fixed."], [3, "This session is changing right now. Please try agai
       expect(asked).toBe(times === 1 ? 2 : 3);
     }),
 );
+
+it.each([
+  ["repeats itself", ["p2", "p2"], 2],
+  ["goes round in a circle", ["p2", "p3", "p2"], 3],
+])("fails rather than reading links on and on when the cursor %s", async (_name, cursors, reads) => {
+  let asked = 0;
+  serve({ [`GET ${MINE}`]: () => ({ body: { shares: [link(L1)], nextCursor: cursors[asked++] ?? "more" } }) });
+  const panel = await openPanel();
+  expect(await within(panel).findByText("Couldn’t load this session’s links.")).toBeInTheDocument();
+  expect(asked).toBe(reads);
+});
+
+it("gives all pages of the links one deadline together", () =>
+  onFakeTime(async (pass) => {
+    let asked = 0;
+    serve({
+      [`GET ${MINE}`]: () => ({
+        body: { shares: [link(L1)], nextCursor: `p${(asked += 1)}` },
+        after: new Promise((resolve) => setTimeout(resolve, 8_000)),
+      }),
+    });
+    const panel = await openPanel();
+    await pass(20_000);
+    expect(within(panel).getByText("Couldn’t load this session’s links.")).toBeInTheDocument();
+    await pass(20_000);
+    expect(asked).toBe(3);
+  }));
+
+it("ends Load more when the cursor comes back", async () => {
+  serve({
+    [`GET ${RECEIVED}`]: (query) => ({ body: { shares: [saved(query.get("cursor") ? SH2 : SH1)], nextCursor: query.get("cursor") === "p2" ? "p3" : "p2" } }),
+  });
+  open("/dashboard/?tab=shared");
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(3));
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /more|Loading/ })).toBeNull());
+  expect(screen.getAllByRole("row")).toHaveLength(3);
+});

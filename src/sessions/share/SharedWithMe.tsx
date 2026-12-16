@@ -27,6 +27,7 @@ function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
   const [later, setLater] = useState<{ shares: ReceivedShare[]; nextCursor: string | null } | null>(null);
   const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
   const paging = useRef<AbortController | null>(null);
+  const seen = useRef(new Set<string>());
   useEffect(() => () => paging.current?.abort(), []);
   useEffect(() => {
     if (error instanceof SignedOut) onSignedOut();
@@ -51,7 +52,10 @@ function SharedWithMe({ onSignedOut }: { onSignedOut: () => void }) {
     try {
       const page = await sessionShareApi.received(cursor, signal);
       if (signal.aborted) return;
-      setLater((value) => ({ shares: [...(value?.shares ?? []), ...page.shares], nextCursor: page.nextCursor }));
+      seen.current.add(cursor);
+      // A cursor that comes back would page in circles, so it ends the list.
+      const nextCursor = page.nextCursor && !seen.current.has(page.nextCursor) ? page.nextCursor : null;
+      setLater((value) => ({ shares: [...(value?.shares ?? []), ...page.shares], nextCursor }));
       setMore("idle");
     } catch (failure) {
       if (signal.aborted) return;
