@@ -45,9 +45,6 @@ export function ShareSession(props: Props) {
   );
 }
 
-/** How long a create may hold the panel open before its answer counts as lost. */
-const CREATE_MS = 20_000;
-
 const dayLabel = (days: ShareDays) => (days === 1 ? "1 day" : `${days} days`);
 
 function SharePanel({
@@ -80,6 +77,8 @@ function SharePanel({
     if (signal?.aborted) return value;
     setLinks(value);
     setListFailed(false);
+    // It may have been ended elsewhere; its URL is no use then.
+    setCreated((made) => (value.some((row) => row.id === made?.id && row.status !== "active") ? null : made));
     return value;
   }, [key]);
 
@@ -109,11 +108,11 @@ function SharePanel({
     setCreating(true);
     setProblem(null);
     try {
-      const value = await sessionShareApi.create(session, days, AbortSignal.timeout(CREATE_MS));
+      const value = await sessionShareApi.create(session, days);
       if (signal?.aborted) return;
       writes.current += 1;
       setCreated({ id: value.share.id, url: value.url, expiresAt: value.share.expiresAt });
-      setLinks((rows) => [value.share, ...(rows ?? [])]);
+      setLinks((rows) => [value.share, ...(rows ?? []).filter((row) => row.id !== value.share.id)]);
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof SignedOut) return onSignedOut?.();

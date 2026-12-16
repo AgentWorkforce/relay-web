@@ -77,10 +77,33 @@ const eventsSchema = z.object({
 });
 export type SharedEvents = z.infer<typeof eventsSchema>;
 
-/** Sessions pages know one signed-out error, the dashboard client's. */
-const request: typeof adminRequest = async (...args) => {
+/** How long any share request may take, body included, before it has failed. */
+const REQUEST_MS = 20_000;
+/** Shorter where a whole page waits for the answer. */
+export const LANDING_MS = 8_000;
+
+async function withDeadline<T>(signal: AbortSignal | undefined, ms: number, run: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController();
+  const stop = () => controller.abort(signal?.reason);
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException("The request took too long.", "TimeoutError")), ms);
   try {
-    return await adminRequest(...args);
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** Sessions pages know one signed-out error, the dashboard client's. */
+const request = async <T>(
+  path: string,
+  schema: z.ZodType<T> | null,
+  { signal, ms = REQUEST_MS, ...init }: NonNullable<Parameters<typeof adminRequest>[2]> & { ms?: number } = {},
+): Promise<T> => {
+  try {
+    return await withDeadline(signal, ms, (limited) => adminRequest(path, schema, { ...init, signal: limited }));
   } catch (error) {
     throw error instanceof AdminSignedOut ? new SignedOut() : error;
   }
@@ -102,26 +125,25 @@ export const sessionShareApi = {
     (await ownLinks(workspaceId, `?${new URLSearchParams({ sessionId })}`, signal)).filter(
       (link) => link.sessionId === sessionId && link.source === source,
     ),
-  create: ({ workspaceId, sessionId, source }: Session, days: ShareDays, signal?: AbortSignal) =>
+  create: ({ workspaceId, sessionId, source }: Session, days: ShareDays) =>
     request(owned(workspaceId), z.object({ url: z.url(), share: linkSchema }), {
       method: "POST",
       body: { sessionId, source, expiresInDays: days },
-      signal,
     }),
   revoke: async (workspaceId: string, shareId: string): Promise<void> => {
     await request(`${owned(workspaceId)}/${enc(shareId)}`, null, { method: "DELETE" });
   },
-  received: async (signal?: AbortSignal) =>
-    (await request(received, z.object({ shares: z.array(receivedSchema) }), { signal })).shares,
+  received: async (signal?: AbortSignal, ms?: number) =>
+    (await request(received, z.object({ shares: z.array(receivedSchema) }), { signal, ms })).shares,
   content: (shareId: string, signal?: AbortSignal) =>
     request(`${received}/${enc(shareId)}`, contentSchema, { signal }),
   /** One transcript page, with the dashboard reads' partial-history marker. */
   events: async (shareId: string, cursor: string | null, signal: AbortSignal): Promise<SharedEvents> =>
     eventsSchema.parse(
-      await read(
-        `${received}/${enc(shareId)}/events${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`,
-        signal,
-        { coverage: true },
+      await withDeadline(signal, REQUEST_MS, (limited) =>
+        read(`${received}/${enc(shareId)}/events${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`, limited, {
+          coverage: true,
+        }),
       ),
     ),
   /** Takes a share off this person's list. The link itself keeps working. */

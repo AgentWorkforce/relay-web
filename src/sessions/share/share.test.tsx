@@ -9,6 +9,7 @@ import { ProductCapabilitiesProvider } from "../../features/product-capabilities
 import fixture from "../analysis/analysis.fixture.json";
 import { citedEvidence, decodeAnalysis } from "../analysis/contract";
 import { checkShareContract } from "./contract-check";
+import { shortDate } from "../data";
 import { externalHref } from "../Transcript";
 import { createProblem, sessionShareApi } from "./share-api";
 import { resetSharedLanding } from "./use-shares";
@@ -65,8 +66,9 @@ type Answer = { status?: number; body?: unknown; unpublished?: true; after?: Pro
 const mismatches: string[] = [];
 const calls: { method: string; path: string; body: unknown }[] = [];
 
-function serve(routes: Record<string, Answer | (() => Answer)> = {}, enabled = true) {
-  const answers: Record<string, Answer | (() => Answer)> = {
+type Reply = Answer | ((query: URLSearchParams) => Answer);
+function serve(routes: Record<string, Reply> = {}, enabled = true) {
+  const answers: Record<string, Reply> = {
     "GET /auth/session": { body: { authenticated: true, user: { id: "u1", name: "Ana" }, currentWorkspace: { id: "w", name: "Main" } } },
     "GET /v1/capabilities": { body: { capabilities: { flows: false, chief: false, relayfile: false, ...(enabled ? { session_shares: true } : {}) } } },
     "GET /v1/workspaces/w/sessions": { body: { items: [row], members: [{ id: "u1", name: "Ana" }], nextCursor: null, error: false } },
@@ -83,14 +85,20 @@ function serve(routes: Record<string, Answer | (() => Answer)> = {}, enabled = t
     ...routes,
   };
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input, "https://dashboard.test").pathname.replace("/cloud/api", "");
+    const url = new URL(input, "https://dashboard.test");
+    const path = url.pathname.replace("/cloud/api", "");
     const method = init?.method ?? "GET";
     const request = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path, body: request });
     const entry = answers[`${method} ${path}`];
-    const answer = typeof entry === "function" ? entry() : entry;
+    const answer = typeof entry === "function" ? entry(url.searchParams) : entry;
     if (!answer) return Response.json({ error: "not_found" }, { status: 404 });
-    await answer.after;
+    // An unanswered request ends when the dashboard gives up on it.
+    if (answer.after)
+      await Promise.race([
+        answer.after,
+        new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason as Error))),
+      ]);
     try {
       // `unpublished`: planned by the new share read, not in the openapi yet.
       if (!answer.unpublished) checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
@@ -273,7 +281,7 @@ it("lists sessions shared with me inside Sessions, with who, agent, date and sta
   expect(rows).toHaveLength(3);
   expect(rows[1]).toHaveTextContent("Claude Code");
   expect(rows[1]).toHaveTextContent("Maya Chen");
-  expect(rows[1]).toHaveTextContent(/Shared Dec 10 · /);
+  expect(rows[1]).toHaveTextContent(`Shared ${shortDate("2026-12-10T10:00:00Z")} · `);
   expect(rows[2]).toHaveTextContent("Revoked");
   expect(within(rows[1]!).getByRole("link")).toHaveAttribute("href", `/shared/${SH1}`);
 });
@@ -391,12 +399,11 @@ it.each([
 });
 
 it("takes the session off screen when the share ends while it is open", async () => {
-  let asked = 0;
   serve({
-    [`GET ${RECEIVED}/${SH1}/events`]: () =>
-      (asked += 1) === 1
-        ? { body: page({ nextCursor: "c2" }) }
-        : { status: 410, body: { error: "share_revoked" } },
+    [`GET ${RECEIVED}/${SH1}/events`]: (query) =>
+      query.get("cursor") === "c2"
+        ? { status: 410, body: { error: "share_revoked" } }
+        : { body: page({ nextCursor: "c2" }) },
   });
   open(`/dashboard/shared/${SH1}`);
   fireEvent.click(await screen.findByRole("button", { name: "Load later messages" }));
@@ -734,12 +741,12 @@ it("clears the session at its end without waiting for an answer", async () => {
 });
 
 it("starts again from the first page when the session grew while it was read", async () => {
-  let asked = 0;
+  const cursors: (string | null)[] = [];
   serve({
-    [`GET ${RECEIVED}/${SH1}/events`]: () => {
-      asked += 1;
-      if (asked === 1) return { body: page({ nextCursor: "c2" }) };
-      if (asked === 2) return { status: 409, body: { error: "share_generation_changed" }, unpublished: true };
+    [`GET ${RECEIVED}/${SH1}/events`]: (query) => {
+      cursors.push(query.get("cursor"));
+      if (cursors.length === 1) return { body: page({ nextCursor: "c2" }) };
+      if (query.get("cursor") === "c2") return { status: 409, body: { error: "share_generation_changed" }, unpublished: true };
       return { body: page({ events: [...events, { ...events[1], eventId: "e3", ts: "2026-12-07T10:06:00Z", content: "And more." }] }) };
     },
   });
@@ -748,6 +755,7 @@ it("starts again from the first page when the session grew while it was read", a
   expect(await screen.findByText("And more.")).toBeInTheDocument();
   expect(screen.getAllByText("Fixed.")).toHaveLength(1);
   expect(screen.getByText(/loaded again from the start/)).toBeInTheDocument();
+  expect(cursors).toEqual([null, "c2", null]);
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -762,4 +770,106 @@ it("brings the selected tab into view, as a phone's bar can be narrower than the
   } finally {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
+});
+
+const never = new Promise<void>(() => {});
+/** Runs with a clock the test can move past a deadline. */
+async function onFakeTime(run: (pass: (ms: number) => Promise<void>) => Promise<void>) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await run(async (ms) => { await act(() => vi.advanceTimersByTimeAsync(ms)); });
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+it("stops waiting for shared sessions and shows the page a person would see without them", () =>
+  onFakeTime(async (pass) => {
+    serve({ "GET /auth/session": noWorkspace, [`GET ${RECEIVED}`]: { body: { shares: [saved(SH1)] }, after: never } });
+    open("/dashboard/");
+    await waitFor(() => expect(sharesCalled()).toHaveLength(1));
+    expect(screen.queryByText(/don’t have a workspace/)).toBeNull();
+    await pass(8_000);
+    expect(screen.getByText(/don’t have a workspace/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shared with me" })).toBeInTheDocument();
+  }));
+
+it("offers a retry when the links don't load in time", () =>
+  onFakeTime(async (pass) => {
+    serve({ [`GET ${MINE}`]: { body: { shares: [] }, after: never } });
+    const panel = await openPanel();
+    await pass(20_000);
+    expect(within(panel).getByText("Couldn’t load this session’s links.")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Retry" })).toBeEnabled();
+  }));
+
+it("says it can't tell when neither a revoke nor the list after it is answered", () =>
+  onFakeTime(async (pass) => {
+    let reads = 0;
+    serve({
+      [`DELETE ${MINE}/${L1}`]: { status: 204, after: never },
+      [`GET ${MINE}`]: () => ({ body: { shares: [link(L1)] }, ...((reads += 1) > 1 ? { after: never } : {}) }),
+    });
+    const panel = await openPanel();
+    fireEvent.click(await within(panel).findByRole("button", { name: /^Revoke the link/ }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+    await pass(20_000);
+    await pass(20_000);
+    expect(within(panel).getByRole("alert")).toHaveTextContent("Couldn’t confirm that the link stopped working");
+    expect(within(panel).getByRole("button", { name: "Revoke" })).toBeEnabled();
+  }));
+
+it("lets a removal that is not answered be tried again", () =>
+  onFakeTime(async (pass) => {
+    serve({ [`DELETE ${RECEIVED}/${SH1}`]: { status: 204, after: never } });
+    open("/dashboard/?tab=shared");
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Remove/ }))[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await pass(20_000);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+  }));
+
+it("drops a later page still on its way when the transcript is reloaded", async () => {
+  serve({
+    [`GET ${RECEIVED}/${SH1}/events`]: (query) => ({
+      body: page({ nextCursor: "c2", incomplete: { reason: "session_partial" } }),
+      ...(query.get("cursor") ? { after: never } : {}),
+    }),
+  });
+  open(`/dashboard/shared/${SH1}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Load later messages" }));
+  expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+  expect(await screen.findByRole("button", { name: "Load later messages" })).toBeEnabled();
+});
+
+it("lists a new link once when the list had it before the create was answered", async () => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => { release = resolve; });
+  const made = link(L9, { openCount: 0, lastOpenedAt: null, savedBy: [] });
+  serve({
+    [`GET ${MINE}`]: { body: { shares: [made, link(L1)] } },
+    [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: made }, after },
+  });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByRole("region", { name: "Active links" });
+  await act(async () => release());
+  await within(panel).findByLabelText("Share link");
+  expect(within(panel).getAllByRole("button", { name: /^Revoke the link/ })).toHaveLength(2);
+});
+
+it("stops offering the new URL when the list says that link ended elsewhere", async () => {
+  let reads = 0;
+  serve({
+    [`DELETE ${MINE}/${L1}`]: UNAVAILABLE,
+    [`GET ${MINE}`]: () => ({ body: { shares: (reads += 1) === 1 ? [link(L1)] : [link(L9, { status: "revoked" }), link(L1)] } }),
+  });
+  const panel = await openPanel();
+  await within(panel).findByRole("region", { name: "Active links" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  fireEvent.click(within(panel).getAllByRole("button", { name: /^Revoke the link/ })[1]!);
+  fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+  await waitFor(() => expect(within(panel).queryByLabelText("Share link")).toBeNull());
 });

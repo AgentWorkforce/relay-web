@@ -3,7 +3,7 @@ import { useProductCapabilities } from "../../features/product-capabilities";
 import { sessionKey } from "../data";
 import { listHref, sharedHref } from "../route";
 import { useLoad } from "../use-load";
-import { sessionShareApi } from "./share-api";
+import { LANDING_MS, sessionShareApi } from "./share-api";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -38,7 +38,7 @@ export const resetSharedLanding = () => {
 export function useSharedLanding(empty: boolean): boolean {
   const enabled = useSharesEnabled();
   const asking = empty && enabled && !landed;
-  const { data, loading } = useLoad(asking ? "landing" : null, (signal) => sessionShareApi.received(signal));
+  const { data, loading } = useLoad(asking ? "landing" : null, (signal) => sessionShareApi.received(signal, LANDING_MS));
   const active = data?.filter((share) => share.status === "active") ?? [];
   const target = active.length === 1 ? sharedHref(active[0]!.id) : active.length ? listHref("", "shared") : null;
   useEffect(() => {

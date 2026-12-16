@@ -2,7 +2,7 @@
 // The reader gets this session and nothing around it, so there is no composer,
 // delete, access control or regenerate here, and no link into the owner's
 // workspace (project, related sessions, resume command).
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Link2Off } from "lucide-react";
 import { SignedOut } from "../../api/client";
 import {
@@ -277,6 +277,15 @@ function Conversation({
   const [later, setLater] = useState<{ key: string; pages: SharedEvents[] } | null>(null);
   const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
   const [restarted, setRestarted] = useState(false);
+  const paging = useRef<AbortController | null>(null);
+  useEffect(() => () => paging.current?.abort(), []);
+  /** Reads from the first page again, dropping a later page still on its way. */
+  function reload(changed = false) {
+    paging.current?.abort();
+    setMore("idle");
+    setRestarted(changed);
+    setAttempt((value) => value + 1);
+  }
   /** True when the failure is this read's alone, so it can be retried here. */
   const failed = useCallback(
     (error: unknown) => {
@@ -306,18 +315,16 @@ function Conversation({
   async function loadMore() {
     if (!cursor || more === "busy") return;
     setMore("busy");
+    const { signal } = (paging.current = new AbortController());
     try {
-      const page = await sessionShareApi.events(shareId, cursor, new AbortController().signal);
+      const page = await sessionShareApi.events(shareId, cursor, signal);
+      if (signal.aborted) return;
       setLater((value) => ({ key, pages: [...(value?.key === key ? value.pages : []), page] }));
       setMore("idle");
       setRestarted(false);
     } catch (error) {
-      if (transcriptChanged(error)) {
-        setMore("idle");
-        setRestarted(true);
-        setAttempt((value) => value + 1);
-        return;
-      }
+      if (signal.aborted) return;
+      if (transcriptChanged(error)) return reload(true);
       if (failed(error)) setMore("failed");
     }
   }
@@ -333,7 +340,7 @@ function Conversation({
     return (
       <div className="flex flex-wrap items-center gap-3">
         <p role="alert">Couldn’t load the transcript.</p>
-        <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
+        <Button variant="outline" size="sm" onClick={() => reload()}>Retry</Button>
       </div>
     );
   return (
@@ -344,7 +351,7 @@ function Conversation({
       {pages.some((page) => page.incomplete) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
           <Quiet>Part of this session is still uploading. Some messages may be missing.</Quiet>
-          <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>Reload</Button>
+          <Button variant="outline" size="sm" onClick={() => reload()}>Reload</Button>
         </div>
       )}
       {replay.length ? (
