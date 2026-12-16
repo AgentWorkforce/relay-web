@@ -70,3 +70,44 @@ it.each(["close", "switch", "page"])("recovers the original send after %s", asyn
   expect(bodies).toEqual([bodies[0],bodies[0]]);
   expect(JSON.parse(bodies[0]!).clientMessageId).toBeTruthy();
 });
+
+it.each(["peer", "workspace", "account"].flatMap(scope =>
+  ["pending", "failed"].map(phase => ({ scope, phase }))
+))("isolates and recovers a $phase attempt across a $scope switch", async ({ scope, phase }) => {
+  const root = { id: "1", sender: "agent", text: "Root", thread_id: null,
+    reply_to_message_id: null, reply_count: 1, last_reply_at: null };
+  const bodies: string[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (options.method === "POST") {
+      bodies.push(String(options.body));
+      return bodies.length === 1 ? pending : new Response(null, { status: 502 });
+    }
+    const peer = url.includes("/other/roots") ? "other" : "skip";
+    return Response.json(url.endsWith("/roots") ? { peer, messages: [root], earlier: null }
+      : { root, replies: [], next_after: null });
+  });
+  const original = <PersonView account="alice" hash="#/dm/team/skip" />;
+  const { rerender } = render(original);
+  fireEvent.click(await screen.findByText("1 reply"));
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Private reply" } });
+  fireEvent.click(screen.getByText("Send reply"));
+  if (phase === "failed") {
+    finish(new Response(null, { status: 502 }));
+    await screen.findByRole("alert");
+  }
+  rerender(<PersonView account={scope === "account" ? "bob" : "alice"}
+    hash={scope === "peer" ? "#/dm/team/other" : scope === "workspace" ? "#/dm/second/skip" : "#/dm/team/skip"} />);
+  fireEvent.click(await screen.findByText("1 reply"));
+  if (phase === "pending") finish(new Response(null, { status: 502 }));
+  await screen.findByDisplayValue("");
+  expect(screen.queryByRole("alert")).toBeNull();
+  rerender(original);
+  fireEvent.click(await screen.findByText("Recover reply"));
+  await screen.findByDisplayValue("Private reply");
+  expect(bodies).toHaveLength(1);
+  fireEvent.click(screen.getByText("Retry reply"));
+  await screen.findByText("Retry reply");
+  expect(bodies).toEqual([bodies[0], bodies[0]]);
+});

@@ -4,19 +4,33 @@ import { displayedThrough, personApi } from "./person";
 import { Roots, ThreadPane, type Attempt, type Message } from "./ThreadPane";
 
 type Scope = { account: string; workspace: string; peer: string };
+type Attempts = Record<string, Attempt | undefined>;
+
 export function PersonView({ account, hash }: { account: string; hash: string }) {
+  const [byConversation, setByConversation] = useState<Record<string, Attempts>>({});
   const route = agentDmRoute(hash);
   if (!route) return null;
-  return <History key={JSON.stringify([account, route])} account={account} {...route} />;
+  // Late POST results belong to the scope captured at submit, even after navigation.
+  const key = JSON.stringify([account, route.workspace, route.peer]);
+  function save(root: string, attempt?: Attempt) {
+    setByConversation(old => {
+      const next = { ...old };
+      const attempts = { ...old[key] };
+      if (attempt) attempts[root] = attempt;
+      else delete attempts[root];
+      if (Object.keys(attempts).length) next[key] = attempts;
+      else delete next[key];
+      return next;
+    });
+  }
+  return <History key={key} scope={{ account, ...route }} attempts={byConversation[key] ?? {}} save={save} />;
 }
 
-function History(scope: Scope) {
+function History({ scope, attempts, save }: {
+  scope: Scope; attempts: Attempts; save: (root: string, attempt?: Attempt) => void;
+}) {
   const api = useMemo(() => personApi(scope.workspace, scope.peer), [scope.workspace, scope.peer]);
-  const [attempts, setAttempts] = useState<Record<string, Attempt | undefined>>({});
   const [retry, reload] = useState(0);
-  function save(id: string, attempt?: Attempt) {
-    setAttempts(old => ({ ...old, [id]: attempt }));
-  }
   const [roots, setRoots] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const [earlier, setEarlier] = useState<string | null>(null);
