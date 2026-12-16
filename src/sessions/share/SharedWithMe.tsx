@@ -92,7 +92,7 @@ function SharedRow({
   onSignedOut: () => void;
 }) {
   const [step, setStep] = useState<"idle" | "confirm" | "busy" | "failed">("idle");
-  const title = row.title || "Untitled session";
+  const title = row.title || (row.status === "active" ? "Untitled session" : "Shared session");
   const by = row.sharedBy.name || "Someone";
   async function remove() {
     setStep("busy");

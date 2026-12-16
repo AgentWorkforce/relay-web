@@ -3,11 +3,13 @@
 // every share request and answer is checked against relay-control's contract.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "../../admin/api";
 import { Dashboard } from "../../dashboard";
 import { ProductCapabilitiesProvider } from "../../features/product-capabilities";
 import fixture from "../analysis/analysis.fixture.json";
-import { decodeAnalysis } from "../analysis/contract";
+import { citedEvidence, decodeAnalysis } from "../analysis/contract";
 import { checkShareContract } from "./contract-check";
+import { createProblem } from "./share-api";
 import { resetSharedLanding } from "./use-shares";
 
 const URL_ONCE = "https://relay.example.test/cloud/shared/synthetic-token";
@@ -493,4 +495,23 @@ it("offers a retry on a direct link when the capability check fails", async () =
   expect(sharesCalled()).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Shared by Maya Chen")).toBeInTheDocument();
+});
+
+// Control is adding these; they join the contract copy when it publishes them.
+it.each([["unverifiable_origin", /couldn’t verify/], ["too_large", /too large to share/]])(
+  "says a session refused as %s can't be shared, whatever the status",
+  (code, text) => {
+    for (const status of [409, 413, 422, 503]) {
+      const problem = createProblem(new ApiError(status, code, ""));
+      expect(problem).toEqual({ text: expect.stringMatching(text), unsure: false });
+      expect(problem.text).not.toMatch(/try again/i);
+    }
+  },
+);
+
+it("reads an analysis whose evidence carries no session ids, and cites it", () => {
+  const ids = ["sessionId", "snapshotId"];
+  const narrowed = JSON.parse(JSON.stringify(fixture, (key, value) => (ids.includes(key) ? undefined : value)));
+  const decoded = decodeAnalysis(narrowed)!;
+  expect(citedEvidence(decoded.analysis, [fixture.analysis.evidence.references[0]!.id])).toHaveLength(1);
 });

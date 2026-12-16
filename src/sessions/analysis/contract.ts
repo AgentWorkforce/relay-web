@@ -17,7 +17,8 @@ const claims = z.array(claim);
 const reference = z.object({
   id: z.string(),
   kind: z.string(),
-  sessionId: z.string(),
+  /** Absent on a shared session, where Control sends only its own evidence. */
+  sessionId: z.string().optional(),
   at: z.string().nullable(),
   summary: z.string(),
   detail: z.string().nullable(),
@@ -43,8 +44,7 @@ const resultSchema = z.object({
   schemaVersion: z.literal(1),
   analysis: z.object({
     schemaVersion: z.literal(2),
-    sessionId: z.string(),
-    snapshotId: z.string(),
+    sessionId: z.string().optional(),
     understanding: z.object({
       description: claim,
       outcome: claim,
@@ -105,6 +105,6 @@ export function citedEvidence(analysis: SessionAnalysisResult["analysis"], ids: 
   const byId = new Map(analysis.evidence.references.map((item) => [item.id, item]));
   return ids.flatMap((id) => {
     const item = byId.get(id);
-    return item && item.sessionId === analysis.sessionId ? [item] : [];
+    return item && (item.sessionId === undefined || item.sessionId === analysis.sessionId) ? [item] : [];
   });
 }

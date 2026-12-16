@@ -29,7 +29,8 @@ export type ShareLink = z.infer<typeof linkSchema>;
 /** A session somebody shared with the signed-in person. */
 const receivedSchema = z.object({
   id: z.string(),
-  title: z.string(),
+  /** Can be withheld once the share has ended. */
+  title: z.string().nullish().transform((value) => value ?? ""),
   source: z.string(),
   sharedBy: person,
   sharedAt: z.string(),
@@ -138,6 +139,10 @@ export function createProblem(error: unknown): { text: string; unsure: boolean }
   if (error instanceof ApiError) {
     if (error.code === "not_session_owner")
       return { text: "Only the person who ran this session can share it.", unsure: false };
+    // Permanent for this session, so neither says to try again.
+    if (error.code === "unverifiable_origin")
+      return { text: "This session can’t be shared: we couldn’t verify where it was recorded.", unsure: false };
+    if (error.code === "too_large") return { text: "This session is too large to share.", unsure: false };
     if (error.status === 429)
       return { text: "Too many links in a short time. Wait a minute and try again.", unsure: false };
     if (error.status === 503)
