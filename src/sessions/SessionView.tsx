@@ -54,6 +54,7 @@ import { formatSessionDuration } from "./model/session-timing";
 import { backHref, graphHref, onLinkClick, sessionHref } from "./route";
 import { DeleteSession } from "./DeleteSession";
 import { SessionAccess } from "./SessionAccess";
+import { ShareSession } from "./share/SharePanel";
 import { Transcript } from "./Transcript";
 import { sessionVisualizationsEnabled } from "../app-path";
 import { TraceWaterfall } from "./visualizations/trace-waterfall";
@@ -734,7 +735,7 @@ export function SessionView({
                   <GroupBadge group={data.catalog?.group ?? null} />
                 </div>
               </div>
-              <div className="flex items-start gap-2">
+              <div className="flex flex-wrap items-start gap-2">
                 {visualizations && <ButtonLink variant="ghost" size="sm" href={graphHref(workspaceId, { sessionId, source })} onClick={onLinkClick}><Network data-icon="inline-start" /> Work graph</ButtonLink>}
                 <Button
                   variant="ghost"
@@ -747,6 +748,12 @@ export function SessionView({
                   Details
                 </Button>
                 {resume && <CopyResumeCommand command={resume} />}
+                <ShareSession
+                  workspaceId={workspaceId}
+                  sessionId={sessionId}
+                  source={source}
+                  onSignedOut={onSignedOut}
+                />
                 <SessionAccess
                   workspaceId={workspaceId}
                   sessionId={sessionId}
