@@ -132,10 +132,10 @@ function chrome(current: ReturnType<typeof route>) {
   }
   if (current.page === "settings")
     return { rail: "Settings" as const, label: "Settings" };
+  const view = parseRoute(window.location).view;
   return {
     rail: "Agents" as const,
-    label:
-      parseRoute(window.location).view === "session" ? "Session" : "Sessions",
+    label: view === "session" ? "Session" : view === "shared" ? "Shared session" : "Sessions",
   };
 }
 

@@ -1,0 +1,48 @@
+// A small modal on the native <dialog>: the browser supplies the top layer,
+// the inert background, Escape and returning focus to the opener.
+import { useEffect, useId, useRef, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { cn } from "./cn";
+import { Button } from "./ui";
+
+export function Dialog({
+  title,
+  onClose,
+  children,
+  className,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const element = dialog.current!;
+    if (!element.open) element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      className={cn(
+        "m-auto max-h-[min(720px,calc(100dvh-32px))] w-[calc(100vw-32px)] max-w-[460px] overflow-y-auto rounded-xl border border-border bg-popover p-0 text-sm text-popover-foreground shadow-[0_24px_60px_-32px_var(--shadow-color)] backdrop:bg-[var(--overlay)]",
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-3 px-5 pt-4">
+        <h2 id={titleId} className="text-[15px] font-semibold">{title}</h2>
+        <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-2" onClick={onClose}>
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+      <div className="px-5 pb-5 pt-2">{children}</div>
+    </dialog>
+  );
+}

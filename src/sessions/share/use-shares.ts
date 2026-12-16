@@ -1,0 +1,52 @@
+import { useEffect, useMemo } from "react";
+import { useProductCapabilities } from "../../features/product-capabilities";
+import { sessionKey } from "../data";
+import { listHref, sharedHref } from "../route";
+import { useLoad } from "../use-load";
+import { sessionShareApi } from "./share-api";
+
+const NONE: ReadonlySet<string> = new Set();
+
+function useSharesEnabled() {
+  const { status, capabilities } = useProductCapabilities();
+  return status === "ready" && capabilities.session_shares;
+}
+
+/** Keys of the sessions with a working link. Decoration: a failed read marks none. */
+export function useSharedSessions(workspaceId: string, reload: number): ReadonlySet<string> {
+  const enabled = useSharesEnabled();
+  const { data } = useLoad(
+    enabled ? JSON.stringify([workspaceId, reload]) : null,
+    (signal) => sessionShareApi.sharedSessions(workspaceId, signal),
+    { keepPrevious: true },
+  );
+  return useMemo(() => (data ? new Set(data.map(sessionKey)) : NONE), [data]);
+}
+
+// Once per page load: going back to Sessions afterwards shows Sessions.
+let landed = false;
+export const resetSharedLanding = () => {
+  landed = false;
+};
+
+/**
+ * Sends a person with no sessions of their own to what was shared with them:
+ * the session itself when there is one, the tab when there are more. True
+ * while that is being worked out, so the setup screen waits for the answer.
+ * It never waits for the capability check, which an install may answer slowly.
+ */
+export function useSharedLanding(empty: boolean): boolean {
+  const enabled = useSharesEnabled();
+  const asking = empty && enabled && !landed;
+  const { data, loading } = useLoad(asking ? "landing" : null, (signal) => sessionShareApi.saved(null, signal));
+  const active = data?.rows.filter((share) => share.status === "active") ?? [];
+  const target = active.length === 1 ? sharedHref(active[0]!.id) : active.length ? listHref("", "shared") : null;
+  useEffect(() => {
+    if (!asking || loading) return;
+    landed = true;
+    if (!target) return;
+    window.history.replaceState(null, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, [asking, loading, target]);
+  return asking && (loading || target !== null);
+}
