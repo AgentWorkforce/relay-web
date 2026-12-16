@@ -10,12 +10,15 @@ export function PanelResizer({
   max,
   initial,
   onChange,
+  label = "Resize task panel",
 }: {
   value: number;
   min: number;
   max: number;
   initial: number;
   onChange: (width: number) => void;
+  /** What screen readers call it; the task panel by default */
+  label?: string;
 }) {
   const start = useRef<{ x: number; width: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -46,7 +49,7 @@ export function PanelResizer({
       className="v2s-resizer"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize task panel"
+      aria-label={label}
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}

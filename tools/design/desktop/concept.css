@@ -1,0 +1,743 @@
+/* Desktop prototype. Colours are the macOS app's CloudTheme (light / dark); type is the system font, as in
+   the native app, on the prototype scale 12/13/14/16/18/24, weights 400/500, radii 6/8/12. */
+:root {
+  --bg: #f9fafb;
+  --fg: #111827;
+  --card: #ffffff;
+  --side: #ffffff;
+  --muted: #f3f4f6;
+  --secondary: #4b5563;
+  --primary: #2d6a9c;
+  --hover: #e7eff7;
+  --selected-text: #26557e;
+  --border: rgba(74, 144, 194, 0.16);
+  --ring: #4a90c2;
+  --success: #1d9f73;
+  --warning: #c1674b;
+  --amber: #aa7d12;
+  --desk: #dfe5ec;
+  --material: rgba(246, 247, 250, 0.84);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14191f;
+    --fg: #edf4fb;
+    --card: #1a2129;
+    --side: #10151b;
+    --muted: #1d252e;
+    --secondary: #a8b8c8;
+    --primary: #74b8e2;
+    --hover: #223e58;
+    --selected-text: #99c2e0;
+    --border: rgba(168, 184, 200, 0.13);
+    --ring: #74b8e2;
+    --success: #63d18b;
+    --warning: #ce9178;
+    --amber: #e5bf55;
+    --desk: #0a0d11;
+    --material: rgba(22, 26, 36, 0.8);
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  /* Wallpaper behind the window (public/desktop/wallpaper.webp, supplied by Florian) */
+  background: #1b1c2e url("/desktop/wallpaper.webp") center / cover no-repeat fixed;
+  color: var(--fg);
+  font: 400 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.75;
+}
+
+/* The window on a desk, like the app on a Mac; at small sizes it fills the page */
+.dk-desk {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+.dk-window {
+  width: min(1280px, 100%);
+  height: min(820px, calc(100dvh - 64px));
+  min-height: 560px;
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  /* See-through, so the sidebar's material shows the wallpaper; the content side stays solid */
+  background: transparent;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.25),
+    0 24px 64px rgba(0, 0, 0, 0.22);
+}
+@media (max-width: 900px) {
+  .dk-desk {
+    padding: 0;
+  }
+  .dk-window {
+    height: 100dvh;
+    border-radius: 0;
+  }
+}
+
+/* Sidebar */
+.dk-side {
+  display: flex;
+  flex-direction: column;
+  /* macOS sidebar material: translucent, blurred and a little more saturated than what's behind it */
+  background: var(--material);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+.dk-titlebar {
+  display: flex;
+  gap: 8px;
+  padding: 16px 16px 8px;
+}
+.dk-light {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+.dk-light[data-c="y"] {
+  background: #febc2e;
+}
+.dk-light[data-c="g"] {
+  background: #28c840;
+}
+.dk-workspace {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 12px;
+}
+.dk-workspace img {
+  width: 28px;
+  height: 28px;
+}
+.dk-workspace div {
+  display: grid;
+  line-height: 1.3;
+}
+.dk-workspace b {
+  font-size: 14px;
+  font-weight: 500;
+}
+.dk-online {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dk-online::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  vertical-align: 1px;
+}
+.dk-nav {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 8px;
+}
+.dk-nav h6 {
+  margin: 16px 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--secondary);
+}
+.dk-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--secondary);
+  text-align: left;
+}
+.dk-row:hover {
+  background: var(--muted);
+  color: var(--fg);
+}
+.dk-row[data-active] {
+  background: var(--hover);
+  color: var(--selected-text);
+}
+.dk-row__icon {
+  width: 16px;
+  display: grid;
+  place-items: center;
+}
+.dk-row__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-row__count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.dk-me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.dk-me img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.dk-me span {
+  flex: 1;
+}
+.dk-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--secondary);
+}
+.dk-icon:hover {
+  background: var(--muted);
+  color: var(--fg);
+}
+
+/* Status dots */
+.dk-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--secondary);
+  flex: none;
+}
+.dk-dot[data-state="needs-you"] {
+  background: var(--warning);
+}
+.dk-dot[data-state="working"] {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 20%, transparent);
+}
+
+/* Main: chat list + large chat */
+.dk-main {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+.dk-split {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  min-height: 0;
+}
+.dk-list {
+  overflow: auto;
+  padding: 12px 8px;
+  border-right: 1px solid var(--border);
+}
+.dk-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 4px 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--secondary);
+}
+.dk-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--fg);
+}
+.dk-empty,
+.dk-blank {
+  color: var(--secondary);
+  padding: 16px 12px;
+}
+.dk-blank {
+  display: grid;
+  place-items: center;
+}
+.dk-chat {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.dk-chat:hover {
+  background: var(--muted);
+}
+.dk-chat[data-active] {
+  background: var(--hover);
+}
+.dk-chat__body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.dk-chat__top {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.dk-chat__top b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-chat__top time,
+.dk-chat__meta {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dk-chat__text {
+  color: var(--secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dk-chat__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.dk-chat__meta span:not(.dk-dot):not(:first-child)::before {
+  content: "·";
+  margin-right: 6px;
+}
+.dk-chat__meta .dk-dot + span::before,
+.dk-chat__meta .dk-dot:first-child + span::before {
+  content: none;
+}
+
+.dk-harness {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--muted);
+}
+.dk-harness img {
+  width: 16px;
+  height: 16px;
+}
+.dk-harness__face {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* The large chat */
+.dk-chatview {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  min-height: 0;
+  background: var(--card);
+}
+.dk-chathead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.dk-chathead__title {
+  flex: 1;
+  min-width: 0;
+}
+.dk-chathead h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+.dk-chathead__title span {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dk-pill {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--secondary);
+  white-space: nowrap;
+}
+.dk-pill[data-state="needs-you"] {
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
+}
+.dk-pill[data-state="working"] {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
+.dk-relay {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dk-relay input {
+  appearance: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border-radius: 9px;
+  background: var(--muted);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.dk-relay input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s;
+}
+.dk-relay input:checked {
+  background: var(--primary);
+}
+.dk-relay input:checked::after {
+  transform: translateX(14px);
+}
+
+.dk-thread {
+  overflow: auto;
+  min-height: 0;
+}
+.dk-thread__inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px;
+  display: grid;
+  gap: 16px;
+}
+.dk-msg p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.dk-msg__who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dk-msg__who img {
+  width: 14px;
+  height: 14px;
+}
+.dk-msg__who svg {
+  width: 14px;
+  height: 14px;
+}
+.dk-msg--you {
+  justify-self: end;
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--hover);
+}
+.dk-msg[data-from="relay"] {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--muted);
+}
+.dk-msg code {
+  font: 12px ui-monospace, "SF Mono", Menlo, monospace;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--muted);
+}
+.dk-tool button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.dk-tool button:hover {
+  color: var(--fg);
+}
+.dk-tool svg {
+  width: 14px;
+  height: 14px;
+}
+.dk-tool__chev {
+  transition: transform 0.15s;
+}
+.dk-tool button[aria-expanded="true"] .dk-tool__chev {
+  transform: rotate(90deg);
+}
+.dk-tool pre {
+  margin: 8px 0 0 22px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #0d1723;
+  color: #dbe5f0;
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  white-space: pre-wrap;
+}
+
+/* The composer floats over the thread: messages scroll behind its translucent, blurred material */
+.dk-chatview > .dk-thread,
+.dk-chatview > .dk-composer,
+.dk-orch:not([data-start]) > .dk-thread,
+.dk-orch:not([data-start]) > .dk-composer {
+  grid-row: 2;
+  grid-column: 1;
+}
+.dk-orch:not([data-start]) > .dk-thread,
+.dk-orch:not([data-start]) > .dk-composer {
+  grid-row: 1;
+}
+.dk-chatview > .dk-composer,
+.dk-orch > .dk-composer {
+  align-self: end;
+  z-index: 1;
+}
+.dk-chatview .dk-thread__inner,
+.dk-orch .dk-thread__inner {
+  padding-bottom: 112px;
+}
+.dk-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: min(760px, calc(100% - 48px));
+  margin: 0 auto 20px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+  -webkit-backdrop-filter: blur(6px) saturate(180%);
+  backdrop-filter: blur(6px) saturate(180%);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 4px 16px rgba(0, 0, 0, 0.06);
+}
+.dk-composer:focus-within {
+  box-shadow:
+    0 0 0 1px var(--ring),
+    0 4px 16px rgba(0, 0, 0, 0.06);
+}
+.dk-composer textarea {
+  flex: 1;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 14px;
+  padding: 4px 0;
+  max-height: 160px;
+  field-sizing: content;
+}
+.dk-send {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+}
+.dk-send:disabled {
+  background: var(--muted);
+  color: var(--secondary);
+  cursor: default;
+}
+
+/* Orchestrator */
+.dk-orch {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-height: 0;
+  background: var(--card);
+}
+.dk-orch[data-start] {
+  grid-template-rows: 1fr;
+}
+.dk-orch__start {
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px;
+}
+.dk-orch__start img {
+  width: 36px;
+  height: 36px;
+}
+.dk-orch__start h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 500;
+}
+.dk-orch__start .dk-composer {
+  margin: 0;
+  width: min(640px, 100%);
+}
+.dk-orch__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.dk-orch__chips button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--secondary);
+}
+.dk-orch__chips button:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+.dk-orch__turn {
+  display: grid;
+  gap: 16px;
+}
+.dk-orch__cards {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.dk-orch__card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--muted);
+  text-align: left;
+}
+.dk-orch__card:hover {
+  background: var(--hover);
+}
+.dk-orch__card > span:not(.dk-harness) {
+  flex: 1;
+  display: grid;
+}
+.dk-orch__card b {
+  font-weight: 500;
+}
+.dk-orch__card small {
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dk-orch__card .dk-harness {
+  background: var(--card);
+}
+
+/* Status bar, as in the app */
+.dk-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 32px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dk-status > span,
+.dk-status > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dk-status > button:hover {
+  color: var(--fg);
+}
+.dk-status__end {
+  margin-left: auto;
+}
+.dk-status svg {
+  width: 14px;
+  height: 14px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* The Cursor mark is drawn light for dark backgrounds; darken it in light mode */
+@media (prefers-color-scheme: light) {
+  img[src$="/cursor.svg"] {
+    filter: invert(1);
+  }
+}

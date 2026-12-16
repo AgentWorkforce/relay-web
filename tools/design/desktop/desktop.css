@@ -1,0 +1,3981 @@
+/* Desktop prototype v2: the browser app's design (operator2 / affectUI tokens) in a Mac window.
+   Only what the desktop functions add lives here; everything else comes from the operator stylesheets.
+   Scale: 12/13/14/16/18/24, weights 400/500, radii 6/8/12. */
+
+/* ---------- Tokens ----------
+   Spacing, radii, text sizes and control sizes for the whole desktop prototype; colors come from the operator
+   stylesheets (--ar-*, --v2-*). Values off these scales are left as numbers on purpose (hairlines, fixed widths).
+   Controls set min-height too, because the app's global button rule sets a 32px minimum. */
+:root {
+  /* Spacing: a 4px grid, with the half steps the layout uses (2, 6, 10, 14). Hairlines (1px) and layout offsets
+     (clearing the traffic lights, matching a fixed height) stay as numbers, each with its reason */
+  --dk-space-0-5: 2px;
+  --dk-space-1: 4px;
+  --dk-space-1-5: 6px;
+  --dk-space-2: 8px;
+  --dk-space-2-5: 10px;
+  --dk-space-3: 12px;
+  --dk-space-3-5: 14px;
+  --dk-space-4: 16px;
+  --dk-space-5: 20px;
+  --dk-space-6: 24px;
+  --dk-space-8: 32px;
+  --dk-space-10: 40px;
+  --dk-space-12: 48px;
+  /* Radii: 4 for tiny marks, 6 for controls and tags, 8 for fields and rows, 12 for cards and panels */
+  --dk-radius-xs: 4px;
+  --dk-radius-sm: 6px;
+  --dk-radius-md: 8px;
+  --dk-radius-lg: 12px;
+  --dk-radius-full: 999px;
+  /* Text: the scale 12/13/14/16/18/24 */
+  --dk-text-xs: 12px;
+  --dk-text-sm: 13px;
+  --dk-text-md: 14px;
+  --dk-text-lg: 16px;
+  --dk-text-xl: 18px;
+  --dk-text-2xl: 24px;
+  /* Controls: one size for every single-line control (buttons, selects, search bars, filter buttons) */
+  --dk-control-h: 28px;
+  --dk-control-pad: 0 var(--dk-space-2-5); /* text on both sides */
+  --dk-control-pad-icon: 0 var(--dk-space-2) 0 var(--dk-space-2-5); /* icon or text on the left, a chevron or clear button on the right */
+  --dk-control-gap: var(--dk-space-1-5);
+  --dk-control-radius: var(--dk-radius-sm);
+  --dk-control-font: var(--dk-text-sm);
+}
+
+/* ---------- The window on the wallpaper ---------- */
+body {
+  background: #1b1c2e url("/desktop/wallpaper.webp") center / cover no-repeat fixed;
+}
+.dk-desk {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--dk-space-8);
+}
+.dk-window {
+  position: relative;
+  width: min(1360px, 100%);
+  height: min(860px, calc(100dvh - 64px));
+  min-height: 560px;
+  border-radius: var(--dk-radius-lg);
+  overflow: hidden;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.35),
+    0 24px 64px rgb(0 0 0 / 0.35);
+}
+@media (max-width: 900px) {
+  .dk-desk {
+    padding: 0;
+  }
+  .dk-window {
+    height: 100dvh;
+    border-radius: 0;
+  }
+}
+/* The shell fills the window instead of the viewport */
+.dk-shell.flat-shell {
+  height: 100%;
+}
+.dk-shell .ui-as-app {
+  height: 100%;
+  min-height: 0;
+  /* macOS sidebar material: the sidebar shows the wallpaper, blurred and a little more saturated.
+     The content side keeps its own solid background. */
+  /* Light: like macOS's vibrancy, the blurred wallpaper is brightened before the white tint goes on, so the
+     sidebar stays light over a dark wallpaper with a strong white tint on top */
+  --dk-material: rgb(246 249 252 / 0.88);
+  --dk-backdrop: blur(40px) brightness(1.4) saturate(160%);
+  background: var(--dk-material) !important;
+  -webkit-backdrop-filter: var(--dk-backdrop);
+  backdrop-filter: var(--dk-backdrop);
+}
+[data-theme="dark"] .dk-shell .ui-as-app {
+  --dk-material: rgb(10 21 32 / 0.8);
+  --dk-backdrop: blur(40px) saturate(180%);
+}
+/* Traffic lights in the top-left corner, over the shell's header; the workspace name moves right of them */
+.dk-lights {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 30;
+  display: flex;
+  gap: var(--dk-space-2);
+  pointer-events: none;
+}
+.dk-lights span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.15);
+}
+.dk-lights [data-c="y"] {
+  background: #febc2e;
+}
+.dk-lights [data-c="g"] {
+  background: #28c840;
+}
+
+/* ---------- Sidebar additions ---------- */
+.dk-here {
+  margin-left: var(--dk-space-1-5);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-side-count {
+  margin-left: auto;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dk-side-empty {
+  margin: var(--dk-space-1) var(--dk-space-2);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+
+/* ---------- Page frame ---------- */
+.dk-page {
+  display: grid;
+  align-content: start;
+  gap: var(--dk-space-5);
+}
+/* The list pages: title, search and table sit close together; little room below the last row */
+.dk-shell main.dk-page:not(.dk-page--session) {
+  gap: var(--dk-space-6);
+  padding-bottom: var(--dk-space-8);
+}
+.dk-shell main.dk-page > .v2-head + .dk-toolbar {
+  margin-top: calc(-1 * var(--dk-space-1));
+}
+.dk-page--session {
+  display: grid;
+  align-content: stretch !important;
+  /* Edge to edge: the details panel meets the sidebar; the chat centres itself in what's left */
+  width: 100%;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* ---------- Buttons and fields, in the browser app's quiet style ---------- */
+.dk-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-control-gap);
+  height: var(--dk-control-h);
+  min-height: var(--dk-control-h);
+  padding: var(--dk-control-pad);
+  border: 0;
+  border-radius: var(--dk-control-radius);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-control-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-tool:hover {
+  background: var(--v2-hover);
+}
+.dk-tool--icon {
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+}
+.dk-tool--danger {
+  color: #d95b63;
+}
+.dk-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dk-space-2);
+  height: 32px;
+  padding: 0 var(--dk-space-3-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: var(--ar-ink);
+  color: var(--aui-surface, #fff);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-primary:hover {
+  opacity: 0.9;
+}
+.dk-primary:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dk-primary--danger {
+  background: #d95b63;
+  color: #fff;
+}
+.dk-wide {
+  width: 100%;
+}
+.dk-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--v2-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dk-link:hover {
+  color: var(--ar-ink);
+}
+.dk-link--danger {
+  color: #d95b63;
+  justify-self: start;
+}
+.dk-iconbtn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-iconbtn:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+/* Checkbox: drawn by us, not the browser's */
+.dk-check {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 11px !important;
+  height: 11px !important;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0 !important;
+  border-radius: 2.5px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 32%, transparent);
+  cursor: pointer;
+  transition: opacity 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+.dk-check:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 55%, transparent);
+}
+.dk-check:checked,
+.dk-check:indeterminate {
+  background: var(--ar-blue);
+  box-shadow: none;
+}
+.dk-check:checked::after,
+.dk-check:indeterminate::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: #fff;
+  -webkit-mask: var(--dk-check-icon) center / contain no-repeat;
+  mask: var(--dk-check-icon) center / contain no-repeat;
+}
+.dk-check:checked {
+  --dk-check-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.2 8 2.8' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.dk-check:indeterminate {
+  --dk-check-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 5h5' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.dk-check:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+
+.dk-select {
+  height: var(--dk-control-h);
+  min-height: var(--dk-control-h);
+  padding: var(--dk-control-pad-icon);
+  border: 0;
+  border-radius: var(--dk-control-radius);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-control-font);
+}
+
+/* The switch: Messages, Upload and settings */
+.dk-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-full);
+  background: color-mix(in srgb, var(--ar-ink) 16%, transparent);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+.dk-switch span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 150ms ease;
+}
+.dk-switch[aria-checked="true"] {
+  background: var(--ar-blue-strong);
+}
+.dk-switch[aria-checked="true"] span {
+  transform: translateX(12px);
+}
+.dk-switch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------- Sessions: toolbar, search, bulk bar ---------- */
+.dk-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-search {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-control-gap);
+  height: var(--dk-control-h);
+  padding: var(--dk-control-pad-icon);
+  border-radius: var(--dk-control-radius);
+  background: var(--v2-fill);
+  color: var(--ar-faint);
+  font-size: var(--dk-control-font);
+}
+.dk-search[data-focus] {
+  /* The focus ring goes round the whole bar, never just the text field inside it */
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  background: var(--aui-surface, transparent);
+}
+.dk-search input:is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.dk-search input {
+  flex: 1;
+  min-width: 0;
+  /* The app's global input style pads every field; inside the bar the text sits right after the icon */
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+}
+.dk-search kbd {
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  font: 12px/18px inherit;
+}
+.dk-suggest {
+  position: absolute;
+  top: 36px;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  width: min(360px, 100%);
+  padding: var(--dk-space-1-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--aui-surface, #fff);
+  box-shadow:
+    0 0 0 1px var(--v2-line),
+    0 12px 32px rgb(0 0 0 / 0.14);
+}
+.dk-suggest button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--dk-space-3);
+  padding: var(--dk-space-1-5) var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-suggest button:hover {
+  background: var(--v2-hover);
+}
+.dk-suggest button span {
+  color: var(--ar-faint);
+}
+.dk-suggest code,
+.dk-suggest__foot code {
+  font: 12px ui-monospace, "SF Mono", Menlo, monospace;
+}
+.dk-suggest__foot {
+  margin: var(--dk-space-1) var(--dk-space-2) var(--dk-space-0-5);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+/* Bulk actions float at the bottom: selecting never moves the list */
+.dk-bulk {
+  position: sticky;
+  bottom: 20px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-4);
+  width: fit-content;
+  height: 44px;
+  margin: calc(-1 * var(--dk-space-2)) auto 0;
+  padding: 0 var(--dk-space-1-5) 0 var(--dk-space-4);
+  border-radius: var(--dk-radius-lg);
+  background: var(--aui-surface, #182231);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 12px 32px rgb(0 0 0 / 0.35);
+  font-size: var(--dk-text-sm);
+  animation: dk-bulk-in 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dk-bulk-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.dk-bulk__sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 calc(-1 * var(--dk-space-1));
+  background: var(--v2-line);
+}
+.dk-bulk b {
+  font-weight: 500;
+}
+.dk-bulk__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  color: var(--ar-muted);
+}
+.dk-bulk > .dk-iconbtn {
+  margin-left: auto;
+}
+
+/* ---------- Sessions: the table (operator2's v2-table with the desktop's columns) ---------- */
+.dk-table .v2-table__head,
+.dk-table .v2-table__row,
+.dk-table .dk-group {
+  display: grid;
+  grid-template-columns: var(--dk-cols-wide);
+  align-items: center;
+  gap: var(--dk-space-3);
+  padding: 0 var(--dk-space-3);
+}
+.dk-table .v2-table__row {
+  min-height: 60px;
+}
+.dk-row[data-selected] {
+  background: var(--v2-hover);
+}
+.dk-row[data-hidden] .v2-task__name {
+  color: var(--ar-muted);
+}
+.dk-row:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+.dk-group {
+  height: 36px;
+  margin-top: var(--dk-space-3);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-group b {
+  grid-column: 2 / -1;
+  display: flex;
+  gap: var(--dk-space-2);
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+.dk-group > span {
+  display: none;
+}
+.dk-who {
+  position: relative;
+  flex: none;
+  margin-top: var(--dk-space-0-5);
+}
+.dk-who img {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px var(--aui-surface, #fff);
+}
+.dk-tag {
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  background: var(--v2-fill);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  font-weight: 400;
+  line-height: 18px;
+}
+.dk-cell {
+  overflow: hidden;
+  font-size: var(--dk-text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-center {
+  display: flex;
+  justify-content: center;
+}
+.dk-num {
+  margin-left: auto;
+}
+.dk-onrelay {
+  color: var(--ar-blue);
+}
+.dk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.dk-status[data-status="active"] {
+  color: var(--ar-ink);
+}
+.dk-status[data-status="active"]::before {
+  background: var(--v2-green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--v2-green) 22%, transparent);
+}
+.dk-status[data-status="idle"]::before {
+  background: color-mix(in srgb, var(--v2-green) 55%, var(--ar-faint));
+}
+.dk-status[data-status="archived"]::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ar-faint);
+}
+.dk-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  white-space: nowrap;
+}
+.dk-upload svg {
+  flex: none;
+}
+.dk-upload[data-upload="uploaded"] svg {
+  color: var(--v2-green);
+}
+.dk-upload[data-upload="uploading"] svg {
+  color: var(--ar-blue);
+  animation: dk-spin 1.2s linear infinite;
+}
+.dk-upload[data-upload="retry"],
+.dk-upload[data-upload="waiting"] {
+  color: #b27a00;
+}
+@keyframes dk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- One session: chat + details ---------- */
+.dk-session {
+  --dk-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--v2s-w, 320px) minmax(0, 1fr);
+  min-height: 100%;
+  transition: grid-template-columns 280ms var(--dk-ease);
+}
+/* Folded: the panel's column closes to nothing; its content keeps its width and is clipped, so it slides out */
+.dk-session[data-folded] {
+  grid-template-columns: 0px minmax(0, 1fr);
+}
+.dk-session:has(.v2s-resizer[data-dragging]) {
+  transition: none;
+  cursor: col-resize;
+  user-select: none;
+}
+.dk-session__chat {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding: var(--dk-space-10) var(--dk-space-8) 0;
+}
+.dk-session__chat > .v2c {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+}
+.dk-sent {
+  max-width: 760px;
+  width: 100%;
+  margin: var(--dk-space-4) auto 0;
+  padding: 0;
+  list-style: none;
+}
+.dk-sent__note {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  text-align: right;
+}
+/* The details panel on the left, full height like the task page's panel; its content stays put */
+.dk-details {
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: clip;
+  box-shadow: inset -1px 0 0 var(--v2-line);
+  transition: opacity 200ms ease, visibility 0s linear 0s;
+}
+.dk-session[data-folded] .dk-details {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 160ms ease, visibility 0s linear 280ms;
+}
+.dk-details__inner {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: var(--dk-space-6);
+  min-width: calc(var(--v2s-w, 320px) - 1px);
+  padding: var(--dk-space-6) var(--dk-space-5);
+}
+/* Fold and unfold: the sidebar's icon, in the panel's corner and, once folded, in the chat's */
+.dk-shell :is(.dk-fold, .dk-unfold) {
+  position: absolute;
+  z-index: 8;
+  top: 24px;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-shell :is(.dk-fold, .dk-unfold):hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-fold {
+  right: 16px;
+}
+.dk-details__inner > .dk-details__act {
+  padding-right: var(--dk-space-10);
+}
+.dk-unfold {
+  top: 8px !important;
+  left: 12px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 160ms ease, visibility 0s linear 160ms;
+}
+.dk-session[data-folded] .dk-unfold {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 200ms ease 120ms, visibility 0s linear 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-session {
+    transition: none;
+  }
+}
+.dk-details__act {
+  display: flex;
+  gap: var(--dk-space-2);
+}
+.dk-details__act > .dk-wide,
+.dk-details__act > .dk-wait {
+  flex: 1;
+  min-width: 0;
+}
+.dk-tool--icon {
+  width: 32px !important;
+  padding: 0 !important;
+  justify-content: center;
+}
+/* Properties: a small heading, then label–value rows */
+.dk-props h3 {
+  margin: 0 0 var(--dk-space-2);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+}
+.dk-props dl {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--dk-space-3);
+  margin: 0;
+  font-size: var(--dk-text-sm);
+}
+.dk-props dt {
+  color: var(--ar-muted);
+  line-height: 32px;
+}
+.dk-props dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ar-ink);
+  line-height: 32px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-faint {
+  color: var(--ar-faint);
+}
+.dk-props__ctl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-2);
+}
+.dk-props__ctl .dk-upload {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--dk-text-sm);
+  text-overflow: ellipsis;
+}
+.dk-props__name {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+  height: 28px;
+  margin-left: calc(-1 * var(--dk-space-1-5));
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-sm);
+  color: var(--ar-faint);
+}
+.dk-props__name:hover,
+.dk-props__name:focus-within {
+  background: var(--v2-hover);
+}
+.dk-props__name input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  outline: 0;
+  box-shadow: none !important;
+}
+.dk-props__name svg {
+  flex: none;
+  opacity: 0;
+}
+.dk-props__name:hover svg {
+  opacity: 1;
+}
+.dk-props__hint {
+  margin: var(--dk-space-1) 0 0;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-note {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-setting {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dk-space-4);
+}
+.dk-setting > span {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  min-width: 0;
+}
+.dk-setting b {
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-setting small {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-facts {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--dk-space-2) var(--dk-space-3);
+  margin: 0;
+  font-size: var(--dk-text-sm);
+}
+.dk-facts dt {
+  color: var(--ar-faint);
+}
+.dk-facts dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ar-ink);
+  text-overflow: ellipsis;
+}
+.dk-mono {
+  font: 12px/20px ui-monospace, "SF Mono", Menlo, monospace;
+}
+.dk-wait {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--dk-space-1) var(--dk-space-2-5);
+  padding: var(--dk-space-2-5) var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+  font-size: var(--dk-text-sm);
+}
+.dk-wait .dk-link {
+  grid-column: 2;
+  justify-self: start;
+}
+.dk-spin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--v2-line);
+  border-top-color: var(--ar-blue);
+  border-radius: 50%;
+  animation: dk-spin 0.8s linear infinite;
+}
+
+/* Fields */
+.dk-field {
+  display: grid;
+  gap: var(--dk-space-1-5);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-field input,
+.dk-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: var(--dk-space-1-5) var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  outline: 0;
+  resize: vertical;
+}
+.dk-field input:focus,
+.dk-field textarea:focus {
+  box-shadow: 0 0 0 1px var(--v2-line);
+}
+.dk-field__row {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  padding-left: var(--dk-space-2-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+}
+.dk-field__row input {
+  padding-left: 0;
+  background: none;
+}
+.dk-field__row input:focus {
+  box-shadow: none;
+}
+.dk-at {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-sm);
+}
+.dk-field small {
+  color: var(--ar-faint);
+  line-height: 16px;
+}
+.dk-field__error {
+  color: #d95b63;
+}
+.dk-options {
+  display: grid;
+  padding: var(--dk-space-1);
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dk-options button {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-1-5) var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-options button:hover {
+  background: var(--v2-hover);
+}
+.dk-options b {
+  font-weight: 500;
+}
+.dk-options span {
+  color: var(--ar-faint);
+}
+.dk-options img {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* Rename in the header */
+.dk-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: text;
+}
+.dk-title__pen {
+  color: var(--ar-faint);
+  opacity: 0;
+}
+.dk-title:hover .dk-title__pen {
+  opacity: 1;
+}
+.dk-title-edit {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-title-edit input {
+  width: 320px;
+  height: 28px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  outline: 0;
+}
+
+/* Composer for agents started for you: translucent, floating over the chat */
+.dk-composer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--dk-space-2);
+  width: min(760px, 100%);
+  margin: var(--dk-space-6) auto var(--dk-space-6);
+  padding: var(--dk-space-2-5) var(--dk-space-2-5) var(--dk-space-2-5) var(--dk-space-3-5);
+  border-radius: var(--dk-radius-lg);
+  background: color-mix(in srgb, var(--aui-surface, #fff) 55%, transparent);
+  -webkit-backdrop-filter: blur(8px) saturate(180%);
+  backdrop-filter: blur(8px) saturate(180%);
+  box-shadow:
+    0 0 0 1px var(--v2-line),
+    0 8px 24px rgb(0 0 0 / 0.08);
+}
+.dk-composer textarea {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  resize: none;
+  padding: var(--dk-space-1) 0;
+  field-sizing: content;
+  max-height: 160px;
+}
+.dk-send {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: var(--ar-ink);
+  color: var(--aui-surface, #fff);
+  cursor: pointer;
+}
+.dk-send:disabled {
+  background: var(--v2-fill);
+  color: var(--ar-faint);
+  cursor: default;
+}
+
+/* ---------- Dialogs: the access page's dialog, with text and actions ---------- */
+.dk-dialog {
+  gap: var(--dk-space-4);
+}
+.dk-dialog__text {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-md);
+  line-height: 22px;
+}
+.dk-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dk-space-2);
+  margin-top: var(--dk-space-1);
+}
+.dk-dialog__actions .dk-tool,
+.dk-dialog__actions .dk-primary {
+  height: 32px;
+  padding: 0 var(--dk-space-3-5);
+}
+
+/* ---------- Settings ---------- */
+.dk-settings {
+  display: grid;
+  gap: var(--dk-space-6);
+  max-width: 720px;
+}
+.dk-settings__section {
+  display: grid;
+  gap: var(--dk-space-2-5);
+}
+.dk-settings__section h3 {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+}
+.dk-settings__card {
+  display: grid;
+  border-radius: var(--dk-radius-lg);
+  background: var(--v2-fill);
+}
+.dk-setting--row {
+  align-items: center;
+  padding: var(--dk-space-3) var(--dk-space-4);
+}
+.dk-setting--row + .dk-setting--row {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-provider {
+  display: flex !important;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+}
+.dk-provider > span {
+  display: grid;
+  gap: var(--dk-space-0-5);
+}
+
+/* ---------- Toast ---------- */
+.dk-toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  z-index: 60;
+  padding: var(--dk-space-2) var(--dk-space-3-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--ar-ink);
+  color: var(--aui-surface, #fff);
+  font-size: var(--dk-text-sm);
+  transform: translateX(-50%);
+  animation: ac2-pop 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* The shell's global button styles would size these like buttons */
+.dk-shell .dk-switch,
+.dk-switch {
+  width: 30px !important;
+  min-width: 0 !important;
+  height: 18px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+/* The sidebar toggle sits right of the traffic lights – open or folded, always in the same place – and nothing
+   else ever goes under the lights: the workspace name follows the toggle, and with the sidebar folded the
+   page title starts after it */
+.dk-shell .ui-as-bar--side {
+  position: relative;
+  padding-left: 108px !important; /* clears the traffic lights and the toggle, not a spacing step */
+  overflow: visible !important;
+}
+/* The same spot in both states, so it never moves or fades when the sidebar folds or unfolds */
+.dk-shell .ui-as-app > .ui-as-bar--side > .ui-as-icon-btn:not(.ui-as-bar__search) {
+  position: absolute !important;
+  z-index: 31;
+  top: 6px !important;
+  left: 76px !important;
+  width: 28px !important;
+  height: 28px !important;
+  margin: 0 !important;
+  opacity: 1 !important;
+  transform: none !important;
+  transition: background-color 120ms ease, color 120ms ease !important;
+  animation: none !important;
+}
+.dk-shell .ui-as-bar--side > .ui-as-ws-menu {
+  display: none !important;
+}
+/* Search sits at the sidebar's right edge while it's open; folded, it joins back and forward */
+.dk-shell .ui-as-bar--side > .ui-as-bar__search {
+  width: 28px !important;
+  height: 28px !important;
+  margin-left: auto !important;
+  margin-right: var(--dk-space-0-5);
+}
+/* Back, forward and search right of the toggle – fixed, like the toggle, in both states */
+.dk-titlenav {
+  position: absolute;
+  z-index: 31;
+  top: 6px;
+  left: 108px;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+}
+.dk-titlenav .ui-as-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px !important;
+  height: 28px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-titlenav .ui-as-icon-btn:hover:not(:disabled) {
+  background: var(--v2-hover, color-mix(in srgb, var(--ar-ink) 8%, transparent));
+  color: var(--ar-ink);
+}
+.dk-titlenav .ui-as-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dk-titlenav__search {
+  margin-left: var(--dk-space-1-5);
+}
+/* Sidebar hidden (our own state, not the shell's icon rail): gone entirely, no motion, no edge line left
+   behind; only the toggle, back, forward and search stay in the title bar */
+.dk-window:not([data-side="hidden"]) .dk-titlenav__search {
+  display: none !important;
+}
+.dk-window[data-side="hidden"] .ui-as-app {
+  --side-col: 0px !important;
+}
+.dk-window .ui-as-app,
+.dk-window .ui-as-app > * {
+  transition: none !important;
+}
+.dk-window[data-side="hidden"] .ui-as-app > .ui-as-bar--side > :not([aria-label$="sidebar"]) {
+  display: none !important;
+}
+.dk-window[data-side="hidden"] .ui-as-app > :is(.ui-as-side, .ui-as-bar--side) {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+/* The line between sidebar and page belongs to the page's left edge – without a sidebar it goes */
+.dk-window[data-side="hidden"] .ui-as-app > :is(.ui-as-main, .ui-as-bar--main) {
+  border-left: 0 !important;
+}
+.dk-window[data-side="hidden"] .ui-as-app > .ui-as-resizer {
+  display: none !important;
+}
+.dk-window[data-side="hidden"] .ui-as-app > .ui-as-bar--side::after,
+.dk-window[data-side="hidden"] .ui-as-app > .ui-as-side::after {
+  display: none !important;
+}
+.dk-window[data-side="hidden"] .ui-as-app > .ui-as-side {
+  visibility: hidden;
+}
+.dk-window[data-side="hidden"] .ui-as-app > .ui-as-bar--main {
+  padding-left: 216px !important;
+}
+
+/* Table cells stay on one line: long text ends in "…" (the tooltip has all of it) */
+.dk-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-table .v2-task__name.dk-line {
+  display: block;
+}
+.dk-table .v2-task__text {
+  min-width: 0;
+}
+.dk-table .dk-upload {
+  min-width: 0;
+  white-space: nowrap;
+}
+.dk-table .v2-table__row {
+  min-height: 56px;
+}
+.dk-table {
+  container-type: inline-size;
+}
+@container (max-width: 760px) {
+  .dk-table .v2-table__head,
+  .dk-table .v2-table__row,
+  .dk-table .dk-group {
+    grid-template-columns: var(--dk-cols-narrow);
+  }
+  .dk-table .dk-opt,
+  .dk-table .dk-upload__label {
+    display: none;
+  }
+}
+
+/* ---------- New message: pick an agent, then write ---------- */
+.ac2-dialog__card.dk-msg {
+  /* The dialog sits outside the page's .v2 scope: bring its tokens along */
+  --v2-hover: color-mix(in srgb, var(--ar-ink) 7%, transparent);
+  --v2-fill: color-mix(in srgb, var(--ar-ink) 6%, transparent);
+  gap: 0;
+  width: min(100%, 520px);
+  padding: 0;
+  overflow: hidden;
+  align-self: start;
+  margin-top: 12vh;
+}
+.dk-msg__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--dk-space-3-5) var(--dk-space-3) var(--dk-space-2-5) var(--dk-space-5);
+}
+.dk-msg__to {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+  min-height: 44px;
+  padding: 0 var(--dk-space-5);
+  border-top: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-msg__label {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-msg__to input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  outline: 0;
+}
+.dk-msg__to input::placeholder,
+.dk-msg__text::placeholder {
+  color: var(--ar-faint);
+}
+.dk-msg__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 26px;
+  padding: 0 var(--dk-space-1) 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-sm);
+  background: var(--v2-fill);
+  font-size: var(--dk-text-sm);
+}
+.dk-msg__chip b {
+  font-weight: 500;
+}
+.dk-msg__chip button {
+  display: grid;
+  place-items: center;
+  width: 18px !important;
+  height: 18px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: var(--dk-radius-xs);
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-msg__chip button:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-msg__list {
+  display: grid;
+  align-content: start;
+  max-height: 320px;
+  padding: var(--dk-space-2);
+  overflow-y: auto;
+}
+.dk-msg__section {
+  padding: var(--dk-space-1) var(--dk-space-3) var(--dk-space-1-5);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-msg__list button {
+  display: grid !important;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  gap: var(--dk-space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--dk-space-1-5) var(--dk-space-3) !important;
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-msg__list button[data-active] {
+  background: var(--v2-hover) !important;
+}
+.dk-msg__name {
+  display: grid;
+  min-width: 0;
+  width: 100%;
+}
+.dk-msg__name b {
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  line-height: 18px;
+}
+.dk-msg__name small,
+.dk-msg__where {
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-msg__where {
+  color: var(--ar-faint);
+}
+.dk-msg__empty {
+  margin: 0;
+  padding: var(--dk-space-4) var(--dk-space-3);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-msg__text {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  padding: var(--dk-space-4) var(--dk-space-5);
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  line-height: 20px;
+  outline: 0;
+  resize: none;
+}
+.dk-msg__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+  padding: var(--dk-space-2-5) var(--dk-space-3) var(--dk-space-3) var(--dk-space-5);
+}
+.dk-msg__hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-msg__keys {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-msg__send {
+  display: grid;
+  place-items: center;
+  width: 32px !important;
+  height: 32px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: var(--ar-blue);
+  color: #fff;
+  cursor: pointer;
+}
+.dk-msg__send:disabled {
+  background: var(--v2-fill);
+  color: var(--ar-faint);
+  cursor: default;
+}
+
+/* ---------- The Orchestrator's start page: centred in the window, nothing to scroll ---------- */
+.dk-shell .ui-as-main:has(.ask--start) {
+  overflow: hidden;
+}
+.dk-shell .flat-shell__content:has(> .ask--start) {
+  display: block;
+  height: 100%;
+}
+.dk-shell .ask--start {
+  height: 100%;
+  min-height: 0;
+}
+.dk-shell .ask--start .ask-start {
+  margin-top: 0;
+}
+/* The global focus ring is for boxed fields; these sit flush in the dialog */
+.dk-msg__to input,
+.dk-msg__to input:focus,
+.dk-msg__text,
+.dk-msg__text:focus {
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+.dk-msg__where {
+  justify-self: end;
+}
+
+/* ---------- Sessions toolbar: search, Display, and Save view when something changed ---------- */
+.dk-display {
+  position: relative;
+}
+.dk-display__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ar-blue);
+}
+.dk-display__pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 0;
+  width: 280px;
+  padding: var(--dk-space-1-5) var(--dk-space-3);
+  border-radius: var(--dk-radius-lg);
+  background: var(--aui-surface, #182231);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 16px 40px rgb(0 0 0 / 0.3);
+  font-size: var(--dk-text-sm);
+  animation: dk-bulk-in 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dk-display__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-3);
+  min-height: 36px;
+  color: var(--ar-muted);
+}
+.dk-display__row > :last-child {
+  margin-left: auto;
+}
+.dk-display__pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+}
+.dk-display .dk-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: auto !important;
+  height: 26px !important;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0 var(--dk-space-6) 0 var(--dk-space-2) !important;
+  border: 0 !important;
+  border-radius: var(--dk-radius-sm);
+  background: var(--v2-fill) no-repeat right 7px center / 10px 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 3.75 5 6.25l2.5-2.5' fill='none' stroke='%238a9bb0' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: none !important;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  line-height: 26px;
+  text-align: right;
+  cursor: pointer;
+}
+.dk-display .dk-select:hover {
+  background-color: var(--v2-hover);
+}
+.dk-display__cols {
+  display: grid;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-2-5) 0 var(--dk-space-3);
+  border-top: 1px solid var(--v2-line);
+  margin-top: var(--dk-space-1);
+  color: var(--ar-muted);
+}
+.dk-display__cols > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1-5);
+}
+.dk-chip {
+  height: 22px !important;
+  min-height: 0 !important;
+  padding: 0 var(--dk-space-1-5) !important;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  cursor: pointer;
+}
+.dk-chip[aria-pressed="true"] {
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 18%, transparent);
+  color: var(--ar-ink);
+}
+.dk-display__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--dk-space-2) 0 var(--dk-space-1-5);
+  border-top: 1px solid var(--v2-line);
+}
+.dk-display__foot .dk-link:disabled {
+  color: var(--ar-faint);
+  cursor: default;
+}
+.dk-saveview {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  animation: dk-bulk-in 140ms ease;
+}
+
+/* Saved views in the sidebar: "…" on hover */
+.dk-side-view {
+  position: relative;
+}
+.dk-side-view > .ui-as-side__item {
+  width: 100%;
+  padding-right: var(--dk-space-8);
+}
+.dk-side-view > .ui-dmc {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+.dk-side-view__more {
+  display: grid;
+  place-items: center;
+  width: 22px !important;
+  height: 22px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+.dk-side-view:hover .dk-side-view__more,
+.dk-side-view__more[aria-expanded="true"],
+.dk-side-view__more:focus-visible {
+  opacity: 1;
+}
+.dk-side-view__more:hover {
+  background: var(--v2-hover, rgb(255 255 255 / 0.06));
+  color: var(--ar-ink);
+}
+
+/* Sessions: the title on the left, search and Display to its right on the same line */
+.dk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-2) var(--dk-space-4);
+}
+.dk-head > .dk-toolbar {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.dk-head .dk-search {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 200px;
+}
+.dk-search__field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--dk-space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dk-search__field::-webkit-scrollbar {
+  display: none;
+}
+/* The caret sits as close to the last tag as tags sit to each other, and only a short stub stays free on the right */
+.dk-head .dk-search input {
+  flex: 1 0 24px;
+  width: 24px;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-indent: 0;
+}
+/* Tags scrolled out on the left fade away instead of being cut */
+.dk-search__field[data-clipped] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+/* An applied filter: a small tag in the bar, removable; tags sit close together */
+.dk-ftag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+  height: 22px;
+  padding: 0 var(--dk-space-0-5) 0 var(--dk-space-2);
+  border-radius: var(--dk-radius-sm);
+  background: color-mix(in srgb, var(--ar-ink) 9%, transparent);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-xs);
+  white-space: nowrap;
+}
+.dk-ftag button {
+  display: grid;
+  place-items: center;
+  width: 18px !important;
+  height: 18px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: var(--dk-radius-xs);
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-ftag button:hover {
+  background: color-mix(in srgb, var(--ar-ink) 10%, transparent);
+  color: var(--ar-ink);
+}
+/* Filters to pick, as tags by group */
+.dk-suggest {
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-2) var(--dk-space-2-5) !important;
+}
+.dk-suggest__group {
+  display: grid;
+  gap: var(--dk-space-1);
+}
+.dk-suggest__label {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-suggest__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1);
+}
+.dk-suggest .dk-fchip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px !important;
+  min-height: 0 !important;
+  padding: 0 var(--dk-space-1-5) !important;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-xs);
+  cursor: pointer;
+}
+.dk-suggest .dk-fchip:hover {
+  background: var(--v2-hover);
+}
+/* Applied: filled, like the tag in the bar */
+.dk-suggest .dk-fchip[aria-selected="true"] {
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 45%, transparent);
+  color: var(--ar-ink);
+}
+.dk-suggest .dk-fchip[aria-selected="true"]:hover {
+  background: color-mix(in srgb, var(--ar-blue) 24%, transparent);
+}
+.dk-suggest .dk-suggest__foot {
+  margin: 0;
+  padding-top: var(--dk-space-2);
+  border-top: 1px solid var(--v2-line);
+}
+.dk-head .dk-suggest {
+  right: 0;
+  left: auto;
+  width: 360px;
+}
+
+/* Search menu: agent logos without the white tile behind them */
+.ui-cmc__icon .o-logo {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  background: none;
+}
+.ui-cmc__icon .o-logo__img {
+  width: 16px;
+  height: 16px;
+}
+
+/* Light mode: the sidebar's material is translucent, so its text and icons go a step darker to stay readable */
+[data-theme="light"] :is(.dk-shell .ui-as-side, .dk-shell .ui-as-bar--side, .dk-titlenav) {
+  --ar-muted: #3a444b;
+  --ar-faint: #5f6b74;
+  --muted: #3a444b;
+  --text-muted: #3a444b;
+}
+[data-theme="light"] .dk-shell .ui-as-side :is(.ui-as-side__item, .ui-as-side__text, .ui-as-side__item svg, .ui-as-side__count, .ui-as-side__count *) {
+  color: #3a444b;
+}
+[data-theme="light"] .dk-shell .ui-as-side :is(.ui-as-side__label, .dk-here) {
+  color: #5f6b74;
+}
+[data-theme="light"] .dk-shell .ui-as-side .ui-as-side__item[aria-current],
+[data-theme="light"] .dk-shell .ui-as-side .ui-as-side__item[aria-current] :is(.ui-as-side__text, svg) {
+  color: #161d22;
+}
+[data-theme="light"] .dk-titlenav .ui-as-icon-btn:disabled {
+  opacity: 0.45;
+}
+
+/* Orchestrator: no title and no line under the title bar on the page side – the page starts with its own heading */
+.dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-bar--main {
+  box-shadow: none !important;
+  border-bottom: 0 !important;
+}
+.dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-bar--main::after {
+  display: none !important;
+}
+
+/* Sessions: the table runs edge to edge in the main area; title and cell content share one 24px inset */
+.dk-window[data-page="sessions"] main.dk-page {
+  max-width: none !important;
+  margin: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+/* Same inset as the "Sessions" title in the title bar (18px), on both sides */
+.dk-window[data-page="sessions"] main.dk-page > .dk-head {
+  padding-inline: var(--dk-space-5);
+}
+.dk-window[data-page="sessions"] .dk-table {
+  margin-inline: 0 !important;
+}
+.dk-window[data-page="sessions"] .dk-table :is(.v2-table__head, .v2-table__row, .dk-group) {
+  padding-inline: var(--dk-space-5) !important;
+}
+
+/* A divider above the profile, across the full sidebar width (as in Claude) */
+.dk-shell .ui-as-side__foot {
+  position: relative;
+  padding-top: var(--dk-space-2) !important;
+}
+.dk-shell .ui-as-side__foot::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -10px;
+  right: -10px;
+  height: 1px;
+  background: color-mix(in srgb, var(--ar-ink) 10%, transparent);
+}
+
+/* Sessions header without a title: the search anchors left, Display pushes to the right edge */
+.dk-head > .dk-toolbar {
+  flex: 1 1 auto;
+}
+.dk-head > .dk-toolbar > :last-child {
+  margin-left: auto;
+}
+.dk-head .dk-suggest {
+  left: 0 !important;
+  right: auto !important;
+}
+
+/* Tighter title bar (40px, controls centred) and profile footer */
+.dk-shell .ui-as-app {
+  --as-head-h: 40px;
+}
+.dk-shell .ui-as-side {
+  padding-bottom: var(--dk-space-1) !important;
+}
+.dk-shell .ui-as-side__foot {
+  padding-top: var(--dk-space-1) !important;
+}
+
+/* Full-width search; Reset / Save view slide in to its right and the search gives way smoothly */
+.dk-head .dk-saveview {
+  flex: none;
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: none;
+  transition: max-width 220ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease, margin-left 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dk-head .dk-saveview[data-hidden] {
+  max-width: 0;
+  margin-left: calc(-1 * var(--dk-space-2));
+  opacity: 0;
+  pointer-events: none;
+}
+.dk-head > .dk-toolbar > :last-child {
+  margin-left: 0;
+}
+
+/* ---------- Dialogs: over the whole window, like the search's command menu ---------- */
+.dk-window > .ac2-dialog {
+  /* Outside the page's .v2 scope: bring its tokens along */
+  --v2-line: color-mix(in srgb, var(--ar-ink) 10%, transparent);
+  --v2-fill: color-mix(in srgb, var(--ar-ink) 6%, transparent);
+  --v2-hover: color-mix(in srgb, var(--ar-ink) 7%, transparent);
+  position: absolute;
+  z-index: 60;
+  /* Centred over the whole app window */
+  place-items: center;
+  padding: var(--dk-space-4);
+  background: rgba(29, 79, 122, 0.12);
+  animation: ac2-fade 200ms ease both;
+}
+:where(.dark, [data-theme="dark"]) .dk-window > .ac2-dialog {
+  background: rgba(32, 40, 46, 0.45);
+}
+/* One panel, the edge a hairline shadow – the same as the command menu */
+.dk-window > .ac2-dialog > .ac2-dialog__card {
+  width: min(100%, 440px);
+  border-radius: var(--dk-radius-lg);
+  background: var(--aui-overlay, #fff);
+  box-shadow: var(--aui-shadow-popover, 0 0 0 0.5px rgba(29, 79, 122, 0.08), 0 12px 28px -10px rgba(29, 79, 122, 0.16), 0 1px 2px 0 rgba(29, 79, 122, 0.05));
+  animation: ui-as-cmd-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dk-window > .ac2-dialog > .dk-dialog {
+  gap: var(--dk-space-3);
+  padding: var(--dk-space-4);
+}
+.dk-window > .ac2-dialog > .dk-msg {
+  width: min(100%, 520px);
+  margin-top: 0;
+  align-self: center;
+}
+.dk-window > .ac2-dialog .ac2-dialog__title {
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  line-height: 20px;
+}
+.dk-window > .ac2-dialog .dk-dialog__text {
+  margin-top: calc(-1 * var(--dk-space-2));
+  font-size: var(--dk-text-sm);
+  line-height: 20px;
+}
+.dk-window > .ac2-dialog .dk-field input {
+  height: 32px;
+}
+.dk-window > .ac2-dialog .dk-field input:focus {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent), 0 0 0 4px color-mix(in srgb, var(--ar-blue) 16%, transparent) !important;
+}
+.dk-window > .ac2-dialog .dk-dialog__actions {
+  margin-top: var(--dk-space-1);
+}
+.dk-window > .ac2-dialog .dk-dialog__actions :is(.dk-tool, .dk-primary) {
+  height: 28px;
+  padding: 0 var(--dk-space-2-5);
+  border-radius: var(--dk-radius-sm);
+}
+
+/* Zebra rows: every second session row gets a light grey fill; edge to edge, so the bands are square and touch */
+.dk-window[data-page="sessions"] .dk-table .dk-row {
+  margin-top: 0;
+  border-radius: 0;
+}
+.dk-table .dk-row[data-stripe] {
+  background: color-mix(in srgb, var(--ar-ink) 4%, transparent);
+}
+.dk-table .dk-row:hover {
+  background: var(--v2-hover);
+}
+.dk-table .dk-row[data-selected] {
+  background: var(--v2-hover);
+}
+
+/* ---------- Table footer: rows per page on the left, range and page steps on the right ---------- */
+.dk-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-4);
+  height: 48px;
+  padding: 0 var(--dk-space-5);
+  border-top: 1px solid var(--v2-line);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-pager__size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-pager__size select {
+  height: 26px;
+  padding: 0 var(--dk-space-6) 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  appearance: none;
+  background: var(--v2-fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a96a0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 7px center;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-pager__nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+}
+.dk-pager__range {
+  margin-right: var(--dk-space-2);
+  color: var(--ar-ink);
+}
+.dk-pager .ui-as-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--dk-radius-sm);
+  color: var(--ar-muted) !important;
+}
+.dk-pager .ui-as-icon-btn:not(:disabled):hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink) !important;
+}
+.dk-pager .ui-as-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ================= Phone & touch (mobile-native principles) ================= */
+/* No grey flash on tap anywhere in the window */
+.dk-window,
+.dk-window * {
+  -webkit-tap-highlight-color: transparent;
+}
+/* Narrow: no window chrome. The traffic lights and back/forward give way to the shell's own menu button */
+@media (max-width: 900px) {
+  .dk-lights,
+  .dk-titlenav {
+    display: none !important;
+  }
+  .dk-window[data-side="hidden"] .ui-as-bar--main {
+    padding-left: 50px !important;
+  }
+  /* The list ends above the home indicator */
+  .dk-window[data-page="sessions"] main.dk-page {
+    padding-bottom: env(safe-area-inset-bottom) !important;
+  }
+}
+/* Touch: hovers don't stick after a tap; a press shows only while the finger is down */
+@media (hover: none) {
+  .dk-table .dk-row:hover {
+    background: transparent;
+  }
+  .dk-table .dk-row[data-stripe]:hover {
+    background: color-mix(in srgb, var(--ar-ink) 4%, transparent);
+  }
+  .dk-table .dk-row:active {
+    background: var(--v2-hover);
+  }
+  .dk-search kbd {
+    display: none;
+  }
+}
+/* Touch: 16px text in fields, so iOS doesn't zoom the page on focus */
+@media (pointer: coarse) {
+  .dk-search input,
+  .dk-field input,
+  .dk-field textarea,
+  .dk-pager__size select {
+    font-size: var(--dk-text-lg) !important;
+  }
+}
+/* Phone-width table: session on the left, time over status on the right; toggles live in the session view */
+@container (max-width: 520px) {
+  .dk-table .v2-table__head,
+  .dk-table .v2-table__row,
+  .dk-table .dk-group {
+    grid-template-columns: 24px minmax(0, 1fr) auto !important;
+    column-gap: var(--dk-space-3);
+  }
+  .dk-table .v2-table__row {
+    grid-template-areas:
+      "check task time"
+      "check task status";
+    row-gap: var(--dk-space-0-5);
+    min-height: 64px;
+    padding-block: var(--dk-space-2-5);
+  }
+  .dk-table .v2-table__row > :first-child { grid-area: check; }
+  .dk-table .v2-table__row > .v2-task { grid-area: task; }
+  .dk-table .v2-table__row > .v2-num { grid-area: time; align-self: end; justify-self: end; font-size: var(--dk-text-xs); }
+  .dk-table .v2-table__row > :has(> .dk-status) { grid-area: status; align-self: start; justify-self: end; font-size: var(--dk-text-xs); }
+  .dk-table .v2-table__row > :nth-last-child(-n + 2),
+  .dk-table .v2-table__head > :nth-last-child(-n + 2),
+  .dk-table .v2-table__head > :has(+ .v2-num) {
+    display: none !important;
+  }
+}
+/* Phone session view: the chat takes the full width; the details open as a sheet over it */
+@media (max-width: 700px) {
+  .dk-session,
+  .dk-session[data-folded] {
+    grid-template-columns: minmax(0, 1fr);
+    transition: none;
+  }
+  .dk-session > .v2s-resizer {
+    display: none;
+  }
+  .dk-session > .dk-details {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    overflow-y: auto;
+    background: var(--aui-surface, #fff);
+    box-shadow: none;
+  }
+  .dk-details__inner {
+    min-width: 0;
+    padding: var(--dk-space-4) var(--dk-space-4) calc(var(--dk-space-6) + env(safe-area-inset-bottom));
+  }
+  .dk-fold {
+    top: 16px !important;
+    right: 12px;
+  }
+}
+
+/* Sessions: the list ends at the footer – no extra room below, no rubber-band past the end */
+.dk-window[data-page="sessions"] main.dk-page {
+  padding-bottom: 0 !important;
+}
+.dk-window[data-page="sessions"] :is(.ui-as-main, main.dk-page) {
+  overscroll-behavior: none;
+}
+/* The selection bar floats over the list instead of adding height below it (own height + the page's 24px gap) */
+.dk-window[data-page="sessions"] main.dk-page {
+  row-gap: 0;
+}
+.dk-window[data-page="sessions"] main.dk-page > .v2-section {
+  margin-top: var(--dk-space-6);
+}
+.dk-window[data-page="sessions"] .dk-bulk {
+  margin-top: -44px; /* pulls the bar over the table head, its exact height */
+  bottom: 16px;
+}
+/* A dark bar in both themes: it reads as a tool over the content, so it needs only a small shadow */
+.dk-bulk {
+  --ar-ink: #edf4fb;
+  --ar-muted: #a8b8c8;
+  --ar-faint: #7d8c99;
+  --v2-line: rgb(255 255 255 / 0.12);
+  --v2-fill: rgb(255 255 255 / 0.08);
+  --v2-hover: rgb(255 255 255 / 0.1);
+  background: #1a222b !important;
+  color: var(--ar-ink);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.4), 0 4px 12px rgb(0 0 0 / 0.16) !important;
+}
+:where(.dark, [data-theme="dark"]) .dk-bulk {
+  background: #263240 !important;
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 4px 12px rgb(0 0 0 / 0.3) !important;
+}
+
+/* Striped rows: hover and selection stack on top of the stripe, so the hover shows there too */
+@media (hover: hover) {
+  .dk-table .dk-row[data-stripe]:hover {
+    background: linear-gradient(var(--v2-hover), var(--v2-hover)), color-mix(in srgb, var(--ar-ink) 4%, transparent);
+  }
+}
+.dk-table .dk-row[data-stripe][data-selected] {
+  background: linear-gradient(var(--v2-hover), var(--v2-hover)), color-mix(in srgb, var(--ar-ink) 4%, transparent);
+}
+@media (hover: none) {
+  .dk-table .dk-row[data-stripe]:active {
+    background: linear-gradient(var(--v2-hover), var(--v2-hover)), color-mix(in srgb, var(--ar-ink) 4%, transparent);
+  }
+}
+
+/* ---------- Select: the app's own trigger + menu, never the system pop-up ---------- */
+.dk-shell .dk-select,
+.dk-window .dk-select {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-1-5);
+  width: auto !important;
+  height: 26px !important;
+  min-height: 0 !important;
+  margin: 0;
+  padding: 0 var(--dk-space-1-5) 0 var(--dk-space-2) !important;
+  border: 0 !important;
+  border-radius: var(--dk-radius-sm);
+  background: var(--v2-fill) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  line-height: 26px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-window .dk-select > svg {
+  flex: none;
+  color: var(--ar-faint);
+}
+.dk-window .dk-select:hover,
+.dk-window .dk-select[data-open] {
+  background: var(--v2-hover) !important;
+}
+.dk-window .dk-select:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 1px;
+}
+
+/* Sessions: as much room above the search as between the search and the table */
+.dk-window[data-page="sessions"] main.dk-page {
+  padding-top: var(--dk-space-6) !important;
+}
+
+/* Settings: the column sits centred in the main area */
+.dk-window[data-page="settings"] main.dk-page {
+  justify-items: center;
+}
+.dk-settings {
+  width: 100%;
+  margin-inline: auto;
+}
+
+/* ---------- Settings, split into pages (sidebar in the shell's settings mode) ---------- */
+.dk-settings {
+  gap: var(--dk-space-6);
+  max-width: 640px;
+}
+.dk-settings > .v2-head {
+  margin-bottom: var(--dk-space-1);
+}
+.dk-settings__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--dk-space-4);
+}
+.dk-settings__head > span {
+  display: grid;
+  gap: var(--dk-space-0-5);
+}
+.dk-settings__head p,
+.dk-settings__foot {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-settings__card {
+  overflow: hidden;
+}
+.dk-settings__card > [id] > .dk-setting--row + .dk-setting--row {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-setting--row {
+  min-height: 52px;
+  scroll-margin: 80px;
+  transition: background-color 400ms;
+}
+.dk-setting__control {
+  display: inline-flex !important;
+  flex: none;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-setting__value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-setting__value svg,
+.dk-setting__chev {
+  color: var(--ar-faint);
+}
+.dk-setting[data-link] {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .dk-setting[data-link]:hover {
+    background: var(--v2-hover);
+  }
+}
+.dk-setting[data-off] > span:first-child {
+  opacity: 0.45;
+}
+.dk-setting[data-flash] {
+  background: color-mix(in srgb, var(--ar-blue) 12%, transparent);
+  transition: none;
+}
+.dk-setting__why {
+  justify-self: start;
+  margin: var(--dk-space-0-5) 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.dk-setting__why:hover {
+  color: var(--ar-ink);
+}
+.dk-setting__more {
+  margin-top: var(--dk-space-1);
+  max-width: 460px;
+}
+
+/* An agent: its logo and name */
+.dk-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+}
+.dk-agent .o-logo {
+  width: 20px;
+  height: 20px;
+}
+.dk-agent > span {
+  display: grid;
+  gap: var(--dk-space-0-5);
+}
+.dk-agent > span small {
+  font-weight: 400;
+}
+.dk-settings__card .dk-agent + small,
+.dk-settings__card .dk-setting > span:has(.dk-agent) small:not(.dk-agent small) {
+  padding-left: 30px; /* lines up under the agent name, past its icon */
+}
+.dk-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.dk-side-logo {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: var(--dk-radius-xs);
+}
+
+/* State: a dot and a word */
+.dk-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  font-weight: 400;
+}
+.dk-state > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.dk-state[data-state="connected"] > span {
+  background: #2fa36b;
+}
+.dk-state[data-state="attention"] {
+  color: #b7791f;
+}
+.dk-state[data-state="attention"] > span {
+  background: #e0a030;
+}
+
+.dk-tool--quiet {
+  background: transparent;
+  color: var(--ar-muted);
+}
+.dk-tool--quiet:hover {
+  color: var(--ar-ink);
+}
+.dk-primary--sm {
+  height: 28px;
+  padding: 0 var(--dk-space-3);
+  border-radius: var(--dk-radius-sm);
+}
+
+/* Choices in a row: theme, text size */
+.dk-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+  padding: var(--dk-space-0-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-hover);
+}
+.dk-seg > button {
+  height: 24px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-seg > button[aria-checked="true"] {
+  background: var(--aui-surface, #fff);
+  color: var(--ar-ink);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.dk-seg > button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dk-seg--step > button {
+  width: 26px;
+  padding: 0;
+}
+.dk-seg--step > span {
+  min-width: 44px;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Radio rows: upload policy */
+.dk-radio {
+  justify-content: flex-start !important;
+  align-items: flex-start !important;
+  gap: var(--dk-space-3) !important;
+  cursor: pointer;
+}
+.dk-radio input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--ar-blue);
+}
+
+/* One agent's page */
+.dk-settings__back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--dk-space-0-5);
+  margin-bottom: calc(-1 * var(--dk-space-3));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-settings__back:hover {
+  color: var(--ar-ink);
+}
+.dk-agent-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-3);
+}
+.dk-agent-head > .o-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--dk-radius-md);
+}
+.dk-agent-head > span:not(.o-logo, .ui-dmc) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--dk-space-0-5);
+}
+.dk-agent-head h2 {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-xl);
+  font-weight: 500;
+}
+.dk-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dk-space-4);
+  padding: var(--dk-space-3) var(--dk-space-4);
+  border-radius: var(--dk-radius-lg);
+  background: color-mix(in srgb, #e0a030 12%, transparent);
+}
+.dk-notice > span:first-child {
+  display: grid;
+  gap: var(--dk-space-0-5);
+}
+.dk-notice b {
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-notice small {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-notice__actions {
+  display: inline-flex;
+  flex: none;
+  gap: var(--dk-space-1-5);
+}
+
+/* Diagnostics: requests as a compact list */
+.dk-settings__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-req {
+  display: grid !important;
+  grid-template-columns: 6px minmax(0, 1fr) auto 52px 64px;
+  align-items: center !important;
+  gap: var(--dk-space-3) !important;
+  min-height: 40px !important;
+  padding-block: var(--dk-space-2) !important;
+}
+.dk-req code {
+  overflow: hidden;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-req small {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dk-req__ms {
+  text-align: right;
+}
+.dk-req__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2fa36b;
+}
+.dk-req[data-fail] .dk-req__dot {
+  background: #d95b63;
+}
+.dk-req[data-fail] .dk-req__code {
+  color: #d95b63;
+}
+
+@media (max-width: 700px) {
+  .dk-notice {
+    flex-direction: column;
+  }
+  .dk-req {
+    grid-template-columns: 6px minmax(0, 1fr) 52px;
+  }
+  .dk-req > small:not(.dk-req__code) {
+    display: none;
+  }
+}
+
+/* Dev-only test-data switch (break-ui) – chrome, not part of the design under test */
+.dk-datatoggle {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  z-index: 100;
+  display: flex;
+  gap: var(--dk-space-0-5);
+  padding: var(--dk-space-0-5);
+  border-radius: var(--dk-radius-md);
+  background: #d9d9de;
+  font: 12px -apple-system, system-ui, sans-serif;
+  transform: translateX(-50%);
+}
+.dk-datatoggle button {
+  height: 22px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: #333;
+  font: inherit;
+  cursor: pointer;
+}
+.dk-datatoggle button[aria-checked="true"] {
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}
+
+/* break-ui fixes – settings */
+.dk-agent-head .ui-dmc {
+  flex: none;
+}
+.dk-agent-head .dk-tool--icon {
+  width: 28px;
+  height: 28px;
+  color: var(--ar-muted);
+}
+.dk-settings__card {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-setting small {
+  overflow-wrap: anywhere;
+}
+.dk-settings__anchor {
+  height: 0;
+  margin-bottom: calc(-1 * var(--dk-space-6));
+  scroll-margin: 80px;
+}
+
+/* break-ui fixes – one session and the message dialog */
+.dk-title-edit {
+  flex: 1;
+  min-width: 0;
+}
+.dk-title-edit input {
+  flex: 1 1 320px;
+  width: auto;
+  min-width: 0;
+  max-width: 640px;
+}
+.dk-title-edit > button {
+  flex-shrink: 0;
+}
+@media (max-width: 700px) {
+  .dk-title-edit .dk-link {
+    display: none;
+  }
+}
+.dk-window :is(.v2c-bubble, .v2c-text) {
+  overflow-wrap: anywhere;
+}
+.dk-sent li {
+  min-width: 0;
+}
+.dk-props__name input {
+  text-overflow: ellipsis;
+}
+.dk-props__name svg {
+  flex-shrink: 0;
+}
+.dk-path {
+  display: flex !important;
+  min-width: 0;
+}
+.dk-path > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-path > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.dk-msg__list button {
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(35%);
+}
+.dk-msg__where {
+  min-width: 0;
+  max-width: 100%;
+  justify-self: end;
+}
+.dk-msg__name b,
+.dk-msg__chip b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-msg__chip {
+  min-width: 0;
+  max-width: 100%;
+}
+.dk-msg__chip > :is(button, .o-logo, small) {
+  flex-shrink: 0;
+}
+.dk-msg__chip small {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+
+/* break-ui fixes – sessions list, sidebar, Orchestrator, title bar */
+.dk-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-here {
+  flex: none;
+}
+/* Sidebar totals are plain numbers – the operator's red "needs attention" dot is for Overlaps only */
+.dk-window .dk-shell .ui-as-side__count {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dk-fchip,
+.dk-ftag {
+  max-width: 220px;
+}
+.dk-fchip > span,
+.dk-ftag > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-who .o-logo {
+  color: #1d2633;
+}
+.dk-bulk__all {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-ask:not([hidden]) {
+  display: contents;
+}
+.dk-window :is(.ask-a__body, .ask-a__answer, .ask-cards) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-window .ask-q {
+  overflow-wrap: anywhere;
+}
+.dk-window .ui-cmc__hint {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+/* The shell turns into drawer mode when the window (viewport minus the desk's 32px margins) is ≤ 900px */
+@media (max-width: 964px) {
+  .dk-lights,
+  .dk-titlenav {
+    display: none !important;
+  }
+  .dk-window[data-side="hidden"] .ui-as-bar--main {
+    padding-left: 50px !important;
+  }
+}
+
+/* Phone: the search takes its own line; Reset, Save view and Display wrap below it */
+@media (max-width: 700px) {
+  .dk-head > .dk-toolbar {
+    flex-wrap: wrap;
+    row-gap: var(--dk-space-2);
+    min-width: 0;
+  }
+  .dk-head .dk-search {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .dk-head > .dk-toolbar > :last-child {
+    margin-left: auto !important;
+  }
+}
+
+/* A session you can write to: the composer sits at the bottom even when the transcript is short.
+   The chat becomes a column; the composer's auto top margin takes the free space */
+.dk-session__chat:has(> .dk-composer) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dk-session__chat:has(> .dk-composer) > :is(.v2c, .dk-sent) {
+  flex: none;
+  width: 100%;
+}
+.dk-session__chat > .dk-composer {
+  flex: none;
+  margin-top: auto;
+}
+/* …and keeps at least 24px from the last message when the transcript fills the pane */
+.dk-session__chat:has(> .dk-composer) > div:has(+ .dk-composer) {
+  flex: none;
+  margin-bottom: var(--dk-space-6);
+}
+
+/* Phone: the session's title gets the whole bar – "Sessions ›" goes (the back arrow and sidebar lead there) */
+@media (max-width: 700px) {
+  .dk-window[data-page="session"] .v2-crumbs > :not(:last-child) {
+    display: none;
+  }
+}
+
+/* Settings: the shell's back link sits in the title-bar row, under the lights and the back/forward arrows, where
+   nobody can see or reach it – the sidebar's first row "Back to app" replaces it */
+.dk-shell .ui-as-side__back {
+  display: none !important;
+}
+.dk-window[data-page="settings"] .ui-as-side :is(button, a):has(> svg.lucide-arrow-left) {
+  margin-bottom: var(--dk-space-2);
+  color: var(--ar-muted);
+}
+.dk-window[data-page="settings"] .ui-as-side :is(button, a):has(> svg.lucide-arrow-left):hover {
+  color: var(--ar-ink);
+}
+
+/* Orchestrator start screen (title, ask box, suggestions): centred in the main area both ways – a conversation
+   starts at the top again */
+.dk-window[data-page="orchestrator"] .flat-shell__content:has(.ask--start) {
+  align-content: center;
+}
+
+/* ---------- Dev bar: Orchestrator version + test data, side by side at the bottom ---------- */
+.dk-devbar {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  z-index: 100;
+  display: flex;
+  gap: var(--dk-space-2);
+  transform: translateX(-50%);
+}
+.dk-devbar .dk-datatoggle {
+  position: static;
+  transform: none;
+}
+
+/* ---------- Orchestrator answers: shared by the ask line (text, thinking, actions, send button) ---------- */
+.dk-orch__a {
+  display: grid;
+  gap: var(--dk-space-2);
+  margin-top: var(--dk-space-1-5);
+  line-height: 1.5;
+}
+.dk-orch__a :is(p, ul) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dk-orch__a ul {
+  padding-left: var(--dk-space-5);
+}
+.dk-orch__a b {
+  font-weight: 500;
+}
+.dk-orch__quote {
+  color: var(--ar-muted);
+}
+.dk-orch__thinking {
+  margin: var(--dk-space-1-5) 0 0;
+  color: var(--ar-muted);
+  animation: dk-orch-pulse 1.2s ease-in-out infinite;
+}
+@keyframes dk-orch-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-orch__thinking {
+    animation: none;
+  }
+}
+.dk-orch__acts {
+  display: grid;
+  gap: var(--dk-space-1);
+  margin-top: var(--dk-space-1);
+}
+.dk-window .dk-orch__act {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  padding: var(--dk-space-1-5) var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dk-window .dk-orch__act:hover {
+  background: var(--v2-hover);
+}
+.dk-orch__act > svg,
+.dk-orch__act > .o-logo {
+  flex: none;
+  color: var(--ar-muted);
+}
+.dk-orch__act > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-orch__act > small {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-window .dk-orch__send {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: var(--ar-ink);
+  color: var(--aui-surface, #fff);
+  cursor: pointer;
+}
+.dk-window .dk-orch__send:disabled {
+  background: var(--v2-hover);
+  color: var(--ar-muted);
+  cursor: default;
+}
+/* Session details: the agent's name and its switch share the Messages row – the name gives way, the switch stays */
+.dk-props__ctl > .dk-props__name {
+  flex: 1;
+  min-width: 0;
+}
+.dk-props__ctl > .dk-switch {
+  flex: none;
+}
+
+/* ---------- Orchestrator, version "inline": one line to ask, the answer in place above the list ---------- */
+.dk-inask {
+  display: grid;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  /* Outside .v2 in the session view: its line and hover tints, from the same ink */
+  --v2-hover: color-mix(in srgb, var(--ar-ink) 5%, transparent);
+  --v2-line: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+}
+.dk-window[data-page="sessions"] main.dk-page > .dk-inask {
+  margin-top: var(--dk-space-4);
+  padding-inline: var(--dk-space-5);
+}
+/* Session view: above the transcript, as wide as it */
+.dk-session__chat > .dk-inask {
+  flex: none;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto var(--dk-space-6);
+}
+.dk-inask__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  height: 36px;
+  padding: 0 var(--dk-space-1) 0 var(--dk-space-2-5);
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  background: var(--aui-surface, #fff);
+}
+.dk-inask__bar[data-focus] {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+}
+.dk-inask__mark {
+  flex: none;
+  color: var(--ar-muted);
+}
+.dk-window .dk-inask__field,
+.dk-window .dk-inask__field:is(:focus, :focus-visible) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0 !important;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  outline: none !important;
+  box-shadow: none !important;
+}
+.dk-inask__field::placeholder {
+  color: var(--ar-faint, var(--ar-muted));
+  text-overflow: ellipsis;
+}
+.dk-inask__key {
+  flex: none;
+  padding: 1px var(--dk-space-1);
+  border-radius: var(--dk-radius-xs);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+}
+.dk-inask__bar[data-focus] .dk-inask__key {
+  display: none;
+}
+.dk-window .dk-inask .dk-orch__send {
+  position: static;
+  flex: none;
+}
+.dk-inask__suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1-5);
+}
+.dk-window .dk-inask__suggest > button {
+  display: inline-flex;
+  justify-content: flex-start;
+  max-width: 100%;
+  padding: var(--dk-space-1) var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-full);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-window .dk-inask__suggest > button:hover {
+  background: var(--v2-hover);
+}
+.dk-inask__card {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  min-width: 0;
+  padding: var(--dk-space-3) var(--dk-space-3) var(--dk-space-3) var(--dk-space-3-5);
+  border-radius: var(--dk-radius-md);
+  background: color-mix(in srgb, var(--ar-ink) 3%, var(--aui-surface, #fff));
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dk-inask__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dk-space-2);
+}
+.dk-inask__q {
+  flex: 1;
+  min-width: 0;
+  margin: var(--dk-space-0-5) 0 0;
+  color: var(--ar-muted);
+  overflow-wrap: anywhere;
+}
+.dk-inask__head > .dk-iconbtn {
+  flex: none;
+  margin: calc(-1 * var(--dk-space-0-5)) calc(-1 * var(--dk-space-1)) 0 0;
+}
+/* Answers sit in a wide column: actions in a row that wraps, not a stack */
+.dk-inask .dk-orch__acts {
+  display: flex;
+  flex-wrap: wrap;
+}
+.dk-inask .dk-orch__act {
+  max-width: 100%;
+}
+.dk-inask .dk-orch__act > span {
+  flex: 0 1 auto;
+}
+.dk-inask .dk-orch__a > p,
+.dk-inask .dk-orch__a > ul {
+  max-width: 72ch;
+}
+.dk-inask__about {
+  display: block;
+  color: var(--ar-faint, var(--ar-muted));
+  font-size: var(--dk-text-xs);
+}
+/* Long session titles in the actions shrink with an ellipsis instead of widening the card past the window */
+.dk-inask__card,
+.dk-inask .dk-orch__a {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* "Continue in Orchestrator": a quiet link under the answer, to the page for a longer conversation */
+.dk-window .dk-inask__more {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--dk-space-1);
+  margin-top: var(--dk-space-0-5);
+  padding: var(--dk-space-0-5) 0;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-window .dk-inask__more:hover {
+  color: var(--ar-ink);
+}
+/* A carried-over answer on the Orchestrator page: the page's own type size, no extra gap above */
+.dk-orch__a--carried {
+  margin-top: 0;
+}
+/* Keyboard focus on a setting row that leads somewhere: the same blue ring as the search field, drawn inside */
+.dk-setting[data-link]:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    inset 0 0 0 4px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+}
+/* The agent's name in the session details: a field you can edit, so keyboard focus shows the blue ring and the pencil */
+.dk-props__name:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+}
+.dk-props__name:focus-within svg {
+  opacity: 1;
+}
+.dk-window .dk-props__name input:is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+/* The details panel's edge: focused by keyboard (arrow keys resize it), its line shows in blue */
+.dk-session > .v2s-resizer:focus-visible {
+  outline: none;
+}
+.dk-session > .v2s-resizer:focus-visible::after {
+  opacity: 1;
+  width: 2px;
+  background: var(--ar-blue);
+}
+
+/* ---------- Inbox: what agents wait on you for. A list beside the one you're reading, like Mail ---------- */
+.dk-window[data-page="inbox"] main.dk-page {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 100%;
+  overflow: hidden;
+  /* The list and the details run the full height of the window */
+  align-content: stretch !important;
+  grid-template-rows: minmax(0, 1fr);
+}
+.dk-window[data-page="inbox"] main.dk-page > .dk-ask[hidden] {
+  display: none;
+}
+.dk-ib {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.dk-ib-list {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  /* minmax(0, …): the search row can't push the list past its own border */
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  border-right: 1px solid var(--v2-line);
+}
+.dk-ib-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  /* 8 above and below; 10 at the sides, so the search icon lines up with the rows' agent icons at 20 */
+  padding: var(--dk-space-2) var(--dk-space-2-5);
+}
+/* The search bar fills the row up to the filter button */
+.dk-ib-search {
+  min-width: 0;
+}
+.dk-ib-search svg {
+  flex-shrink: 0;
+}
+.dk-ib-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.dk-ib-search__clear {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--v2-hover);
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-ib-view {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 28px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-ib-view:hover {
+  color: var(--ar-ink);
+}
+.dk-ib-view[aria-selected="true"] {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+/* The filter button: icon, what is shown, its count */
+.dk-ib-filterbtn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-control-gap);
+  height: var(--dk-control-h);
+  min-height: var(--dk-control-h);
+  padding: var(--dk-control-pad-icon);
+  border: 0;
+  border-radius: var(--dk-control-radius);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-control-font);
+  cursor: pointer;
+}
+.dk-ib-filterbtn:hover,
+.dk-ib-filterbtn[data-open] {
+  background: var(--v2-hover);
+}
+.dk-ib-filterbtn svg {
+  flex-shrink: 0;
+  color: var(--ar-muted);
+}
+.dk-ib-filter__n {
+  color: var(--ar-faint);
+  font-variant-numeric: tabular-nums;
+}
+.dk-ib-scroll {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-height: 0;
+  padding: 0 0 var(--dk-space-4);
+  overflow-y: auto;
+}
+.dk-ib-row {
+  position: relative;
+  display: grid;
+  /* minmax(0, …) lets a long title shrink and end in … instead of widening the row */
+  grid-template-columns: minmax(0, 1fr);
+  /* Agent, title, tag: 8 between each, so the three lines read as separate */
+  gap: var(--dk-space-2);
+  width: 100%;
+  padding: var(--dk-space-2-5) var(--dk-space-5);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ib-row:hover {
+  background: var(--v2-hover);
+}
+/* A hairline under every row and above the first, edge to edge, also around the selected one */
+.dk-ib .dk-ib-row {
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ib .dk-ib-row:first-child {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-ib-row[aria-current="true"] {
+  background: var(--v2-fill);
+}
+.dk-ib-row__top {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-width: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-ib-row__top .o-logo {
+  flex-shrink: 0;
+}
+.dk-ib-row__agent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ib-row__when {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--ar-faint);
+  white-space: nowrap;
+}
+.dk-ib-row__when.is-urgent {
+  color: var(--v2-amber);
+}
+.dk-ib-row__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* What kind of request: a small tag, its own color per kind (amber stays for urgent) */
+.dk-ib-tag {
+  justify-self: start;
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-sm);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  line-height: 16px;
+}
+.dk-ib-tag.is-approval {
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  color: var(--ar-blue);
+}
+/* A dot in the tag's color, for the filter menu */
+.dk-ib-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.dk-ib-dot.is-approval {
+  background: var(--ar-blue);
+}
+.dk-ib-dot.is-question {
+  background: #b893f9;
+}
+/* A handled request: what you answered */
+.dk-ib-card__answer {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+}
+.dk-ib-tag.is-approved,
+.dk-ib-tag.is-answered {
+  background: color-mix(in srgb, var(--v2-green) 16%, transparent);
+  color: var(--v2-green);
+}
+.dk-ib-tag.is-denied {
+  background: color-mix(in srgb, #d95b63 16%, transparent);
+  color: #e5767d;
+}
+.dk-ib-tag.is-question {
+  background: color-mix(in srgb, #a371f7 16%, transparent);
+  color: #b893f9;
+}
+.dk-ib-donehead {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  margin-top: var(--dk-space-5);
+  padding: var(--dk-space-1) var(--dk-space-5);
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  cursor: pointer;
+}
+.dk-ib-done {
+  display: grid;
+}
+.dk-ib-donerow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-2) var(--dk-space-5);
+  font-size: var(--dk-text-sm);
+}
+.dk-ib-donerow__title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ib-donerow__out {
+  display: inline-flex;
+  gap: var(--dk-space-2);
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  white-space: nowrap;
+}
+.dk-ib-reset {
+  justify-self: start;
+  margin: var(--dk-space-2) 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-faint);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dk-ib-empty {
+  display: grid;
+  gap: var(--dk-space-1);
+  padding: var(--dk-space-6) var(--dk-space-3);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-ib-empty strong {
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+.dk-ib-empty--detail {
+  place-content: center;
+  height: 100%;
+  text-align: center;
+}
+
+/* The request you're reading */
+.dk-ib-detail {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.dk-ib-detail__scroll {
+  min-height: 0;
+  overflow-y: auto;
+}
+.dk-ib-card {
+  display: grid;
+  gap: var(--dk-space-6);
+  max-width: 680px;
+  margin: 0 auto;
+  /* Less side padding when the pane is narrow */
+  padding: var(--dk-space-8) clamp(var(--dk-space-5), 5%, var(--dk-space-10)) var(--dk-space-4);
+}
+/* Who, what, and where it stands */
+.dk-ib-card__head {
+  display: grid;
+  gap: var(--dk-space-3);
+}
+.dk-ib-card__who {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+  min-width: 0;
+  margin-bottom: var(--dk-space-1);
+}
+.dk-ib-card__names {
+  display: grid;
+  min-width: 0;
+}
+.dk-ib-card__session {
+  overflow: hidden;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ib-card__agent {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-ib-card__open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--dk-text-sm);
+  white-space: nowrap;
+}
+.dk-ib-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-ib-card__tags .dk-ib-tag {
+  padding: var(--dk-space-0-5) var(--dk-space-2);
+}
+.dk-ib-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  line-height: 16px;
+}
+.dk-ib-status.is-urgent,
+.dk-ib-facts .is-urgent {
+  color: var(--v2-amber);
+}
+.dk-ib-card__title {
+  margin: 0;
+  font-size: var(--dk-text-2xl);
+  font-weight: 500;
+  line-height: 32px;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+.dk-ib-card__effect {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+  line-height: 22px;
+}
+.dk-ib-card__section {
+  display: grid;
+  gap: var(--dk-space-2-5);
+}
+.dk-ib-card__label {
+  margin: 0;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  line-height: 16px;
+}
+/* The request's facts: the same box and columns as "Wants to", so both read as one table */
+.dk-ib-facts {
+  display: grid;
+  margin: 0;
+  border-radius: var(--dk-radius-lg);
+  background: var(--v2-fill);
+  font-size: var(--dk-text-sm);
+  line-height: 18px;
+}
+.dk-ib-facts > div {
+  display: grid;
+  grid-template-columns: minmax(88px, 128px) minmax(0, 1fr);
+  gap: var(--dk-space-4);
+  padding: var(--dk-space-2-5) var(--dk-space-3-5);
+}
+.dk-ib-facts > div + div {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-ib-facts dt {
+  color: var(--ar-muted);
+}
+.dk-ib-facts dd {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  margin: 0;
+  justify-items: start;
+}
+.dk-ib-facts .dk-link {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  font-size: var(--dk-text-sm);
+  line-height: inherit;
+}
+.dk-ib-actions {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--dk-radius-lg);
+  background: var(--v2-fill);
+  list-style: none;
+}
+/* One step below the body text: the tables are reference, the lead above carries the reading */
+.dk-ib-action {
+  display: grid;
+  grid-template-columns: minmax(88px, 128px) minmax(0, 1fr);
+  gap: 0 var(--dk-space-4);
+  padding: var(--dk-space-2-5) var(--dk-space-3-5);
+  font-size: var(--dk-text-sm);
+  line-height: 18px;
+}
+.dk-ib-action + .dk-ib-action {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-ib-action__verb {
+  color: var(--ar-muted);
+}
+.dk-ib-action__target {
+  overflow-wrap: anywhere;
+}
+.dk-ib-action__note {
+  grid-column: 2;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+.dk-ib-raw {
+  margin: 0;
+  padding: var(--dk-space-3) var(--dk-space-4);
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+  color: var(--ar-muted);
+  font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dk-ib-note {
+  margin: 0;
+  padding: var(--dk-space-0-5) 0 var(--dk-space-0-5) var(--dk-space-3-5);
+  border-left: 2px solid var(--v2-line);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+  line-height: 20px;
+}
+/* The decision bar under the request: same width as the request above it */
+.dk-ib-bar {
+  /* No line above: the buttons sit with the request, not on their own layer. Sticky, so a long
+     request still keeps them in view; the fill is the main area's own color */
+  position: sticky;
+  bottom: 0;
+  padding: var(--dk-space-2) clamp(var(--dk-space-5), 5%, var(--dk-space-10)) var(--dk-space-6);
+  background: #0f1b29; /* .ui-as-main, which has no token of its own */
+}
+.dk-ib-bar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--dk-space-2);
+  max-width: 600px;
+  margin: 0 auto;
+}
+.dk-ib-bar .dk-primary {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 var(--dk-space-3);
+  border-radius: var(--dk-radius-sm);
+}
+/* Deny and Approve: two equal halves, the same sides as the swipe on mobile */
+.dk-ib-split .dk-ib-split__deny,
+.dk-ib-split .dk-ib-split__approve {
+  flex: 1;
+  justify-content: center;
+  gap: var(--dk-space-1-5);
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--dk-radius-md);
+}
+.dk-ib-split__deny {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: color-mix(in srgb, #d95b63 16%, transparent);
+  color: #e5767d;
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ib-split__deny:hover {
+  background: color-mix(in srgb, #d95b63 24%, transparent);
+}
+.dk-ib-facts__sub {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-sm);
+}
+/* Shortcuts as quiet text next to the label, not as boxes */
+.dk-ib-bar kbd {
+  margin-left: var(--dk-space-0-5);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  font-weight: 400;
+  opacity: 0.55;
+}
+.dk-ib-undo kbd {
+  margin-left: var(--dk-space-0-5);
+  padding: 0 var(--dk-space-1);
+  border-radius: var(--dk-radius-xs);
+  box-shadow: inset 0 0 0 1px currentColor;
+  font: 11px/16px inherit;
+  opacity: 0.5;
+}
+.dk-ib-bar__inner.dk-ib-answer {
+  display: grid;
+  justify-content: stretch;
+  gap: var(--dk-space-2);
+}
+.dk-ib-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-2);
+}
+.dk-ib-answer__field {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--dk-space-2);
+}
+.dk-ib-answer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 160px;
+  padding: var(--dk-space-2) var(--dk-space-3);
+  field-sizing: content;
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  line-height: 20px;
+  resize: none;
+}
+.dk-ib-answer textarea:focus {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 0;
+}
+
+/* Undo: a decision waits here a few seconds before it's sent */
+.dk-ib-undo {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+  max-width: min(520px, calc(100% - 48px));
+  padding: var(--dk-space-1-5) var(--dk-space-1-5) var(--dk-space-1-5) var(--dk-space-3-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--ar-ink);
+  color: var(--aui-surface, #fff);
+  font-size: var(--dk-text-sm);
+  transform: translateX(-50%);
+  animation: dk-undo-in 220ms cubic-bezier(0.2, 0, 0, 1);
+  overflow: hidden;
+}
+@keyframes dk-undo-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.98);
+  }
+}
+.dk-ib-undo::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left;
+  animation: dk-undo-left var(--dk-undo, 5000ms) linear forwards;
+}
+@keyframes dk-undo-left {
+  to {
+    transform: scaleX(0);
+  }
+}
+.dk-ib-undo__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dk-ib-undo__dot.is-approved,
+.dk-ib-undo__dot.is-answered {
+  background: var(--v2-green);
+}
+.dk-ib-undo__dot.is-denied {
+  background: #d95b63;
+}
+.dk-ib-undo__title {
+  margin-left: var(--dk-space-2);
+  color: var(--ar-muted);
+}
+.dk-ib-undo__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ib-undo__btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  height: 28px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: rgb(255 255 255 / 0.12);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+:root[data-theme="light"] .dk-ib-undo__btn {
+  background: rgb(255 255 255 / 0.16);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-ib-undo {
+    animation: none;
+  }
+}
+@media (max-width: 900px) {
+  .dk-ib {
+    grid-template-columns: 1fr;
+  }
+  .dk-ib-detail {
+    display: none;
+  }
+}
+
+/* A session's open request, at the top of its chat */
+.dk-sreq {
+  display: grid;
+  gap: var(--dk-space-1-5);
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto var(--dk-space-6);
+  padding: var(--dk-space-4) var(--dk-space-4) var(--dk-space-3);
+  border-radius: var(--dk-radius-lg);
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-amber) 35%, transparent);
+  font-size: var(--dk-text-md);
+}
+.dk-sreq__head {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-sreq__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--v2-amber);
+}
+.dk-sreq__urgent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  margin-left: var(--dk-space-1);
+  color: var(--v2-amber);
+}
+.dk-sreq__outcome {
+  margin-right: var(--dk-space-1-5);
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+.dk-sreq__title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dk-sreq__effect {
+  color: var(--ar-muted);
+  line-height: 20px;
+}
+.dk-sreq__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--dk-space-2);
+  margin-top: var(--dk-space-1-5);
+}
+.dk-sreq__actions .dk-link {
+  margin-right: auto;
+}
+.dk-sreq--sent {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+  padding: var(--dk-space-2-5) var(--dk-space-4);
+  box-shadow: none;
+}
+.dk-sreq__text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-sreq--sent .dk-link {
+  margin-left: auto;
+}
+/* The shell's global button style centres content; Inbox rows and headings read from the left */
+.dk-ib .dk-ib-row {
+  justify-items: stretch;
+  justify-content: stretch;
+  align-content: start;
+  height: auto;
+  text-align: left;
+}
+.dk-ib .dk-ib-donehead {
+  justify-self: stretch;
+  justify-content: flex-start;
+  height: auto;
+}
+.dk-ib .dk-ib-row__title {
+  white-space: nowrap;
+}
+
+/* The Inbox has no title bar: the bar over the content goes and the page starts at the top.
+   The sidebar keeps its row with the window buttons, the workspace and the toggle. */
+.ui-as-app:has(.dk-ib) > .ui-as-bar--main {
+  display: none;
+}
+.ui-as-app:has(.dk-ib) > .ui-as-main {
+  grid-row: 1 / 3;
+}
+
+/* The Inbox filter menu: shorter rows than the default menu, so its five options sit closer */
+.dk-ib-filtermenu .ui-dmc__item {
+  min-height: var(--dk-control-h);
+  height: var(--dk-control-h);
+}
+.dk-ib-filtermenu .ui-dmc__sep {
+  margin-block: var(--dk-space-0-5);
+}
+
+/* Option A: the request's body without section labels, and its facts folded under Details */
+.dk-ib-card__body {
+  display: grid;
+  gap: var(--dk-space-5);
+}
+.dk-ib-card__then {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ib-details {
+  display: grid;
+  gap: var(--dk-space-3);
+  justify-items: start;
+}
+.dk-ib-details > .dk-ib-facts,
+.dk-ib-details > .dk-ib-raw {
+  justify-self: stretch;
+}
+.dk-ib-details__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  height: 24px;
+  min-height: 24px;
+  margin-left: calc(-1 * var(--dk-space-1-5));
+  padding: 0 var(--dk-space-1-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ib-details__toggle:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ib-details__toggle svg {
+  transition: transform 150ms ease;
+}
+.dk-ib-details__toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.dk-ib-details .dk-ib-facts dd {
+  overflow-wrap: anywhere;
+}
+
+/* Parts of a line kept apart by space instead of dots: the first in the line's color, the rest quieter */
+.dk-parts > span + span {
+  margin-left: var(--dk-space-2-5);
+  color: var(--ar-faint);
+}

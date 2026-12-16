@@ -22,7 +22,18 @@ type Link = { label: string; to: Route };
 type Visual = "spend" | "done" | "stuck" | "overlaps";
 /** One sentence, then a picture that fits the question (the cards and charts replace the lists) */
 type Answer = { lines: ReactNode[]; links: Link[]; visual?: Visual };
-type Turn = { id: number; question: string; parts: Part[]; context: Context[]; data: Overview; answer: Answer; steps: ThinkingStep[]; shown: boolean };
+type Turn = {
+  id: number;
+  question: string;
+  parts: Part[];
+  context: Context[];
+  data: Overview;
+  answer: Answer;
+  steps: ThinkingStep[];
+  shown: boolean;
+  /** An answer already given elsewhere (carried over): shown as it is, without thinking again */
+  given?: ReactNode;
+};
 
 /**
  * What a question is about: a tag in the sentence itself, put there with "@" or the composer's "+"
@@ -200,7 +211,11 @@ function answerFor(data: Overview, question: string): Answer {
   };
 }
 
-export function AskPage({ data, go }: { data: Overview; go: Go }) {
+/**
+ * `carry`: a question asked somewhere else (the desktop's inline ask line) that continues here – asked once per id.
+ * Optional; the operator prototype doesn't pass it.
+ */
+export function AskPage({ data, go, carry }: { data: Overview; go: Go; carry?: { id: number; question: string; answer?: ReactNode } }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   // The composer is an editor: text with tags in it. Its text and tags are read back after every change
@@ -289,7 +304,7 @@ export function AskPage({ data, go }: { data: Overview; go: Go }) {
       kind: "session",
       label: "Session",
       hint: "One of the latest sessions",
-      options: recent.map((x) => ({ id: x.id, label: x.title, hint: x.person?.name })),
+      options: recent.map((x) => ({ id: x.id, label: x.title, hint: [x.person?.name, x.agent && `@${x.agent}`].filter(Boolean).join(" · ") })),
     },
     { kind: "time", label: "Time", hint: "Today, this week or this month", options: SPANS },
   ];
@@ -312,6 +327,19 @@ export function AskPage({ data, go }: { data: Overview; go: Go }) {
     setTurns((t) => [...t, { id, question: text, parts, context: asked, data: narrowed, answer, steps: stepsOf(narrowed, answer), shown: false }]);
     setDraft("");
   };
+  const carried = useRef(0);
+  useEffect(() => {
+    if (!carry || carried.current === carry.id) return;
+    carried.current = carry.id;
+    if (!carry.answer) return ask(carry.question);
+    // Already answered where it was asked: that answer moves over as the conversation's first turn
+    const text = carry.question.trim();
+    setTurns((t) => [
+      ...t,
+      { id: carry.id, question: text, parts: [text], context: [], data, answer: answerOf(data, text, false), steps: [], shown: true, given: carry.answer },
+    ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asks once per carried question
+  }, [carry]);
   /** Sends what's in the editor – its text, and its tags as the question's context – then empties it */
   const send = () => {
     const el = editor.current;
@@ -456,6 +484,10 @@ export function AskPage({ data, go }: { data: Overview; go: Go }) {
             </div>
             <div className="ask-a">
               <div className="ask-a__body">
+              {t.given ? (
+                <div className="ask-a__answer">{t.given}</div>
+              ) : (
+                <>
                 <ThinkingState
                   steps={t.steps}
                   stepMs={550}
@@ -485,6 +517,8 @@ export function AskPage({ data, go }: { data: Overview; go: Go }) {
                   )}
                 </div>
               )}
+                </>
+              )}
               </div>
             </div>
           </div>
@@ -502,7 +536,9 @@ function Chip({ c }: { c: Context }) {
   return (
     <span className="ask-chip">
       <Icon size={12} aria-hidden="true" />
-      <span className="ask-chip__label">{c.label}</span>
+      <span className="ask-chip__label" title={c.label}>
+        {c.label}
+      </span>
     </span>
   );
 }
@@ -512,6 +548,7 @@ function tagElement(c: Context) {
   const tag = document.createElement("span");
   tag.className = "ask-chip";
   tag.contentEditable = "false";
+  tag.title = c.label;
   tag.dataset.kind = c.kind;
   tag.dataset.id = c.id;
   tag.dataset.label = c.label;
@@ -616,7 +653,9 @@ function Tray({
                     onClick={() => search.onPick(m.context)}
                   >
                     <Icon size={16} aria-hidden="true" className="ask-tray__icon" />
-                    <span className="ask-tray__name">{m.context.label}</span>
+                    <span className="ask-tray__name" title={m.context.label}>
+                      {m.context.label}
+                    </span>
                     {m.hint && <span className="ask-tray__hint">{m.hint}</span>}
                   </button>
                 </Fragment>
