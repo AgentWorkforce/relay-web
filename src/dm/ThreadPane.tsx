@@ -4,7 +4,7 @@ export type Message = { id: string; sender: string; text: string; root: string |
 
 export function Roots({ messages, open }: { messages: Message[]; open: (root: string) => void }) {
   return <ol>{messages.filter(m => m.root === null).map(m =>
-    <li key={m.id}><strong>{m.sender}</strong><p>{m.text}</p>
+    <li key={m.id} data-reply={m.id}><strong>{m.sender}</strong><p>{m.text}</p>
       <button type="button" onClick={() => open(m.id)}>
         {m.count === 0 ? "Reply in thread" : m.count === 1 ? "1 reply" : `${m.count} replies`}
       </button>
@@ -26,7 +26,7 @@ function Thread({ parent, replies, close, send }: Props) {
     <h2>Thread</h2>
     <strong>{parent.sender}</strong><p>{parent.text}</p>
     <ol>{replies.filter(m => m.root === parent.id && m.id !== parent.id).map(m =>
-      <li key={m.id}><strong>{m.sender}</strong><p>{m.text}</p></li>)}</ol>
+      <li key={m.id} data-reply={m.id}><strong>{m.sender}</strong><p>{m.text}</p></li>)}</ol>
     <form onSubmit={async event => {
       event.preventDefault();
       if (busy.current || !draft.trim()) return;
