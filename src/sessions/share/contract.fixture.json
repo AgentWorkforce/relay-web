@@ -135,7 +135,7 @@
   "DELETE /v1/session-shares/received/{shareId}": {},
   "GET /v1/session-shares/received/{shareId}/events": {
    "response": {
-    "$ref": "#/$defs/DashboardEventPage"
+    "$ref": "#/$defs/SessionShareEventPage"
    }
   }
  },
@@ -519,17 +519,6 @@
          "type": "string",
          "maxLength": 64
         },
-        "sourceStamp": {
-         "anyOf": [
-          {
-           "type": "string",
-           "maxLength": 2048
-          },
-          {
-           "type": "null"
-          }
-         ]
-        },
         "indexedThroughMs": {
          "anyOf": [
           {
@@ -561,13 +550,6 @@
          "minimum": 0,
          "maximum": 9007199254740991
         },
-        "relatedSessionIds": {
-         "type": "array",
-         "items": {
-          "type": "string",
-          "maxLength": 512
-         }
-        },
         "unlinkedDelegationCount": {
          "type": "integer",
          "minimum": 0,
@@ -586,10 +568,6 @@
             "type": "string",
             "maxLength": 1024
            },
-           "source": {
-            "type": "string",
-            "maxLength": 64
-           },
            "kind": {
             "type": "string",
             "enum": [
@@ -601,10 +579,6 @@
              "file-edit",
              "delegation"
             ]
-           },
-           "sessionId": {
-            "type": "string",
-            "maxLength": 512
            },
            "at": {
             "anyOf": [
@@ -651,65 +625,17 @@
               "type": "null"
              }
             ]
-           },
-           "locator": {
-            "type": "object",
-            "properties": {
-             "eventUid": {
-              "anyOf": [
-               {
-                "type": "string",
-                "maxLength": 512
-               },
-               {
-                "type": "null"
-               }
-              ]
-             },
-             "toolUseId": {
-              "anyOf": [
-               {
-                "type": "string",
-                "maxLength": 512
-               },
-               {
-                "type": "null"
-               }
-              ]
-             },
-             "fileEditId": {
-              "anyOf": [
-               {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-               },
-               {
-                "type": "null"
-               }
-              ]
-             }
-            },
-            "required": [
-             "eventUid",
-             "toolUseId",
-             "fileEditId"
-            ],
-            "additionalProperties": false
            }
           },
           "required": [
            "id",
-           "source",
            "kind",
-           "sessionId",
            "at",
            "summary",
            "detail",
            "truncated",
            "isError",
-           "toolCallId",
-           "locator"
+           "toolCallId"
           ],
           "additionalProperties": false
          }
@@ -849,27 +775,20 @@
           "indexedThroughMs"
          ],
          "additionalProperties": false
-        },
-        "diagnostics": {
-         "type": "array",
-         "items": {}
         }
        },
        "required": [
         "capability",
         "discoveryState",
-        "sourceStamp",
         "indexedThroughMs",
         "rootEventCount",
         "eventCount",
         "toolCallCount",
         "fileEditCount",
-        "relatedSessionIds",
         "unlinkedDelegationCount",
         "treeTruncated",
         "references",
-        "coverage",
-        "diagnostics"
+        "coverage"
        ],
        "additionalProperties": false
       },
@@ -2040,35 +1959,47 @@
    ],
    "additionalProperties": false
   },
-  "DashboardEventPage": {
+  "SessionShareEventPage": {
    "type": "object",
+   "additionalProperties": false,
    "required": [
     "events",
-    "error"
+    "error",
+    "nextCursor"
    ],
    "properties": {
     "events": {
      "type": "array",
      "items": {
       "type": "object",
+      "additionalProperties": false,
       "required": [
        "eventId",
-       "ts"
+       "ts",
+       "source"
       ],
       "properties": {
        "eventId": {
-        "type": "string",
-        "minLength": 1
+        "type": "string"
        },
        "ts": {
         "type": "string",
         "format": "date-time"
        },
        "source": {
-        "type": [
-         "string",
-         "null"
-        ]
+        "type": "string"
+       },
+       "type": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "role": {
+        "type": "string"
+       },
+       "actorRole": {
+        "type": "string"
        },
        "content": {
         "type": [
@@ -2078,12 +2009,21 @@
        },
        "contentTruncated": {
         "type": "boolean"
+       },
+       "toolName": {
+        "type": "string"
+       },
+       "toolStatus": {
+        "type": "string"
+       },
+       "messageId": {
+        "type": "string"
+       },
+       "toolUseId": {
+        "type": "string"
        }
       }
      }
-    },
-    "members": {
-     "$ref": "#/$defs/DashboardSessionMembers"
     },
     "error": {
      "const": false
@@ -2093,27 +2033,6 @@
       "string",
       "null"
      ]
-    }
-   }
-  },
-  "DashboardSessionMembers": {
-   "type": "array",
-   "items": {
-    "type": "object",
-    "required": [
-     "id",
-     "name"
-    ],
-    "properties": {
-     "id": {
-      "type": "string"
-     },
-     "name": {
-      "type": [
-       "string",
-       "null"
-      ]
-     }
     }
    }
   },

@@ -41,14 +41,22 @@ import {
 
 export function SharedSessionView({ shareId, onSignedOut }: { shareId: string; onSignedOut: () => void }) {
   const [attempt, setAttempt] = useState(0);
-  // The share ended while it was open; shown in place of the session.
-  const [ended, setEnded] = useState<ShareProblem | null>(null);
+  // Access ended while the session was open; shown in place of it.
+  const [ended, setEnded] = useState<ShareProblem | "signed-out" | null>(null);
   const content = useLoad(JSON.stringify([shareId, attempt]), (signal) =>
     sessionShareApi.content(shareId, signal),
   );
+  const signedOut = useCallback(() => {
+    setEnded("signed-out");
+    onSignedOut();
+  }, [onSignedOut]);
   useEffect(() => {
     if (content.error instanceof SignedOut) onSignedOut();
   }, [content.error, onSignedOut]);
+  const received = content.data?.received;
+  // An answer can also carry a share that is over.
+  const problem = ended ?? (received && received.status !== "active" ? received.status : null);
+  useAccessCheck(shareId, problem ? null : (received?.expiresAt ?? null), setEnded, signedOut);
   const retry = () => setAttempt((value) => value + 1);
   return (
     <div className="session-view mx-auto flex w-full max-w-[1440px] flex-1 flex-col">
@@ -79,12 +87,63 @@ export function SharedSessionView({ shareId, onSignedOut }: { shareId: string; o
       {content.error && !(content.error instanceof SignedOut) && (
         <Ended problem={shareProblem(content.error)} onRetry={retry} />
       )}
-      {ended && <Ended problem={ended} onRetry={retry} />}
-      {content.data && !ended && (
-        <SharedSession content={content.data} onSignedOut={onSignedOut} onEnded={setEnded} />
+      {problem && problem !== "signed-out" && <Ended problem={problem} onRetry={retry} />}
+      {content.data && !problem && (
+        <SharedSession content={content.data} onSignedOut={signedOut} onEnded={setEnded} />
       )}
     </div>
   );
+}
+
+const CHECK_MS = 60_000;
+
+/**
+ * Asks again whether this person may still read the share: on coming back to
+ * the page, when the share is due to end, and every minute while it is in
+ * view. A check that fails says nothing about access, so the session stays,
+ * unless its own end has passed.
+ */
+function useAccessCheck(
+  shareId: string,
+  expiresAt: string | null,
+  onEnded: (problem: ShareProblem) => void,
+  onSignedOut: () => void,
+) {
+  useEffect(() => {
+    if (!expiresAt) return;
+    const end = Date.parse(expiresAt);
+    let request: AbortController | null = null;
+    const check = async () => {
+      request?.abort();
+      const { signal } = (request = new AbortController());
+      try {
+        const { received } = await sessionShareApi.content(shareId, signal);
+        if (!signal.aborted && received.status !== "active") onEnded(received.status);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof SignedOut) return onSignedOut();
+        const problem = shareProblem(error);
+        if (problem !== "failed") onEnded(problem);
+        else if (Date.now() >= end) onEnded("expired");
+      }
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    const left = end - Date.now();
+    // setTimeout holds at most 2^31-1 ms; the minute check covers a longer stay.
+    const atEnd = left > 0 && left < 2 ** 31 ? window.setTimeout(() => void check(), left) : undefined;
+    const timer = window.setInterval(visible, CHECK_MS);
+    window.addEventListener("focus", visible);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      request?.abort();
+      window.clearTimeout(atEnd);
+      window.clearInterval(timer);
+      window.removeEventListener("focus", visible);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [shareId, expiresAt, onEnded, onSignedOut]);
 }
 
 const ENDED: Record<Exclude<ShareProblem, "failed">, { title: string; text: string }> = {
@@ -289,7 +348,7 @@ function Conversation({
         </div>
       )}
       {replay.length ? (
-        <Transcript cells={cells} events={replay} members={pages[0]!.members} source={source} />
+        <Transcript foreign cells={cells} events={replay} members={pages[0]!.members} source={source} />
       ) : (
         !cursor && <Quiet>No messages were recorded in this session.</Quiet>
       )}

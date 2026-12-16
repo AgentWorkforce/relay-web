@@ -1,5 +1,5 @@
 // Test support: checks a body against relay-control's own schemas
-// (contract.fixture.json, from openapi.yaml at 3e1aedb9, descriptions removed).
+// (contract.fixture.json, from openapi.yaml at f74c0055, descriptions removed).
 import { z } from "zod";
 import contract from "./contract.fixture.json";
 

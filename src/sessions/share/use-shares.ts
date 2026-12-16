@@ -33,7 +33,7 @@ export const resetSharedLanding = () => {
  * Sends a person with no sessions of their own to what was shared with them:
  * the session itself when there is one, the tab when there are more. True
  * while that is being worked out, so the setup screen waits for the answer.
- * It never waits for the capability check, which an install may answer slowly.
+ * It never waits for the capability check: a caller that should, does so itself.
  */
 export function useSharedLanding(empty: boolean): boolean {
   const enabled = useSharesEnabled();

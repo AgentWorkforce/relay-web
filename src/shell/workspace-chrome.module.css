@@ -343,6 +343,10 @@
   .toolbarSlot {
     max-width: 48%;
   }
+  /* A page's views are its navigation, so the title gives way to them. */
+  .toolbarSlot:has(> nav) {
+    max-width: calc(100% - 48px);
+  }
 }
 
 .workspaceBrand {

@@ -28,6 +28,7 @@ type Props = {
 export function ShareSession(props: Props) {
   const { status, capabilities } = useProductCapabilities();
   const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   if (status !== "ready" || !capabilities.session_shares) return null;
   return (
     <>
@@ -36,22 +37,31 @@ export function ShareSession(props: Props) {
         Share
       </Button>
       {open && (
-        <Dialog title="Share session" onClose={() => setOpen(false)}>
-          <SharePanel {...props} />
+        <Dialog title="Share session" busy={creating} onClose={() => setOpen(false)}>
+          <SharePanel {...props} creating={creating} setCreating={setCreating} />
         </Dialog>
       )}
     </>
   );
 }
 
+/** How long a create may hold the panel open before its answer counts as lost. */
+const CREATE_MS = 20_000;
+
 const dayLabel = (days: ShareDays) => (days === 1 ? "1 day" : `${days} days`);
 
-function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
+function SharePanel({
+  workspaceId,
+  sessionId,
+  source,
+  onSignedOut,
+  creating,
+  setCreating,
+}: Props & { creating: boolean; setCreating: (value: boolean) => void }) {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [days, setDays] = useState<ShareDays>(7);
   const [created, setCreated] = useState<{ id: string; url: string; expiresAt: string } | null>(null);
-  const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const live = useRef<AbortController | null>(null);
   // Counts this panel's writes: a list asked for before one is out of date.
@@ -59,24 +69,30 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
   const session = { workspaceId, sessionId, source };
   const key = JSON.stringify(session);
 
+  const reread = useCallback(async () => {
+    const signal = live.current?.signal;
+    let value: ShareLink[];
+    let asked: number;
+    do {
+      asked = writes.current;
+      value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
+    } while (asked !== writes.current && !signal?.aborted);
+    if (signal?.aborted) return value;
+    setLinks(value);
+    setListFailed(false);
+    return value;
+  }, [key]);
+
   const load = useCallback(async () => {
     const signal = live.current?.signal;
     try {
-      let value: ShareLink[];
-      let asked: number;
-      do {
-        asked = writes.current;
-        value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
-        if (signal?.aborted) return;
-      } while (asked !== writes.current);
-      setLinks(value);
-      setListFailed(false);
+      await reread();
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof SignedOut) return onSignedOut?.();
       setListFailed(true);
     }
-  }, [key, onSignedOut]);
+  }, [reread, onSignedOut]);
 
   useEffect(() => {
     live.current = new AbortController();
@@ -93,7 +109,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
     setCreating(true);
     setProblem(null);
     try {
-      const value = await sessionShareApi.create(session, days);
+      const value = await sessionShareApi.create(session, days, AbortSignal.timeout(CREATE_MS));
       if (signal?.aborted) return;
       writes.current += 1;
       setCreated({ id: value.share.id, url: value.url, expiresAt: value.share.expiresAt });
@@ -106,7 +122,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
       // The answer can be lost after the link was made, so show what exists.
       if (found.unsure) void load();
     } finally {
-      if (!signal?.aborted) setCreating(false);
+      setCreating(false);
     }
   }
 
@@ -181,6 +197,10 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
                 key={link.id}
                 link={link}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
+                stillWorks={async () => {
+                  writes.current += 1;
+                  return (await reread()).some((row) => row.id === link.id && row.status === "active");
+                }}
                 onRevoked={() => {
                   writes.current += 1;
                   // Another link's URL stays: it can't be shown again.
@@ -223,15 +243,18 @@ function usage({ openCount, savedBy }: ShareLink) {
 function LinkRow({
   link,
   revoke,
+  stillWorks,
   onRevoked,
   onSignedOut,
 }: {
   link: ShareLink;
   revoke: () => Promise<void>;
+  /** Reads the links again, for a revoke whose answer was an error. */
+  stillWorks: () => Promise<boolean>;
   onRevoked: () => void;
   onSignedOut?: () => void;
 }) {
-  const [step, setStep] = useState<"idle" | "confirm" | "busy" | "failed">("idle");
+  const [step, setStep] = useState<"idle" | "confirm" | "busy" | "failed" | "unsure">("idle");
   async function submit() {
     if (step === "busy") return;
     setStep("busy");
@@ -240,7 +263,14 @@ function LinkRow({
       onRevoked();
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut?.();
-      setStep("failed");
+      // It may have been revoked all the same, so the list decides.
+      try {
+        if (await stillWorks()) setStep("failed");
+        else onRevoked();
+      } catch (failure) {
+        if (failure instanceof SignedOut) return onSignedOut?.();
+        setStep("unsure");
+      }
     }
   }
   return (
@@ -263,9 +293,11 @@ function LinkRow({
       </div>
       {step !== "idle" && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role={step === "failed" ? "alert" : undefined} className="text-xs">
+          <p role={step === "failed" || step === "unsure" ? "alert" : undefined} className="text-xs">
             {step === "failed"
-              ? "Couldn’t revoke the link. Please try again."
+              ? "Couldn’t revoke the link. It still works. Please try again."
+              : step === "unsure"
+                ? "Couldn’t confirm that the link stopped working. Please try again."
               : "The link stops working, also for people who saved it."}
           </p>
           <span className="flex gap-1">

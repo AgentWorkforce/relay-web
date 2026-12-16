@@ -247,7 +247,7 @@ export function SessionsPage({
         </div>
       </WorkspaceViewSlot>
       <WorkspaceViewSlot name="toolbar">
-        <nav className="flex items-center gap-1" aria-label="Sessions views">
+        <nav className="flex min-w-0 items-center gap-1 max-md:overflow-x-auto" aria-label="Sessions views">
           <a
             href={listHref(query, "sessions")}
             onClick={onLinkClick}
@@ -277,9 +277,10 @@ export function SessionsPage({
               href={listHref("", "shared")}
               onClick={onLinkClick}
               aria-current={tab === "shared" ? "page" : undefined}
+              aria-label="Shared with me"
               className={buttonClass(tab === "shared" ? "secondary" : "ghost", "sm")}
             >
-              Shared with me
+              Shared<span className="max-md:hidden">with me</span>
             </a>
           )}
           {sessionVisualizationsEnabled() && (

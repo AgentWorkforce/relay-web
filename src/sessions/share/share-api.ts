@@ -97,10 +97,11 @@ export const sessionShareApi = {
     (await ownLinks(workspaceId, `?${new URLSearchParams({ sessionId })}`, signal)).filter(
       (link) => link.sessionId === sessionId && link.source === source,
     ),
-  create: ({ workspaceId, sessionId, source }: Session, days: ShareDays) =>
+  create: ({ workspaceId, sessionId, source }: Session, days: ShareDays, signal?: AbortSignal) =>
     request(owned(workspaceId), z.object({ url: z.url(), share: linkSchema }), {
       method: "POST",
       body: { sessionId, source, expiresInDays: days },
+      signal,
     }),
   revoke: async (workspaceId: string, shareId: string): Promise<void> => {
     await request(`${owned(workspaceId)}/${enc(shareId)}`, null, { method: "DELETE" });

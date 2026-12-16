@@ -122,7 +122,10 @@ function SharedRow({
               {step === "idle" ? (
                 <>
                   {harnessName(row.source)}
-                  <span className="md:hidden"> · {by} · {access(row)}</span>
+                  <span className="md:hidden"> · {by}</span>
+                  <span className="block md:hidden">
+                    Shared {shortDate(row.sharedAt)} · {access(row)}
+                  </span>
                 </>
               ) : (
                 "You’ll need the link to add it again."

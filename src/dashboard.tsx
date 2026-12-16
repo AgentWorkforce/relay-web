@@ -14,6 +14,7 @@ import styles from "./sessions/sessions.module.css";
 import "./sessions/sessions.css";
 import { loginHref, sessionVisualizationsEnabled } from "./app-path";
 import { analytics } from "./analytics";
+import { useProductCapabilities } from "./features/product-capabilities";
 
 // The transcript renderer (Markdown, diff parsing) loads with the first session opened.
 const SessionView = lazy(() =>
@@ -41,7 +42,9 @@ function useRoute(): SessionRoute {
 function NoWorkspace() {
   const landing = useSharedLanding(true);
   const shares = useSharesEnabled();
-  return landing ? (
+  // The capability check answers or gives up within seconds.
+  const checking = useProductCapabilities().status === "loading";
+  return landing || checking ? (
     <SessionsSkeleton />
   ) : (
     <div className="flex flex-col items-start gap-3">

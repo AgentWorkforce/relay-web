@@ -9,6 +9,7 @@ import { ProductCapabilitiesProvider } from "../../features/product-capabilities
 import fixture from "../analysis/analysis.fixture.json";
 import { citedEvidence, decodeAnalysis } from "../analysis/contract";
 import { checkShareContract } from "./contract-check";
+import { externalHref } from "../Transcript";
 import { createProblem } from "./share-api";
 import { resetSharedLanding } from "./use-shares";
 
@@ -33,21 +34,31 @@ const saved = (id: string, extra: object = {}) => ({
   sharedAt: "2026-12-10T10:00:00Z", savedAt: "2026-12-10T11:00:00Z", expiresAt: "2026-12-20T10:00:00Z", status: "active", ...extra,
 });
 const summary = (text: string) => ({ status: "ready", summary: text, model: "synthetic", builtAt: "2026-12-07T12:00:00Z" });
-const page = (extra: object = {}) => ({ events, members: [], nextCursor: null, error: false, ...extra });
+const page = (extra: object = {}) => ({ events, nextCursor: null, error: false, ...extra });
 const events = [
-  { eventId: "e1", source: "claude", ts: "2026-12-07T10:00:00Z", kind: "prompt", actorName: "Maya Chen", userId: "owner-1", content: "Fix it <img src=x onerror=alert(1)>" },
+  { eventId: "e1", source: "claude", ts: "2026-12-07T10:00:00Z", kind: "prompt", content: "Fix it <img src=x onerror=alert(1)>" },
   { eventId: "e2", source: "claude", ts: "2026-12-07T10:05:00Z", kind: "assistant", content: "Fixed." },
 ];
+/** The analysis as Control narrows it for a share: nothing about other sessions. */
+const narrowed = (() => {
+  const result = structuredClone(fixture);
+  const drop = (value: object, keys: string[]) => keys.forEach((key) => Reflect.deleteProperty(value, key));
+  drop(result.analysis.evidence, ["sourceStamp", "relatedSessionIds", "diagnostics"]);
+  for (const item of result.analysis.evidence.references) drop(item, ["source", "sessionId", "locator"]);
+  return result;
+})();
 const content = (extra: object = {}) => ({
   received: saved(SH1),
   shortSummary: summary("Duplicates are ignored."),
   longSummary: summary("A longer account."),
-  analysis: { status: "ready", result: fixture },
+  analysis: { status: "ready", result: narrowed },
   ...extra,
 });
 
+/** The list's marker, not the tab, whose phone label is the same word. */
+const MARKER = { selector: ":not(a)" };
 const UNAVAILABLE = { status: 503, body: { error: "session_shares_unavailable" } };
-type Answer = { status?: number; body?: unknown; after?: Promise<void> };
+type Answer = { status?: number; body?: unknown; headers?: Record<string, string>; after?: Promise<void> };
 const mismatches: string[] = [];
 const calls: { method: string; path: string; body: unknown }[] = [];
 
@@ -82,7 +93,7 @@ function serve(routes: Record<string, Answer | (() => Answer)> = {}, enabled = t
     } catch (error) {
       mismatches.push((error as Error).message);
     }
-    return answer.status === 204 ? new Response(null, { status: 204 }) : Response.json(answer.body ?? {}, { status: answer.status ?? 200 });
+    return answer.status === 204 ? new Response(null, { status: 204 }) : Response.json(answer.body ?? {}, { status: answer.status ?? 200, headers: answer.headers });
   }));
 }
 
@@ -119,8 +130,8 @@ it("offers nothing and asks nothing while the server has no session shares", asy
   serve({}, false);
   const { unmount } = open("/dashboard/");
   await screen.findByText("Move assets to the edge");
-  expect(screen.queryByText("Shared with me")).toBeNull();
-  expect(screen.queryByText("Shared")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Shared with me" })).toBeNull();
+  expect(screen.queryByText("Shared", MARKER)).toBeNull();
   unmount();
   open("/dashboard/?session=s1&source=codex");
   await screen.findByText("Fixed.");
@@ -214,7 +225,7 @@ it("keeps a link listed when revoking it fails", async () => {
   const panel = await openPanel();
   fireEvent.click(await within(panel).findByRole("button", { name: /^Revoke the link/ }));
   fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Couldn’t revoke");
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Couldn’t revoke the link. It still works.");
   expect(within(panel).getByRole("region", { name: "Active links" })).toBeInTheDocument();
 });
 
@@ -242,12 +253,12 @@ it("reads the links again when the create answer is lost, as a link may exist", 
 it("marks sessions with a working link, and lists without marks when that read fails", async () => {
   serve();
   const { unmount } = open("/dashboard/");
-  expect(await screen.findByText("Shared")).toBeInTheDocument();
+  expect(await screen.findByText("Shared", MARKER)).toBeInTheDocument();
   unmount();
   serve({ [`GET ${MINE}`]: UNAVAILABLE });
   open("/dashboard/");
   await screen.findByText("Move assets to the edge");
-  expect(screen.queryByText("Shared")).toBeNull();
+  expect(screen.queryByText("Shared", MARKER)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -258,6 +269,7 @@ it("lists sessions shared with me inside Sessions, with who, agent, date and sta
   expect(rows).toHaveLength(3);
   expect(rows[1]).toHaveTextContent("Claude Code");
   expect(rows[1]).toHaveTextContent("Maya Chen");
+  expect(rows[1]).toHaveTextContent(/Shared Dec 10 · /);
   expect(rows[2]).toHaveTextContent("Revoked");
   expect(within(rows[1]!).getByRole("link")).toHaveAttribute("href", `/shared/${SH1}`);
 });
@@ -323,14 +335,12 @@ it("shows the saved analysis and the excerpts it cites", async () => {
   expect(within(await screen.findByRole("dialog", { name: "Evidence" })).getByText("User message")).toBeInTheDocument();
 });
 
-it("never shows excerpts an analysis cites from another session", async () => {
-  const other = structuredClone(fixture);
-  other.analysis.evidence.references[0]!.sessionId = "someone-elses";
-  serve({ [`GET ${RECEIVED}/${SH1}`]: { body: content({ analysis: { status: "ready", result: other } }) } });
-  open(`/dashboard/shared/${SH1}`);
-  fireEvent.click(await screen.findByRole("button", { name: "Analysis" }));
-  expect(screen.getByRole("heading", { name: "Requested work" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Evidence/ })).toBeNull();
+it("never cites an excerpt that names another session", () => {
+  const { analysis } = decodeAnalysis(fixture)!;
+  const own = analysis.evidence.references[0]!;
+  expect(citedEvidence(analysis, [own.id])).toHaveLength(1);
+  own.sessionId = "someone-elses";
+  expect(citedEvidence(analysis, [own.id])).toEqual([]);
 });
 
 it.each([
@@ -378,7 +388,7 @@ it("takes the session off screen when the share ends while it is open", async ()
 });
 
 it.each([
-  ["partial", { body: page({ incomplete: { reason: "session_partial" } }) }, /still uploading/],
+  ["partial", { body: page(), headers: { "X-Sessions-Read-Incomplete": "session_partial" } }, /still uploading/],
   ["empty", { body: page({ events: [] }) }, /No messages were recorded/],
   ["failed", UNAVAILABLE, /Couldn’t load the transcript/],
 ])("keeps the page when the transcript is %s", async (_name, answer, text) => {
@@ -514,4 +524,145 @@ it("reads an analysis whose evidence carries no session ids, and cites it", () =
   const narrowed = JSON.parse(JSON.stringify(fixture, (key, value) => (ids.includes(key) ? undefined : value)));
   const decoded = decodeAnalysis(narrowed)!;
   expect(citedEvidence(decoded.analysis, [fixture.analysis.evidence.references[0]!.id])).toHaveLength(1);
+});
+
+it("shows an error after a revoke as revoked when the list says it was", async () => {
+  let revoked = false;
+  serve({
+    [`DELETE ${MINE}/${L1}`]: () => { revoked = true; throw new TypeError("network"); },
+    [`GET ${MINE}`]: () => ({ body: { shares: [link(L1, revoked ? { status: "revoked" } : {})] } }),
+  });
+  const panel = await openPanel();
+  fireEvent.click(await within(panel).findByRole("button", { name: /^Revoke the link/ }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+  expect(await within(panel).findByText("1 ended link")).toBeInTheDocument();
+  expect(within(panel).queryByRole("alert")).toBeNull();
+});
+
+it("says it can't tell when a revoke fails and the links can't be read again", async () => {
+  let reads = 0;
+  serve({
+    [`DELETE ${MINE}/${L1}`]: UNAVAILABLE,
+    [`GET ${MINE}`]: () => ((reads += 1) === 1 ? { body: { shares: [link(L1)] } } : UNAVAILABLE),
+  });
+  const panel = await openPanel();
+  fireEvent.click(await within(panel).findByRole("button", { name: /^Revoke the link/ }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Revoke" }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Couldn’t confirm that the link stopped working");
+});
+
+it("stays open while a link is being made, so its one-time URL is seen", async () => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => { release = resolve; });
+  serve({ [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: link(L9, { openCount: 0, lastOpenedAt: null, savedBy: [] }) }, after } });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  expect(within(panel).getByRole("button", { name: "Close" })).toBeDisabled();
+  fireEvent(panel, new Event("cancel", { cancelable: true }));
+  (panel as HTMLDialogElement).close();
+  fireEvent(panel, new Event("close"));
+  expect(panel).toHaveAttribute("open");
+  await act(async () => release());
+  expect(await within(panel).findByLabelText("Share link")).toHaveValue(URL_ONCE);
+  fireEvent(panel, new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("shows no setup message while it is still asking what the server offers", async () => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => { release = resolve; });
+  serve({
+    "GET /auth/session": noWorkspace,
+    "GET /v1/capabilities": { body: { capabilities: { flows: false, chief: false, relayfile: false, session_shares: true } }, after },
+  });
+  open("/dashboard/");
+  await waitFor(() => expect(calls.some((call) => call.path === "/auth/session")).toBe(true));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(screen.queryByText(/don’t have a workspace/)).toBeNull();
+  await act(async () => release());
+  expect(await screen.findByText("Shared by Maya Chen")).toBeInTheDocument();
+});
+
+it("turns links into this dashboard into text, and keeps links to other sites", async () => {
+  const here = window.location.origin;
+  const text = [
+    "[one](/dashboard/?session=x)", `[two](${here}/dashboard/)`, "[three](?session=x)", "[four](//example.com/a)",
+    "[five](mailto:a@example.com)", "[six](#cell-1)", `[seven](${here.toUpperCase()}/x)`, "[out](https://example.com/a)",
+  ].join(" ");
+  serve({ [`GET ${RECEIVED}/${SH1}/events`]: { body: page({ events: [{ ...events[0], content: text }, { ...events[1], content: text }] }) } });
+  open(`/dashboard/shared/${SH1}`);
+  const transcript = await screen.findByRole("region", { name: "Conversation" });
+  const out = await within(transcript).findAllByRole("link", { name: "out" });
+  expect(out).toHaveLength(2);
+  expect(out[0]).toHaveAttribute("href", "https://example.com/a");
+  expect(out[0]).toHaveAttribute("rel", "noreferrer noopener nofollow");
+  expect(within(transcript).getAllByText("one")).toHaveLength(2);
+  for (const name of ["one", "two", "three", "four", "five", "six", "seven"])
+    expect(within(transcript).queryByRole("link", { name })).toBeNull();
+});
+
+it("reads a link the way the browser will open it", () => {
+  expect(externalHref("https:/dashboard/?session=x")).toBe("https://dashboard/?session=x");
+  expect(externalHref("javascript:alert(1)")).toBeNull();
+  expect(externalHref("/\\example.com")).toBeNull();
+});
+
+/** Opens the share, then answers every later check with `later`. */
+async function openThen(later: Answer | (() => Answer), first: object = {}) {
+  let asked = 0;
+  serve({
+    [`GET ${RECEIVED}/${SH1}`]: () =>
+      (asked += 1) === 1 ? { body: content(first) } : typeof later === "function" ? later() : later,
+  });
+  open(`/dashboard/shared/${SH1}`);
+  await screen.findByText("Fixed.");
+  return () => asked;
+}
+const focus = () => act(async () => { window.dispatchEvent(new Event("focus")); });
+
+it.each([
+  ["revoked", 410, "share_revoked", "This session is no longer shared"],
+  ["expired", 410, "share_expired", "This link has expired"],
+  ["another account's", 404, "not_found", "Shared session not found"],
+])("clears the open session on coming back when it is %s", async (_name, status, error, title) => {
+  await openThen({ status, body: { error } });
+  await focus();
+  expect(await screen.findByText(title)).toBeInTheDocument();
+  expect(screen.queryByText("Fixed.")).toBeNull();
+  expect(screen.queryByText("Duplicates are ignored.")).toBeNull();
+});
+
+it("clears the open session when the sign-in has ended", async () => {
+  await openThen({ status: 401, body: { error: "unauthorized" } });
+  await focus();
+  expect(await screen.findByText("Taking you to sign in…")).toBeInTheDocument();
+  expect(screen.queryByText("Fixed.")).toBeNull();
+});
+
+it("keeps the open session when a check fails for another reason", async () => {
+  // Not ended by its own clock either, so the failure decides nothing.
+  const asked = await openThen(UNAVAILABLE, { received: saved(SH1, { expiresAt: new Date(Date.now() + 86_400_000).toISOString() }) });
+  await focus();
+  await waitFor(() => expect(asked()).toBe(2));
+  await act(async () => undefined);
+  expect(screen.getByText("Fixed.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each([
+  ["every minute while in view", 86_400_000, 60_000],
+  ["when the share is due to end", 5_000, 5_000],
+])("checks access %s", async (_name, left, wait) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const asked = await openThen({ status: 410, body: { error: "share_expired" } }, {
+      received: saved(SH1, { expiresAt: new Date(Date.now() + left).toISOString() }),
+    });
+    expect(asked()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(wait));
+    expect(await screen.findByText("This link has expired")).toBeInTheDocument();
+    expect(screen.queryByText("Fixed.")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

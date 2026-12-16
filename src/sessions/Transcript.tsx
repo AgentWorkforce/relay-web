@@ -2,7 +2,7 @@
 // prompts and replies as messages, agent tool activity in collapsible
 // groups ("Ran", "Explored", "Edited" with diffs, "Called", plans, web), and
 // stable `#message-<id>` / `#cell-<id>` anchors for citations.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ChevronRight, UserRound } from "lucide-react";
@@ -102,6 +102,36 @@ function Output({ text, empty }: { text: string | null; empty?: string }) {
   );
 }
 
+/**
+ * True while showing somebody else's session: its text must not produce a
+ * link into the reader's own dashboard.
+ */
+const ForeignText = createContext(false);
+
+/** An absolute http(s) link to another site, as the browser will open it. */
+export function externalHref(href: string | undefined): string | null {
+  if (!href) return null;
+  try {
+    // Without a base, so a relative link has no URL and stays text. The parsed
+    // form is used because "https:/x" is relative to an https page as written.
+    const url = new URL(href);
+    return /^https?:$/.test(url.protocol) && url.host !== window.location.host ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function MessageLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const foreign = useContext(ForeignText);
+  const target = foreign ? externalHref(href) : href;
+  if (foreign && !target) return <span>{children}</span>;
+  return (
+    <a href={target ?? undefined} target="_blank" rel={foreign ? "noreferrer noopener nofollow" : "noreferrer noopener"}>
+      {children}
+    </a>
+  );
+}
+
 /** Transcript Markdown as text: never raw HTML or remote images. */
 export function MessageBody({ content }: { content: string }) {
   return (
@@ -110,11 +140,7 @@ export function MessageBody({ content }: { content: string }) {
         remarkPlugins={[remarkGfm]}
         skipHtml
         components={{
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noreferrer noopener">
-              {children}
-            </a>
-          ),
+          a: ({ href, children }) => <MessageLink href={href}>{children}</MessageLink>,
           img: ({ alt }) => (
             <span className="dim">[Image{alt ? `: ${alt}` : ""}]</span>
           ),
@@ -588,12 +614,15 @@ export function Transcript({
   events,
   members,
   source,
+  foreign = false,
   onCite = () => {},
 }: {
   cells: TranscriptCell[];
   events: ReplayEvent[];
   members: Member[];
   source: string;
+  /** Somebody else's session: no links into this dashboard from its text. */
+  foreign?: boolean;
   onCite?: (anchor: string) => void;
 }) {
   const byId = new Map(events.map((event) => [event.eventId, event]));
@@ -601,6 +630,7 @@ export function Transcript({
   if (!groups.length)
     return <p className="dim">No transcript recorded for this session yet.</p>;
   return (
+    <ForeignText value={foreign}>
     <ol className="transcript">
       {groups.map((group) => {
         const cell = group[0]!;
@@ -633,5 +663,6 @@ export function Transcript({
         );
       })}
     </ol>
+    </ForeignText>
   );
 }

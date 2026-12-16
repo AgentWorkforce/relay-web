@@ -8,11 +8,14 @@ import { Button } from "./ui";
 export function Dialog({
   title,
   onClose,
+  busy = false,
   children,
   className,
 }: {
   title: string;
   onClose: () => void;
+  /** Stays open while true, for an answer that can't be shown again. */
+  busy?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -35,7 +38,13 @@ export function Dialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!busy) onClose();
+      }}
+      // A browser may close on a repeated Escape without asking first.
+      onClose={() => {
+        if (dialog.current?.open) return;
+        if (busy) dialog.current?.showModal();
+        else onClose();
       }}
       className={cn(
         "m-auto max-h-[min(720px,calc(100dvh-32px))] w-[calc(100vw-32px)] max-w-[460px] overflow-y-auto rounded-xl border border-border bg-popover p-0 text-sm text-popover-foreground shadow-[0_24px_60px_-32px_var(--shadow-color)] backdrop:bg-[var(--overlay)]",
@@ -44,7 +53,7 @@ export function Dialog({
     >
       <div className="flex items-center justify-between gap-3 px-5 pt-4">
         <h2 id={titleId} className="text-[15px] font-semibold">{title}</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-2" onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-2" disabled={busy} onClick={onClose}>
           <X aria-hidden="true" />
         </Button>
       </div>
