@@ -125,12 +125,6 @@ body {
   color: var(--ar-faint);
   font-size: var(--dk-text-xs);
 }
-.dk-side-count {
-  margin-left: auto;
-  color: var(--ar-faint);
-  font-size: var(--dk-text-xs);
-  font-variant-numeric: tabular-nums;
-}
 .dk-side-empty {
   margin: var(--dk-space-1) var(--dk-space-2);
   color: var(--ar-faint);

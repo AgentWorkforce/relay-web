@@ -45,7 +45,6 @@ import {
 } from "./SettingsPage";
 import { MessageDialog } from "./MessageDialog";
 import { InboxPage } from "./InboxPage";
-import { usePending } from "./inbox";
 import { SessionRequest } from "./SessionRequest";
 
 type Route =
@@ -253,13 +252,11 @@ export function DesktopApp() {
     }),
     [sessions],
   );
-  const mine = sessions.filter((s) => s.owner === ME && !s.hidden);
-  // What agents wait on you for: the same requests the Inbox lists and sessions show
-  const pending = usePending();
   const nav: ShellNavItem[] = [
     { label: "Orchestrator", icon: Waypoints },
-    { label: "Inbox", icon: Inbox, count: pending.length || undefined },
-    { label: "Sessions", icon: ListTree, count: mine.length },
+    // No counts beside the items: the sidebar stays a plain list of places
+    { label: "Inbox", icon: Inbox },
+    { label: "Sessions", icon: ListTree },
   ];
   const active =
     route.page === "orchestrator" ? "Orchestrator" : route.page === "inbox" ? "Inbox" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
@@ -581,7 +578,6 @@ function Sidebar({
   const [openMachines, setOpenMachines] = useState(true);
   const [openViews, setOpenViews] = useState(true);
   const here = route.page === "sessions";
-  const counts = useMemo(() => Object.fromEntries(MACHINES.map((m) => [m.id, sessions.filter((s) => s.machine === m.id && !s.hidden).length])), [sessions]);
   return (
     <>
       <div className="ui-as-side__group tm-nav">
@@ -606,7 +602,6 @@ function Sidebar({
                   {m.name}
                 </span>
                 {m.here && <span className="dk-here">This Mac</span>}
-                <span className="dk-side-count">{counts[m.id]}</span>
               </button>
             );
           })}
