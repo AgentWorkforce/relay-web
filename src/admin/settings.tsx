@@ -361,6 +361,8 @@ export function Settings(props: {
                     canManage={manage}
                   />
                   <MembersSection
+                    key={context.currentWorkspace.id}
+                    workspaceId={context.currentWorkspace.id}
                     organizationId={context.currentOrganization.id}
                     organizationName={context.currentOrganization.name}
                     viewerRole={context.currentOrganization.role}
