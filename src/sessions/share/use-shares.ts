@@ -17,10 +17,10 @@ export function useSharedSessions(workspaceId: string, reload: number): Readonly
   const enabled = useSharesEnabled();
   const { data } = useLoad(
     enabled ? JSON.stringify([workspaceId, reload]) : null,
-    (signal) => sessionShareApi.sharedSessions(workspaceId, signal),
+    (signal) => sessionShareApi.all(workspaceId, signal),
     { keepPrevious: true },
   );
-  return useMemo(() => (data ? new Set(data.map(sessionKey)) : NONE), [data]);
+  return useMemo(() => (data ? new Set(data.filter((link) => link.status === "active").map(sessionKey)) : NONE), [data]);
 }
 
 // Once per page load: going back to Sessions afterwards shows Sessions.
@@ -38,8 +38,8 @@ export const resetSharedLanding = () => {
 export function useSharedLanding(empty: boolean): boolean {
   const enabled = useSharesEnabled();
   const asking = empty && enabled && !landed;
-  const { data, loading } = useLoad(asking ? "landing" : null, (signal) => sessionShareApi.saved(null, signal));
-  const active = data?.rows.filter((share) => share.status === "active") ?? [];
+  const { data, loading } = useLoad(asking ? "landing" : null, (signal) => sessionShareApi.received(signal));
+  const active = data?.filter((share) => share.status === "active") ?? [];
   const target = active.length === 1 ? sharedHref(active[0]!.id) : active.length ? listHref("", "shared") : null;
   useEffect(() => {
     if (!asking || loading) return;

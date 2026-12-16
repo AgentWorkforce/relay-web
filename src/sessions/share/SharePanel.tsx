@@ -11,6 +11,7 @@ import { shortDate } from "../data";
 import { ToggleGroup, ToggleGroupItem } from "../visualizations/view-toggle";
 import {
   agentMessage,
+  createProblem,
   sessionShareApi,
   SHARE_DAYS,
   type ShareDays,
@@ -87,14 +88,15 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
     try {
       const value = await sessionShareApi.create(session, days);
       if (signal?.aborted) return;
-      setCreated({ url: value.url, expiresAt: value.link.expiresAt });
-      setLinks((rows) => [value.link, ...(rows ?? [])]);
+      setCreated({ url: value.url, expiresAt: value.share.expiresAt });
+      setLinks((rows) => [value.share, ...(rows ?? [])]);
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof SignedOut) return onSignedOut?.();
-      // The answer may be lost after the link was made, so show what exists.
-      setProblem("Couldn’t create the link. Please try again.");
-      void load();
+      const found = createProblem(error);
+      setProblem(found.text);
+      // The answer can be lost after the link was made, so show what exists.
+      if (found.unsure) void load();
     } finally {
       if (!signal?.aborted) setCreating(false);
     }
@@ -170,7 +172,7 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
               <LinkRow
                 key={link.id}
                 link={link}
-                revoke={() => sessionShareApi.revoke(session, link.id)}
+                revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 onRevoked={() => {
                   setCreated(null);
                   setLinks((rows) =>
@@ -202,10 +204,10 @@ function SharePanel({ workspaceId, sessionId, source, onSignedOut }: Props) {
   );
 }
 
-function usage(link: ShareLink) {
+function usage({ openCount, savedBy }: ShareLink) {
   const opens =
-    link.opens === 0 ? "Not opened yet" : `Opened ${link.opens} ${link.opens === 1 ? "time" : "times"}`;
-  return link.savedBy.length ? `${opens} · Saved by ${link.savedBy.join(", ")}` : opens;
+    openCount === 0 ? "Not opened yet" : `Opened by ${openCount} ${openCount === 1 ? "person" : "people"}`;
+  return savedBy.length ? `${opens} · Saved by ${savedBy.map((person) => person.name || "someone").join(", ")}` : opens;
 }
 
 function LinkRow({

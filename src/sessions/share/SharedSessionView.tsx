@@ -19,7 +19,7 @@ import {
 import { WorkspaceViewSlot } from "../../shell/view-slots";
 import { AnalysisContent } from "../analysis/AnalysisContent";
 import { decodeAnalysis } from "../analysis/contract";
-import { dateTime, harnessName, recordedHandle } from "../data";
+import { dateTime, harnessName } from "../data";
 import { HarnessIcon } from "../harness-icon";
 import { buildTranscript } from "../model/transcript-cells";
 import { mergeReplay } from "../model/replay-model";
@@ -32,10 +32,11 @@ import { ToggleGroup, ToggleGroupItem } from "../visualizations/view-toggle";
 import {
   sessionShareApi,
   shareProblem,
-  type Recorded,
+  type ShareAnalysis,
   type SharedContent,
-  type SharedPage,
+  type SharedEvents,
   type ShareProblem,
+  type ShareSummary,
 } from "./share-api";
 
 export function SharedSessionView({ shareId, onSignedOut }: { shareId: string; onSignedOut: () => void }) {
@@ -126,21 +127,20 @@ function SharedSession({
   onSignedOut: () => void;
   onEnded: (problem: ShareProblem) => void;
 }) {
-  const { share } = content;
+  const share = content.received;
   const [view, setView] = useState("conversation");
-  const agent = recordedHandle(share.agentName);
   return (
     <>
       <header className="session-heading flex flex-col gap-2 border-b border-border px-5 py-4 md:px-9">
-        <h1 className="line-clamp-2 text-xl font-semibold leading-8 tracking-tight" title={share.title ?? undefined}>
-          {share.title ?? "Untitled session"}
+        <h1 className="line-clamp-2 text-xl font-semibold leading-8 tracking-tight" title={share.title || undefined}>
+          {share.title || "Untitled session"}
         </h1>
         <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span className="flex items-center gap-2">
             <HarnessIcon source={share.source} className="size-4" fallback={false} />
-            {[harnessName(share.source), agent].filter(Boolean).join(" · ")}
+            {harnessName(share.source)}
           </span>
-          <span className="break-words">Shared by {share.sharedBy}</span>
+          <span className="break-words">Shared by {share.sharedBy.name || "someone"}</span>
           <span>
             Access ends <time dateTime={share.expiresAt}>{dateTime(share.expiresAt)}</time>
           </span>
@@ -166,9 +166,9 @@ function SharedSession({
   );
 }
 
-function Summary({ short, long }: { short: Recorded<string>; long: Recorded<string> }) {
-  const brief = short.status === "ready" ? short.value : null;
-  const full = long.status === "ready" ? long.value : null;
+function Summary({ short, long }: { short: ShareSummary; long: ShareSummary }) {
+  const brief = short.status === "ready" ? short.summary : null;
+  const full = long.status === "ready" ? long.summary : null;
   return (
     <section aria-label="Summary" className="flex flex-col gap-1.5">
       <h2 className="text-xs font-medium text-muted-foreground">Summary</h2>
@@ -195,9 +195,9 @@ const Quiet = ({ children }: { children: ReactNode }) => (
   <p role="status" className="text-sm text-muted-foreground">{children}</p>
 );
 
-function Analysis({ analysis }: { analysis: Recorded<unknown> }) {
+function Analysis({ analysis }: { analysis: ShareAnalysis }) {
   const result = useMemo(
-    () => (analysis.status === "ready" ? decodeAnalysis(analysis.value) : null),
+    () => (analysis.status === "ready" ? decodeAnalysis(analysis.result) : null),
     [analysis],
   );
   if (result) return <AnalysisContent result={result} />;
@@ -225,8 +225,8 @@ function Conversation({
 }) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([shareId, attempt]);
-  const first = useLoad<SharedPage>(key, (signal) => sessionShareApi.transcript(shareId, null, signal));
-  const [later, setLater] = useState<{ key: string; pages: SharedPage[] } | null>(null);
+  const first = useLoad<SharedEvents>(key, (signal) => sessionShareApi.events(shareId, null, signal));
+  const [later, setLater] = useState<{ key: string; pages: SharedEvents[] } | null>(null);
   const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
   /** True when the failure is this read's alone, so it can be retried here. */
   const failed = useCallback(
@@ -249,7 +249,7 @@ function Conversation({
     [first.data, later, key],
   );
   const { replay, cells } = useMemo(() => {
-    const rows = mergeReplay(pages.flatMap((page) => page.events), pages.flatMap((page) => page.turns));
+    const rows = mergeReplay(pages.flatMap((page) => page.events), []);
     return { replay: rows, cells: withRecordedFileEdits(buildTranscript(collapseHistoryCopies(rows)), rows) };
   }, [pages]);
   const cursor = pages.at(-1)?.nextCursor ?? null;
@@ -258,7 +258,7 @@ function Conversation({
     if (!cursor || more === "busy") return;
     setMore("busy");
     try {
-      const page = await sessionShareApi.transcript(shareId, cursor);
+      const page = await sessionShareApi.events(shareId, cursor, new AbortController().signal);
       setLater((value) => ({ key, pages: [...(value?.key === key ? value.pages : []), page] }));
       setMore("idle");
     } catch (error) {
@@ -282,15 +282,14 @@ function Conversation({
     );
   return (
     <>
-      {pages.some((page) => page.partial) && (
+      {pages.some((page) => page.incomplete) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
           <Quiet>Part of this session is still uploading. Some messages may be missing.</Quiet>
           <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>Reload</Button>
         </div>
       )}
       {replay.length ? (
-        // Names come with the events; a reader never gets the owner's member list.
-        <Transcript cells={cells} events={replay} members={[]} source={source} />
+        <Transcript cells={cells} events={replay} members={pages[0]!.members} source={source} />
       ) : (
         !cursor && <Quiet>No messages were recorded in this session.</Quiet>
       )}

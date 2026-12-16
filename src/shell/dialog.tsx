@@ -1,5 +1,5 @@
 // A small modal on the native <dialog>: the browser supplies the top layer,
-// the inert background, Escape and returning focus to the opener.
+// the inert background and Escape.
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "./cn";
@@ -20,8 +20,14 @@ export function Dialog({
   const titleId = useId();
   useEffect(() => {
     const element = dialog.current!;
+    // The browser returns focus only when a dialog closes while still in the
+    // page; here it closes by unmounting, so that is done by hand.
+    const opener = document.activeElement;
     if (!element.open) element.showModal();
-    return () => element.close();
+    return () => {
+      element.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
   }, []);
   return (
     <dialog
