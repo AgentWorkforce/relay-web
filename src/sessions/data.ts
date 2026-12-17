@@ -292,7 +292,7 @@ const isLocalPath = (value: string) =>
 export function shortProject(value: string): string {
   const path = normalizePath(value);
   const remote =
-    /^(?:https?:\/\/|git@)[^/:]+[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(path) ??
+    /^(?:https?:\/\/|ssh:\/\/(?:[^/@]+@)?|git@)[^/:]+(?::\d+)?[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(path) ??
     /^(?:github|gitlab|bitbucket)\.(?:com|org)\/([^/]+\/[^/]+?)(?:\.git)?$/i.exec(
       path,
     );

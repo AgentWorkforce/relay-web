@@ -1199,7 +1199,7 @@ function SessionList({
                       // A search or filter found nothing; it is not a first run.
                       <div className="flex flex-col items-center gap-3">
                         <p>
-                          {!rows.length && filters.agent && parseSessionQuery(liveQuery).filters.every((filter) => filter.field === "agent")
+                          {!cursor && !rows.length && filters.agent && parseSessionQuery(liveQuery).filters.every((filter) => filter.field === "agent")
                             ? `No sessions found for @${filters.agent}.`
                             : cursor
                               ? "No matching sessions in the loaded results. Load older sessions to keep searching."

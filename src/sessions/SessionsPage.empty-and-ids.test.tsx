@@ -83,6 +83,19 @@ it("allows continuation of an empty directory page instead of showing first-run 
   expect(await screen.findByRole("link", { name: /acc-doc-poc-1320/ })).toBeVisible();
 });
 
+it("keeps searching an agent's empty cursor page before declaring no sessions", async () => {
+  const calls = route(url => Response.json(url.searchParams.has("cursor")
+    ? { ...empty, items: [{ ...untitled, title: "Builder history" }] }
+    : { ...empty, nextCursor: "agent-next" }));
+  show("@builder");
+  expect(await screen.findByText(/No matching sessions in the loaded results/)).toBeVisible();
+  expect(screen.queryByText("No sessions found for @builder.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Older sessions" }));
+  expect(await screen.findByRole("link", { name: "Builder history" })).toBeVisible();
+  expect(calls.at(-1)!.searchParams.get("agent")).toBe("builder");
+  expect(calls.at(-1)!.searchParams.get("cursor")).toBe("agent-next");
+});
+
 it("distinguishes untitled Codex sessions created within the same UUIDv7 time prefix", async () => {
   const ids = ["01a27f01-91a6-7171-b609-7f9927622ad8", "01a27f01-8c01-7d03-95ed-592ae3e83d0f"];
   route(() => Response.json({ ...empty, items: ids.map(sessionId => ({ ...untitled, sessionId })) }));
