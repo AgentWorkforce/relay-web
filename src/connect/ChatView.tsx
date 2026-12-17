@@ -45,6 +45,25 @@ function useChat(connectId: string, onSignedOut: () => void) {
     setLoaded((value) => value && { chat: { ...value.chat, task: "", saved: false }, messages: [] });
     reload();
   }, [reload]);
+  /** Control has confirmed it: the link is closed now, whatever the next read brings. */
+  const guestRemoved = useCallback(() => {
+    reading.current?.abort();
+    const now = new Date().toISOString();
+    setLoaded(
+      (value) =>
+        value && {
+          ...value,
+          chat: {
+            ...value.chat,
+            guestSeat: "closed",
+            participants: value.chat.participants?.map((person) =>
+              person.side === "guest" && !person.leftAt ? { ...person, leftAt: now } : person,
+            ),
+          },
+        },
+    );
+    reload();
+  }, [reload]);
   const over = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -91,7 +110,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
       clearTimeout(timer);
     };
   }, [connectId, round, onSignedOut]);
-  return { loaded, problem, reload, erased };
+  return { loaded, problem, reload, erased, guestRemoved };
 }
 
 export function ChatView({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
@@ -188,7 +207,7 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
-  const { loaded, problem, reload, erased } = useChat(connectId, onSignedOut);
+  const { loaded, problem, reload, erased, guestRemoved } = useChat(connectId, onSignedOut);
   const now = useNow(10_000);
   const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | "remove-guest" | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -338,6 +357,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
           saved={chat.saved}
           onClose={() => setAsking(null)}
           onDone={reload}
+          onRemoved={guestRemoved}
           onSignedOut={onSignedOut}
         />
       )}
@@ -418,13 +438,20 @@ function EndChat({ connectId, onClose, onDone, onSignedOut }: Ask) {
   );
 }
 
-function RemoveGuest({ connectId, saved, onClose, onDone, onSignedOut }: Ask & { saved: boolean }) {
+function RemoveGuest({
+  connectId,
+  saved,
+  onClose,
+  onDone,
+  onRemoved,
+  onSignedOut,
+}: Ask & { saved: boolean; onRemoved: () => void }) {
   const [step, setStep] = useState<"idle" | "busy" | "failed" | "left">("idle");
   async function submit() {
     setStep("busy");
     try {
       await connectApi.removeGuest(connectId);
-      onDone();
+      onRemoved();
       onClose();
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();

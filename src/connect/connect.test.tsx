@@ -447,6 +447,22 @@ describe("removing the guest", () => {
     expect(screen.queryByRole("button", { name: /Copy (link|message for their)/ })).toBeNull();
     expect(button("Create a new message")).toBeTruthy();
   });
+  it("takes the link away once removing is confirmed, even when the next reads fail", async () => {
+    let removed = false;
+    answer = ({ method }) => {
+      if (method === "POST") { removed = true; return { body: { guestSeat: "closed" } }; }
+      return removed ? { status: 503 } : { body: chat({ guestSeat: "taken", participants: [guest], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText("Guest removed, link closed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove guest" })).toBeNull();
+    expect(screen.queryByText(/bo-agent/)).toBeNull();
+    expect(screen.getByText("Hello")).toBeTruthy();
+    fireEvent.click(button("Invite"));
+    expect(screen.queryByLabelText("Link for the other person")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Copy (link|message for their)/ })).toBeNull();
+  });
   it("says that the link still works when the guest had left already", async () => {
     let seat = "taken";
     answer = ({ method }) => {
