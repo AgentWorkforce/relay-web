@@ -171,6 +171,48 @@ it("says who can see what, then shows the new link once and keeps it out of stor
   expect(screen.queryByLabelText("Share link")).toBeNull();
 });
 
+const PREVIEWS = { body: { capabilities: { flows: false, chief: false, relayfile: false, session_shares: true, session_share_preview: true } } };
+
+it("shows a preview before sign-in unless that is switched off, and says so on each link", async () => {
+  serve({
+    "GET /v1/capabilities": PREVIEWS,
+    [`GET ${MINE}`]: { body: { shares: [link(L1, { preview: true }), link(L2)] } },
+    [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: link(L9, { openCount: 0, savedBy: [], preview: false }) } },
+  });
+  const panel = await openPanel();
+  const choice = within(panel).getByRole("switch", { name: "Show a short preview before sign-in" });
+  expect(choice).toBeChecked();
+  expect(choice).toHaveAccessibleDescription(/can read the first messages without signing in: up to 3/);
+  const links = await within(panel).findByRole("region", { name: "Active links" });
+  // A link from before previews existed has none.
+  expect(within(links).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    expect.stringContaining("· Preview before sign-in"),
+    expect.stringContaining("· No preview"),
+  ]);
+  fireEvent.click(choice);
+  expect(choice).toHaveAccessibleDescription("Nobody can read any of the session without signing in.");
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  expect(calls.find((call) => call.method === "POST")!.body).toMatchObject({ preview: false });
+  expect(within(links).getAllByRole("listitem")[0]).toHaveTextContent("No preview");
+});
+
+it("asks for the preview by name when it is left on", async () => {
+  serve({ "GET /v1/capabilities": PREVIEWS });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  expect(calls.find((call) => call.method === "POST")!.body).toMatchObject({ preview: true });
+});
+
+it("offers no preview where the server doesn't", async () => {
+  serve();
+  const panel = await openPanel();
+  await within(panel).findByRole("region", { name: "Active links" });
+  expect(within(panel).queryByRole("switch")).toBeNull();
+  expect(within(panel).queryByText(/preview/i)).toBeNull();
+});
+
 it("copies the link and a message for an agent, and says when copying fails", async () => {
   serve();
   const writeText = vi.fn().mockResolvedValue(undefined);

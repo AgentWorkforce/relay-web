@@ -46,6 +46,10 @@
       "minimum": 1,
       "maximum": 30,
       "default": 7
+     },
+     "preview": {
+      "type": "boolean",
+      "default": true
      }
     }
    },
@@ -241,6 +245,9 @@
        }
       }
      }
+    },
+    "preview": {
+     "type": "boolean"
     }
    }
   },

@@ -20,6 +20,8 @@ const responseSchema = z.object({
     session_access: z.boolean().default(false),
     // Sharing one session by link, and sessions shared that way; older installs omit it.
     session_shares: z.boolean().default(false),
+    // A link may show its first messages before sign-in; older installs omit it.
+    session_share_preview: z.boolean().default(false),
   }),
 });
 export type ProductCapabilities = z.infer<
@@ -35,6 +37,7 @@ export const NO_CAPABILITIES: ProductCapabilities = Object.freeze({
   session_delete_own: false,
   session_access: false,
   session_shares: false,
+  session_share_preview: false,
 });
 
 export async function getProductCapabilities(signal: AbortSignal) {
