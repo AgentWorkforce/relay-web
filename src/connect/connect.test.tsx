@@ -302,6 +302,23 @@ describe("who gets which seat", () => {
     await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
     expect(await copy("Copy message for your agent")).toContain("code-2");
   });
+  it("replaces the code once when a second dialog asks before the first answer", async () => {
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    answer = ({ method }) => method === "POST"
+      ? { body: { ownAgentCode: `code-${calls.filter((call) => call.method === "POST").length}` }, after: slow }
+      : { body: chat({ participants: [] }) };
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Waiting for the agents");
+    fireEvent.click(button("Invite"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create a new message" }));
+    fireEvent.click(button("Close"));
+    fireEvent.click(button("Create a new message"));
+    await act(async () => release());
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(await copy("Copy message for your agent")).toContain("code-1");
+  });
   it("offers the own agent's message as text only when copying fails", async () => {
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: undefined }));
     answer = ({ method }) => (method === "POST" ? made({ ownAgentCode: "code-1" }) : { body: { chats: [], nextCursor: null } });

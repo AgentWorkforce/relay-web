@@ -4,8 +4,8 @@ import { useId, useState } from "react";
 import { SignedOut } from "../api/client";
 import { CopyButton } from "../shell/copy-button";
 import { Button, Input } from "../shell/ui";
-import { connectApi, guestMessage, ownAgentMessage } from "./api";
-import { dropOwnAgentCode, holdOwnAgentCode, ownAgentCode } from "./own-agent";
+import { guestMessage, ownAgentMessage } from "./api";
+import { ownAgentCode, replaceOwnAgentCode } from "./own-agent";
 
 type Props = {
   connectId: string;
@@ -50,11 +50,9 @@ function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: 
   const code = ownAgentCode(connectId);
   const [step, setStep] = useState<"idle" | "busy" | "failed">("idle");
   async function replace() {
-    // Even a lost answer may have ended the old code.
-    dropOwnAgentCode(connectId);
     setStep("busy");
     try {
-      holdOwnAgentCode(connectId, await connectApi.newOwnAgentCode(connectId));
+      await replaceOwnAgentCode(connectId);
       setStep("idle");
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
