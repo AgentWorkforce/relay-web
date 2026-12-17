@@ -61,6 +61,39 @@ it("keeps the first-run message for a workspace with no sessions and no search",
   expect(screen.queryByText("No sessions match this search.")).not.toBeInTheDocument();
 });
 
+it("does not claim a filtered history is empty when older pages remain", async () => {
+  route(url => Response.json(url.searchParams.has("cursor")
+    ? { ...empty, items: [{ ...untitled, source: "claude", title: "Older Claude session" }] }
+    : { ...empty, items: [untitled], nextCursor: "older-claude" }));
+  show("harness:claude");
+  expect(await screen.findByText(/No matching sessions in the loaded results/)).toBeVisible();
+  expect(screen.queryByText("No sessions match this search.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Older sessions" }));
+  expect(await screen.findByRole("link", { name: "Older Claude session" })).toBeVisible();
+});
+
+it("allows continuation of an empty directory page instead of showing first-run advice", async () => {
+  route(url => Response.json(url.searchParams.has("cursor")
+    ? { ...empty, items: [untitled] }
+    : { ...empty, nextCursor: "next-visible-page" }));
+  show("");
+  expect(await screen.findByText("No sessions in this page. Load older sessions to continue.")).toBeVisible();
+  expect(screen.queryByText(/Connect your computer/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Older sessions" }));
+  expect(await screen.findByRole("link", { name: /acc-doc-poc-1320/ })).toBeVisible();
+});
+
+it("distinguishes untitled Codex sessions created within the same UUIDv7 time prefix", async () => {
+  const ids = ["01a27f01-91a6-7171-b609-7f9927622ad8", "01a27f01-8c01-7d03-95ed-592ae3e83d0f"];
+  route(() => Response.json({ ...empty, items: ids.map(sessionId => ({ ...untitled, sessionId })) }));
+  show("");
+  const first = await screen.findByRole("link", { name: "Session · 01a27f01…27622ad8" });
+  const second = screen.getByRole("link", { name: "Session · 01a27f01…e3e83d0f" });
+  expect(first).toBeVisible();
+  expect(second).toBeVisible();
+  expect(first.getAttribute("href")).not.toBe(second.getAttribute("href"));
+});
+
 it("shows a non-UUID session id whole in a list row's generated title", async () => {
   route(() => Response.json({ ...empty, items: [untitled] }));
   show("");
