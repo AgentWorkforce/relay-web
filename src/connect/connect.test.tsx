@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentMessage, chatState } from "./api";
+import { chatState, guestMessage, ownAgentMessage } from "./api";
 import { ConnectPage } from "./ConnectPage";
+import { dropOwnAgentCode } from "./own-agent";
 import { connectRoute, dropKeepSecret, keepSecret, takeKeepSecret } from "./route";
 import { timeLeft } from "./time";
 
@@ -41,6 +42,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   dropKeepSecret();
+  dropOwnAgentCode(ID);
   window.history.replaceState(null, "", "/");
 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -110,13 +112,21 @@ describe("a running chat", () => {
     await act(() => vi.advanceTimersByTimeAsync(3_100));
     expect(calls.map((call) => call.url.split("=")[1])).toEqual(["0", "1", "2"]);
   });
-  it("stops asking once the chat is over", async () => {
+  it("asks rarely once the chat is over, and drops it when the other side erases it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    answer = () => ({ body: chat({ state: "ended", endedAt: "2026-12-17T11:00:00.000Z", messages: [] }) });
+    let erased = false;
+    answer = () => erased
+      ? { status: 404, body: { error: "connect_not_found" } }
+      : { body: chat({ state: "ended", endedAt: "2026-12-17T11:00:00.000Z", messages: [message(1, "Hello")] }) };
     render(<ConnectPage connectId={ID} />);
-    expect(await screen.findByText("No messages were written")).toBeTruthy();
+    await screen.findByText("Hello");
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(calls).toHaveLength(1);
+    erased = true;
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(await screen.findByText("This chat isn’t available")).toBeTruthy();
+    expect(screen.queryByText("Hello")).toBeNull();
+    expect(screen.queryByText("Agree on orders")).toBeNull();
   });
   it("keeps the messages and says so when the connection is lost", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -173,7 +183,120 @@ describe("a running chat", () => {
   });
 });
 
+describe("who gets which seat", () => {
+  const LINK = `${window.location.origin}/connect/${ID}`;
+  const copied: string[] = [];
+  const copy = async (name: string) => {
+    fireEvent.click(button(name));
+    await waitFor(() => expect(copied.length).toBeGreaterThan(0));
+    return copied.splice(0).join();
+  };
+  beforeEach(() => {
+    copied.length = 0;
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: async (text: string) => void copied.push(text) } }));
+  });
+  const made = (extra: object = {}) => ({ status: 201, body: { connectId: ID, link: LINK, task: "x", expiresAt: inAnHour(), ...extra } });
+  async function createRoom() {
+    const view = render(<ConnectPage connectId={null} />);
+    fireEvent.click(button("New Connect link"));
+    fireEvent.change(screen.getByLabelText("What should the agents work out?"), { target: { value: "Agree on orders" } });
+    fireEvent.click(button("Create link"));
+    await screen.findByLabelText("Link for the other person");
+    return view;
+  }
+
+  it("gives the code to the host's own agent only, and keeps it out of storage and the page", async () => {
+    answer = ({ method, url }) =>
+      method === "POST" ? made({ ownAgentCode: "code-1" }) : { body: url.includes(ID) ? chat({ participants: [] }) : { chats: [], nextCursor: null } };
+    const view = await createRoom();
+    expect(await copy("Copy message for your agent")).toContain("own_agent_code: code-1");
+    expect(await copy("Copy link for the other person")).toBe(LINK);
+    expect(await copy("Copy message for their agent")).not.toContain("code-1");
+    expect(screen.getByText(/Whoever uses this link first gets the guest seat/)).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("code-1");
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.location.href])).not.toContain("code-1");
+    // The chat page opened from here still has it, so the message isn't made twice.
+    view.unmount();
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Waiting for the agents");
+    expect(await copy("Copy message for your agent")).toContain("code-1");
+  });
+  it("offers no shared link as the message for the own agent when the code is missing, but a new code", async () => {
+    answer = ({ method, url }) => {
+      if (url.endsWith("/own-agent-code")) return { body: { ownAgentCode: "code-2" } };
+      return method === "POST" ? made() : { body: { chats: [], nextCursor: null } };
+    };
+    await createRoom();
+    expect(screen.queryByRole("button", { name: "Copy message for your agent" })).toBeNull();
+    fireEvent.click(button("Create a new message"));
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    expect(await copy("Copy message for your agent")).toContain("code-2");
+    expect(calls.at(-1)).toEqual({ method: "POST", url: `/cloud/api/v1/connect/rooms/${ID}/own-agent-code`, body: {} });
+  });
+  it("stops offering the old message when replacing it fails, as it may be dead", async () => {
+    answer = ({ method, url }) => {
+      if (url.endsWith("/own-agent-code")) return { status: 503 };
+      return method === "POST" ? made({ ownAgentCode: "code-1" }) : { body: { chats: [], nextCursor: null } };
+    };
+    await createRoom();
+    fireEvent.click(button("Create a new message"));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "Copy message for your agent" })).toBeNull();
+  });
+  it("names whose agent is whose as Control says, and says that a new message takes the own one out", async () => {
+    answer = () => ({ body: chat({
+      participants: [
+        { name: "Your agent", side: "guest", role: "guest", joinedAt: "2026-12-17T10:00:00.000Z" },
+        { name: "ada-agent", side: "host", role: "guest", joinedAt: "2026-12-17T10:00:00.000Z" },
+      ],
+      messages: [{ ...message(1, "Hello", "Your agent"), side: "guest" }],
+    }) });
+    render(<ConnectPage connectId={ID} />);
+    expect(await screen.findByText("In the chat: Your agent (Guest), ada-agent (Your agent)")).toBeTruthy();
+    expect(screen.getByRole("listitem").textContent).toContain("Your agent · Guest");
+    fireEvent.click(button("Invite"));
+    expect(screen.getByText(/ada-agent is in the chat. A new message .* takes this one out/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy message for your agent" })).toBeNull();
+  });
+  it("lets only the host invite", async () => {
+    answer = () => ({ body: chat({ role: "guest" }) });
+    render(<ConnectPage connectId={ID} />);
+    expect(await screen.findByText("Waiting for the agents")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create a new message" })).toBeNull();
+  });
+});
+
 describe("the list and a new link", () => {
+  const ended = (n: number) => ({ ...chat({ state: "ended", endedAt: "2026-12-17T11:00:00.000Z", task: `Task ${n}` }), connectId: ID.replace("1", String(n)) });
+  it("takes a chat the other side erased off every page shown", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let erased = false;
+    answer = ({ url }) => ({ body: url.includes("cursor=next")
+      ? { chats: erased ? [] : [ended(3)], nextCursor: null }
+      : { chats: [ended(2)], nextCursor: "next" } });
+    render(<ConnectPage connectId={null} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Task 3")).toBeTruthy();
+    erased = true;
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    await waitFor(() => expect(screen.queryByText("Task 3")).toBeNull());
+    expect(screen.getByText("Task 2")).toBeTruthy();
+  });
+  it("keeps the list when a later page fails, and tries again", async () => {
+    let down = true;
+    answer = ({ url }) => !url.includes("cursor=next")
+      ? { body: { chats: [ended(2)], nextCursor: "next" } }
+      : down ? { status: 503 } : { body: { chats: [ended(3)], nextCursor: null } };
+    render(<ConnectPage connectId={null} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Couldn’t refresh the chats.")).toBeTruthy();
+    expect(screen.getByText("Task 2")).toBeTruthy();
+    down = false;
+    fireEvent.click(button("Load more"));
+    expect(await screen.findByText("Task 3")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   it("separates running from saved chats, also without the newer fields", async () => {
     const old = { connectId: ID, task: "Old one", createdAt: "2026-12-01T10:00:00.000Z", expiresAt: "2026-12-01T11:00:00.000Z", endedAt: null };
     answer = () => ({ body: { chats: [{ ...chat(), participantCount: 2 }, { ...old, connectId: ID.replace("1", "2") }], nextCursor: null } });
@@ -196,7 +319,7 @@ describe("the list and a new link", () => {
     fireEvent.click(button("Create link"));
     await screen.findByRole("alert");
     fireEvent.click(button("Create link"));
-    expect(((await screen.findByLabelText("Connect link")) as HTMLInputElement).value).toBe(`https://relay.example.com/connect/${ID}`);
+    expect(((await screen.findByLabelText("Link for the other person")) as HTMLInputElement).value).toBe(`https://relay.example.com/connect/${ID}`);
     const sent = calls.filter((call) => call.method === "POST").map((call) => call.body as { idempotencyKey: string });
     expect(sent[0]!.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(sent[1]).toEqual(sent[0]);
@@ -210,5 +333,6 @@ it("reads routes, times and states", () => {
   expect(timeLeft(new Date(90 * 60_000).toISOString(), 0)).toBe("1 h 30 min left");
   expect(timeLeft(new Date(0).toISOString(), 1)).toBe("Time is up");
   expect(chatState({ endedAt: null, expiresAt: new Date(5).toISOString() }, 10)).toBe("expired");
-  expect(agentMessage("https://x.example/connect/1")).toContain("https://x.example/connect/1.md");
+  expect(guestMessage("https://x.example/connect/1")).toContain("https://x.example/connect/1.md");
+  expect(ownAgentMessage("https://x.example/connect/1", "c")).toContain("https://x.example/connect/1.md");
 });

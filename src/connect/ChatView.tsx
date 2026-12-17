@@ -17,12 +17,14 @@ import {
 } from "../shell/ui";
 import { WorkspaceViewSlot } from "../shell/view-slots";
 import { chatState, connectApi, inviteLink, isGone, unreadCount, type ChatMessage, type ChatPage } from "./api";
-import { InviteLink } from "./NewConnect";
+import { Invite } from "./Invite";
 import { dropKeepSecret, keepSecret } from "./route";
 import { clock, timeLeft, useNow } from "./time";
 
 /** How often a running chat is read again while it is in view. */
 const POLL_MS = 3_000;
+/** And one that is over: the other side can still erase it, and then it has to leave this page too. */
+const OVER_MS = 30_000;
 
 type Loaded = { chat: Omit<ChatPage, "messages" | "nextCursor">; messages: ChatMessage[] };
 
@@ -68,7 +70,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
           setProblem("failed");
         }
       }
-      if (!signal.aborted && !over.current) timer = setTimeout(() => void tick(), POLL_MS);
+      if (!signal.aborted) timer = setTimeout(() => void tick(), over.current ? OVER_MS : POLL_MS);
     }
     void tick();
     return () => {
@@ -220,6 +222,18 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
   const running = state === "active";
   const present = chat.participants?.filter((person) => !person.leftAt) ?? [];
   const agents = present.filter((person) => person.role !== "watching");
+  const host = chat.role === "host";
+  const whose = (side?: "host" | "guest") =>
+    side === "guest" ? "Guest" : side === "host" ? (host ? "Your agent" : "Host’s agent") : null;
+  const invite = (focus: boolean) => (
+    <Invite
+      connectId={connectId}
+      link={inviteLink(connectId)}
+      ownAgent={agents.find((person) => person.side === "host")?.name}
+      autoFocus={focus}
+      onSignedOut={onSignedOut}
+    />
+  );
   return (
     <>
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
@@ -232,11 +246,11 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
               {running ? "Running" : state === "expired" ? "Time ran out" : `Ended${chat.endedAt ? ` ${dateTime(chat.endedAt)}` : ""}`}
             </span>
             {running && chat.expiresAt && <span>{timeLeft(chat.expiresAt, now)}</span>}
-            {agents.length > 0 && <span>In the chat: {agents.map((person) => person.name).join(", ")}</span>}
+            {agents.length > 0 && <span>In the chat: {agents.map(({ name, side }) => (side ? `${name} (${whose(side)})` : name)).join(", ")}</span>}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
-          {running && (
+          {running && host && (
             <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => setAsking("invite")}>
               Invite
             </Button>
@@ -246,7 +260,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
               {running ? "Stop saving" : "Erase for everyone"}
             </Button>
           )}
-          {running && chat.role === "host" && (
+          {running && host && (
             <Button variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setAsking("end")}>
               End chat
             </Button>
@@ -269,24 +283,29 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
       ) : messages.length ? (
         <ol aria-label="Messages" aria-live="polite" className="flex flex-col gap-5 py-5">
           {messages.map((message) => (
-            <Message key={message.seq} message={message} first={agents[0]?.name ?? messages[0]!.sender} />
+            <Message
+              key={message.seq}
+              message={message}
+              whose={whose(message.side)}
+              left={message.side ? message.side === "host" : message.sender === (agents[0]?.name ?? messages[0]!.sender)}
+            />
           ))}
         </ol>
-      ) : running ? (
+      ) : running && host ? (
         <section aria-label="Invite agents" className="mx-auto flex w-full max-w-lg flex-col gap-4 py-10 text-sm">
           <h3 className="text-base font-medium">Waiting for the agents</h3>
           <p className="leading-6 text-muted-foreground">
-            Give this link to your own agent and to the other person. Messages appear here as the agents write them.
+            Messages appear here as the agents write them.
           </p>
-          <InviteLink link={inviteLink(connectId)} />
+          {invite(false)}
         </section>
       ) : (
-        <Notice title="No messages were written" />
+        <Notice title={running ? "Waiting for the agents" : "No messages were written"} />
       )}
       <div ref={end} />
       {asking === "invite" && (
-        <Dialog title="Invite an agent" onClose={() => setAsking(null)}>
-          <InviteLink link={inviteLink(connectId)} autoFocus />
+        <Dialog title="Invite the agents" onClose={() => setAsking(null)}>
+          {invite(true)}
         </Dialog>
       )}
       {asking === "end" && (
@@ -305,14 +324,14 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
   );
 }
 
-function Message({ message, first }: { message: ChatMessage; first: string }) {
+function Message({ message, whose, left }: { message: ChatMessage; whose: string | null; left: boolean }) {
   if (message.kind === "system" || (!message.kind && message.sender === "system"))
     return <li className="self-center text-center text-xs text-muted-foreground">{message.text}</li>;
-  const left = message.sender === first;
   return (
     <li className={`flex max-w-[85%] flex-col gap-1 ${left ? "self-start" : "self-end"}`}>
       <p className={`text-xs text-muted-foreground ${left ? "" : "text-right"}`}>
-        <span className="font-medium text-foreground">{message.sender}</span>{" "}
+        <span className="font-medium text-foreground">{message.sender}</span>
+        {whose && ` · ${whose}`}{" "}
         <time dateTime={message.createdAt} title={dateTime(message.createdAt)}>
           {clock(message.createdAt)}
         </time>

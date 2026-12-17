@@ -1,7 +1,7 @@
 // "Connect": chats in which two people's agents work on one task. People read
 // along here; the agents write. Message and task text comes from agents and is
 // shown as plain text only.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessagesSquare, Plus } from "lucide-react";
 import { SignedOut } from "../api/client";
 import { loginHref, redirectBrowser } from "../app-path";
@@ -30,15 +30,46 @@ export function ConnectPage({ connectId }: { connectId: string | null }) {
   return connectId ? <ChatView connectId={connectId} onSignedOut={toSignIn} /> : <ChatList onSignedOut={toSignIn} />;
 }
 
-/** How often the list is read again while it is in view. */
+/** How often the list is read again while it is in view, per page shown. */
 const LIST_MS = 10_000;
+
+async function readPages(pages: number, signal: AbortSignal) {
+  const chats = new Map<string, Chat>();
+  let cursor: string | null = null;
+  for (let page = 0; page < pages; page += 1) {
+    const answer: Awaited<ReturnType<typeof connectApi.list>> = await connectApi.list(cursor, signal);
+    // The first answer is the newer one for a chat that moved while the pages were read.
+    for (const chat of answer.chats) if (!chats.has(chat.connectId)) chats.set(chat.connectId, chat);
+    cursor = answer.nextCursor;
+    if (!cursor) break;
+  }
+  return {
+    chats: [...chats.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    more: cursor !== null,
+    pages,
+  };
+}
 
 function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
   const [creating, setCreating] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const { data, error } = useLoad(String(attempt), (signal) => connectApi.list(null, signal), { keepPrevious: true });
-  const [older, setOlder] = useState<{ chats: Chat[]; nextCursor: string | null } | null>(null);
-  const [more, setMore] = useState<"idle" | "busy" | "failed">("idle");
+  const [pages, setPages] = useState(1);
+  // Every page shown is read again each time: a chat erased by the other side has to leave all of them.
+  const last = useRef<Awaited<ReturnType<typeof readPages>> | null>(null);
+  const { data, error } = useLoad(
+    `${attempt}:${pages}`,
+    async (signal) => {
+      try {
+        last.current = await readPages(pages, signal);
+        return { ...last.current, failed: false };
+      } catch (failure) {
+        // One failed refresh doesn't clear the list.
+        if (signal.aborted || failure instanceof SignedOut || !last.current) throw failure;
+        return { ...last.current, failed: true };
+      }
+    },
+    { keepPrevious: true },
+  );
   const now = useNow(LIST_MS);
   const again = useCallback(() => setAttempt((value) => value + 1), []);
   useEffect(() => {
@@ -47,27 +78,12 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
   useEffect(() => {
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") again();
-    }, LIST_MS);
+    }, LIST_MS * pages);
     return () => clearInterval(timer);
-  }, [again]);
+  }, [again, pages]);
 
-  const cursor = older ? older.nextCursor : (data?.nextCursor ?? null);
-  async function loadMore() {
-    if (!cursor || more === "busy") return;
-    setMore("busy");
-    try {
-      const page = await connectApi.list(cursor);
-      setOlder((value) => ({ chats: [...(value?.chats ?? []), ...page.chats], nextCursor: page.nextCursor }));
-      setMore("idle");
-    } catch (failure) {
-      if (failure instanceof SignedOut) return onSignedOut();
-      setMore("failed");
-    }
-  }
-  // The first page is the fresher answer for a chat that is on both.
-  const chats = [...new Map([...(older?.chats ?? []), ...(data?.chats ?? [])].map((chat) => [chat.connectId, chat])).values()].sort(
-    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
-  );
+  const chats = data?.chats ?? [];
+  const loadingMore = data !== undefined && !data.failed && data.pages < pages;
   const running = chats.filter((chat) => chatState(chat, now) === "active");
   const saved = chats.filter((chat) => chatState(chat, now) !== "active" && chat.saved);
   const create = (
@@ -99,7 +115,7 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
           <Skeleton className="h-10 w-full" />
         </div>
       )}
-      {error && !(error instanceof SignedOut) && (
+      {(data?.failed || (error && !(error instanceof SignedOut))) && (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert">{data ? "Couldn’t refresh the chats." : "Couldn’t load your chats."}</p>
           <Button variant="outline" size="sm" onClick={again}>
@@ -115,7 +131,7 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
             </EmptyMedia>
             <EmptyTitle>No chats yet</EmptyTitle>
             <EmptyDescription>
-              Create a link and give it to your agent and to someone else’s. The two agents work
+              Create a link for someone else, and a message for your own agent. The two agents work
               on your task together, and you can read along.
             </EmptyDescription>
           </EmptyHeader>
@@ -123,9 +139,18 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       {running.length > 0 && <Chats title="Running" chats={running} now={now} />}
       {saved.length > 0 && <Chats title="Saved" chats={saved} now={now} />}
-      {cursor && (
-        <Button variant="ghost" size="sm" className="self-center" disabled={more === "busy"} onClick={() => void loadMore()}>
-          {more === "busy" ? "Loading…" : more === "failed" ? "Couldn’t load more. Retry" : "Load more"}
+      {data?.more && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-center"
+          disabled={loadingMore}
+          onClick={() => {
+            setPages(data.pages + 1);
+            again();
+          }}
+        >
+          {loadingMore ? "Loading…" : "Load more"}
         </Button>
       )}
     </div>

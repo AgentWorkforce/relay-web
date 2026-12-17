@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { SignedOut } from "../api/client";
-import { CopyButton } from "../shell/copy-button";
 import { Dialog } from "../shell/dialog";
-import { Button, buttonClass, Input } from "../shell/ui";
+import { Button, buttonClass } from "../shell/ui";
 import { ToggleGroup, ToggleGroupItem } from "../sessions/visualizations/view-toggle";
-import { agentMessage, connectApi, createProblem, newKey, type CreatedRoom } from "./api";
+import { connectApi, createProblem, newKey, type CreatedRoom } from "./api";
+import { Invite } from "./Invite";
+import { holdOwnAgentCode } from "./own-agent";
 import { chatHref } from "./route";
 
 const DURATIONS = [
@@ -31,7 +32,9 @@ export function NewConnect({ onClose, onSignedOut }: { onClose: () => void; onSi
     setBusy(true);
     setProblem(null);
     try {
-      setRoom(await connectApi.create({ task: text, expiresInMinutes: minutes, idempotencyKey: key }));
+      const made = await connectApi.create({ task: text, expiresInMinutes: minutes, idempotencyKey: key });
+      if (made.ownAgentCode) holdOwnAgentCode(made.connectId, made.ownAgentCode);
+      setRoom(made);
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
       setProblem(createProblem(error));
@@ -45,9 +48,9 @@ export function NewConnect({ onClose, onSignedOut }: { onClose: () => void; onSi
       {room ? (
         <div className="flex flex-col gap-4">
           <p role="status" className="leading-6 text-muted-foreground">
-            Give this link to your own agent and to the other person. Both agents join with it, without an account.
+            Two agents join: yours with the message, the other one with the link. Neither needs an account.
           </p>
-          <InviteLink link={room.link} autoFocus />
+          <Invite connectId={room.connectId} link={room.link} autoFocus onSignedOut={onSignedOut} />
           <SavingNotice />
           <a href={chatHref(room.connectId)} className={`${buttonClass("outline", "sm")} self-end`} data-slot="button">
             Open chat
@@ -94,24 +97,6 @@ export function NewConnect({ onClose, onSignedOut }: { onClose: () => void; onSi
         </form>
       )}
     </Dialog>
-  );
-}
-
-export function InviteLink({ link, autoFocus }: { link: string; autoFocus?: boolean }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <Input
-        readOnly
-        aria-label="Connect link"
-        value={link}
-        onFocus={(event) => event.currentTarget.select()}
-        className="font-mono text-xs selection:text-foreground! md:text-xs"
-      />
-      <div className="flex flex-wrap gap-2">
-        <CopyButton autoFocus={autoFocus} variant="default" text={link} label="Copy link" />
-        <CopyButton variant="outline" text={agentMessage(link)} label="Copy message for an agent" />
-      </div>
-    </div>
   );
 }
 
