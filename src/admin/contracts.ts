@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 const nullableText = z.string().nullable().optional();
-export const roleSchema = z.enum(["owner", "admin", "member"]);
+/** `guest` is a limited, non-admin role: never an owner/admin for any UI gate. */
+export const roleSchema = z.enum(["owner", "admin", "member", "guest"]);
 export type Role = z.infer<typeof roleSchema>;
 
 export const adminContextSchema = z.object({

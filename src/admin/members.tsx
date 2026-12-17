@@ -31,6 +31,7 @@ const ROLE_LABEL: Record<Role, string> = {
   owner: "Owner",
   admin: "Admin",
   member: "Member",
+  guest: "Guest (limited)",
 };
 
 const selectClass =
@@ -44,7 +45,9 @@ function initials(member: { name?: string | null; email: string }) {
 
 /** Roles the viewer may hand out: only owners grant owner. */
 function assignable(viewer: Role): Role[] {
-  return viewer === "owner" ? ["member", "admin", "owner"] : ["member", "admin"];
+  return viewer === "owner"
+    ? ["member", "guest", "admin", "owner"]
+    : ["member", "guest", "admin"];
 }
 
 type LinkNotice = {
@@ -191,11 +194,13 @@ export function MembersSection(props: {
   /** An admin may not change, or remove, an owner. */
   const mayManage = (member: Member) =>
     props.canManage && (props.viewerRole === "owner" || member.role !== "owner");
-  /** Owners for anyone; admins only for members (relaycontrol's rule). */
+  /** Owners for anyone; admins only for members and guests (relaycontrol's rule). */
   const mayResetPassword = (member: Member) =>
     props.canManage &&
     methods.data?.passwordResetLinks === true &&
-    (props.viewerRole === "owner" || member.role === "member");
+    (props.viewerRole === "owner" ||
+      member.role === "member" ||
+      member.role === "guest");
 
   // Open invites only (the API lists those); an expired one can be renewed.
   const pending = (invites.data ?? []).filter(

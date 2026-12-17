@@ -15,7 +15,7 @@ type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Handler = (call: Call) => { status?: number; body?: unknown } | undefined;
 
 let calls: Call[] = [];
-let role: "owner" | "admin" | "member" = "owner";
+let role: "owner" | "admin" | "member" | "guest" = "owner";
 let envRows: Array<Record<string, unknown>> = [];
 let extra: Handler | null = null;
 
@@ -411,7 +411,7 @@ it("owners invite by email; a link to copy is shown when email is not configured
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin", "Owner"]);
+  ).toEqual(["Member", "Guest (limited)", "Admin", "Owner"]);
   fireEvent.change(
     within(dialog).getByPlaceholderText("colleague@example.com"),
     {
@@ -566,7 +566,7 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin"]);
+  ).toEqual(["Member", "Guest (limited)", "Admin"]);
   unmount();
 
   role = "member";
@@ -579,6 +579,81 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
   expect(
     screen.queryByRole("button", { name: "Invite member" }),
   ).not.toBeInTheDocument();
+});
+
+it("owners and admins can invite a guest and change a member to guest", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: true, delivery: "sent" });
+  const base = extra!;
+  extra = (call) =>
+    call.method === "POST" && call.path.endsWith("/memberships")
+      ? { body: {} }
+      : base(call);
+  render(<Settings section="members" />);
+  const bea = await screen.findByTestId("member-b@acme.test");
+  fireEvent.change(within(bea).getByLabelText("Role for b@acme.test"), {
+    target: { value: "guest" },
+  });
+  await waitFor(() =>
+    expect(
+      calls.find(
+        (call) => call.method === "POST" && call.path.endsWith("/memberships"),
+      )!.body,
+    ).toEqual({ email: "b@acme.test", name: "Bea", role: "guest" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByPlaceholderText("colleague@example.com"),
+    { target: { value: "visitor@acme.test" } },
+  );
+  fireEvent.change(within(dialog).getByLabelText("Role"), {
+    target: { value: "guest" },
+  });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Send invitation" }),
+  );
+  await waitFor(() =>
+    expect(
+      calls.find(
+        (call) => call.method === "POST" && call.path.endsWith("/invitations"),
+      )!.body,
+    ).toEqual({ email: "visitor@acme.test", role: "guest" }),
+  );
+  const invite = await screen.findByTestId("invite-visitor@acme.test");
+  expect(
+    within(invite).getByText(/guest \(limited\) • invited by Me/),
+  ).toBeInTheDocument();
+});
+
+it("guests are non-admin: no admin settings, invites, delegation or group controls", async () => {
+  role = "guest";
+  inviteFakes({ inviteEmail: true, delivery: "sent" });
+  render(<Settings section="members" />);
+  const me = await screen.findByTestId("member-me@acme.test");
+  expect(within(me).getByText("Guest (limited)")).toBeInTheDocument();
+  expect(
+    screen.getByText(/can send invites — ask one to invite your teammates/),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Invite member" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^Role for /)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Remove" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("Trusted delegates")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Create group" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("New group name")).not.toBeInTheDocument();
+  expect(calls.some((call) => call.path.includes("/delegat"))).toBe(false);
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  for (const label of ["API tokens", "Usage", "Policies"])
+    expect(
+      within(nav).queryByRole("link", { name: label }),
+    ).not.toBeInTheDocument();
+  expect(within(nav).getByRole("link", { name: "Members" })).toBeInTheDocument();
 });
 
 it("invite errors from the API are shown in the dialog", async () => {

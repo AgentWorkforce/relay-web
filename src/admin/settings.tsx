@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { adminApi, canManage, SignedOut } from "./api";
+import { adminApi, canManage, isGuest, SignedOut } from "./api";
 import { AccountSection } from "./account";
 import { CodingAgentsSection } from "./coding-agents";
 import { RemoteAgentsSection } from "./remote-agents";
@@ -158,6 +158,8 @@ export function Settings(props: {
 
   const manage = context ? canManage(context.currentOrganization.role) : false;
   const owner = context?.currentOrganization.role === "owner";
+  // Guests (limited) see no admin settings, delegation or group controls.
+  const guest = context ? isGuest(context.currentOrganization.role) : false;
   // The counts (`usage`) and the per-person view (`usage_people`) are gated
   // independently; either one opens the owner-only Usage page.
   const peopleAllowed = capabilities.usage_people && owner;
@@ -354,12 +356,15 @@ export function Settings(props: {
               )}
               {active === "members" && (
                 // Hosted's members tab: the Trusted delegates card, then the roster.
+                // Guests get the read-only roster only: no delegation or groups.
                 <div className="flex flex-col gap-6">
-                  <DelegationSection
-                    key={`delegation-${context.currentWorkspace.id}`}
-                    workspaceId={context.currentWorkspace.id}
-                    canManage={manage}
-                  />
+                  {!guest && (
+                    <DelegationSection
+                      key={`delegation-${context.currentWorkspace.id}`}
+                      workspaceId={context.currentWorkspace.id}
+                      canManage={manage}
+                    />
+                  )}
                   <MembersSection
                     key={context.currentWorkspace.id}
                     workspaceId={context.currentWorkspace.id}

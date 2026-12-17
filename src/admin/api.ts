@@ -553,6 +553,8 @@ export const adminApi = {
 };
 
 export const canManage = (role: Role) => role === "owner" || role === "admin";
+/** Guests are limited members: no admin settings, delegation or group controls. */
+export const isGuest = (role: Role) => role === "guest";
 
 // Shared authenticated JSON transport for workspace settings modules.
 export { call as adminRequest };
