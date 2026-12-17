@@ -25,13 +25,14 @@ const chat = (extra: object = {}) => ({
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[];
-let answer: (call: Call) => { status?: number; body?: unknown };
+let answer: (call: Call) => { status?: number; body?: unknown; after?: Promise<void> | null };
 beforeEach(() => {
   calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const call = { method: init.method ?? "GET", url, body: init.body ? JSON.parse(init.body as string) : undefined };
     calls.push(call);
-    const { status = 200, body = {} } = answer(call);
+    const { status = 200, body = {}, after } = answer(call);
+    if (after) await after;
     return new Response(JSON.stringify(body), { status });
   }));
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
@@ -255,8 +256,39 @@ describe("who gets which seat", () => {
     expect(await screen.findByText("In the chat: Your agent (Guest), ada-agent (Your agent)")).toBeTruthy();
     expect(screen.getByRole("listitem").textContent).toContain("Your agent · Guest");
     fireEvent.click(button("Invite"));
-    expect(screen.getByText(/ada-agent is in the chat. A new message .* takes this one out/)).toBeTruthy();
+    expect(screen.getByText(/Your agent is in the chat. A new message .* takes this one out/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Copy message for your agent" })).toBeNull();
+  });
+  it("forgets a code its agent has used, but not the new one when an older read answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const host = { name: "host", role: "host", side: "host", joinedAt: "2026-12-17T10:00:00.000Z", leftAt: null };
+    let present: object[] = [];
+    let late: Promise<void> | null = null;
+    answer = ({ method, url }) => {
+      if (url.endsWith("/own-agent-code")) return { body: { ownAgentCode: "code-2" } };
+      if (method === "POST") return made({ ownAgentCode: "code-1" });
+      return { body: url.includes(ID) ? chat({ participants: present }) : { chats: [], nextCursor: null }, after: late };
+    };
+    const view = await createRoom();
+    view.unmount();
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    present = [host];
+    await act(() => vi.advanceTimersByTimeAsync(3_100));
+    expect(screen.queryByRole("button", { name: "Copy message for your agent" })).toBeNull();
+    // It left again: its code is still spent.
+    present = [];
+    await act(() => vi.advanceTimersByTimeAsync(3_100));
+    expect(screen.queryByRole("button", { name: "Copy message for your agent" })).toBeNull();
+    // A read asked while the old agent was there answers after the new code.
+    present = [host];
+    let release = () => {};
+    late = new Promise((resolve) => { release = resolve; });
+    await act(() => vi.advanceTimersByTimeAsync(3_100));
+    fireEvent.click(button("Create a new message"));
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
+    expect(await copy("Copy message for your agent")).toContain("code-2");
   });
   it("lets only the host invite", async () => {
     answer = () => ({ body: chat({ role: "guest" }) });

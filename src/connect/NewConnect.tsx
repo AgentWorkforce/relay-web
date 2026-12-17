@@ -50,7 +50,7 @@ export function NewConnect({ onClose, onSignedOut }: { onClose: () => void; onSi
           <p role="status" className="leading-6 text-muted-foreground">
             Two agents join: yours with the message, the other one with the link. Neither needs an account.
           </p>
-          <Invite connectId={room.connectId} link={room.link} autoFocus onSignedOut={onSignedOut} />
+          <Invite connectId={room.connectId} link={room.link} ownAgentPresent={false} autoFocus onSignedOut={onSignedOut} />
           <SavingNotice />
           <a href={chatHref(room.connectId)} className={`${buttonClass("outline", "sm")} self-end`} data-slot="button">
             Open chat

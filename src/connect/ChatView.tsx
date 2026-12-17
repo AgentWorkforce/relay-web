@@ -18,6 +18,7 @@ import {
 import { WorkspaceViewSlot } from "../shell/view-slots";
 import { chatState, connectApi, inviteLink, isGone, unreadCount, type ChatMessage, type ChatPage } from "./api";
 import { Invite } from "./Invite";
+import { ownAgentJoined } from "./own-agent";
 import { dropKeepSecret, keepSecret } from "./route";
 import { clock, timeLeft, useNow } from "./time";
 
@@ -42,6 +43,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function readNew() {
       let page: ChatPage;
+      const asked = performance.now();
       do {
         page = await connectApi.read(connectId, messages.current.at(-1)?.seq ?? 0, signal);
         if (signal.aborted) return;
@@ -51,6 +53,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
         messages.current = page.saved ? [...messages.current, ...fresh] : [];
         if (!fresh.length) break;
       } while (page.nextCursor !== null);
+      if (page.participants?.some((person) => person.side === "host" && !person.leftAt)) ownAgentJoined(connectId, asked);
       over.current = chatState(page, Date.now()) !== "active";
       setLoaded({ chat: page, messages: messages.current });
       setProblem(null);
@@ -229,7 +232,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
     <Invite
       connectId={connectId}
       link={inviteLink(connectId)}
-      ownAgent={agents.find((person) => person.side === "host")?.name}
+      ownAgentPresent={agents.some((person) => person.side === "host")}
       autoFocus={focus}
       onSignedOut={onSignedOut}
     />

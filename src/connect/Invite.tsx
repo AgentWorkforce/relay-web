@@ -10,8 +10,8 @@ import { dropOwnAgentCode, holdOwnAgentCode, ownAgentCode } from "./own-agent";
 type Props = {
   connectId: string;
   link: string;
-  /** The host's agent that is in the room now. */
-  ownAgent?: string;
+  /** The host's agent is in the room now. */
+  ownAgentPresent: boolean;
   autoFocus?: boolean;
   onSignedOut: () => void;
 };
@@ -46,20 +46,15 @@ export function Invite({ link, autoFocus, ...own }: Props) {
   );
 }
 
-function OwnAgent({ connectId, link, ownAgent, autoFocus, onSignedOut }: Props) {
-  const [code, setCode] = useState(() => ownAgentCode(connectId));
+function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: Props) {
+  const code = ownAgentCode(connectId);
   const [step, setStep] = useState<"idle" | "busy" | "failed">("idle");
-  // A code works once, so one whose agent is here is of no more use.
-  const usable = ownAgent ? null : code;
   async function replace() {
-    setStep("busy");
     // Even a lost answer may have ended the old code.
     dropOwnAgentCode(connectId);
-    setCode(null);
+    setStep("busy");
     try {
-      const value = await connectApi.newOwnAgentCode(connectId);
-      holdOwnAgentCode(connectId, value);
-      setCode(value);
+      holdOwnAgentCode(connectId, await connectApi.newOwnAgentCode(connectId));
       setStep("idle");
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
@@ -69,22 +64,22 @@ function OwnAgent({ connectId, link, ownAgent, autoFocus, onSignedOut }: Props) 
   return (
     <>
       <p className="leading-6 text-muted-foreground">
-        {ownAgent
-          ? `${ownAgent} is in the chat. A new message lets another agent take its place and takes this one out.`
-          : usable
-            ? "Paste this message into your agent. It carries a one-time code, so keep it to yourself: whoever has it joins as your agent."
+        {code
+          ? "Paste this message into your agent. It carries a one-time code, so keep it to yourself: whoever has it joins as your agent."
+          : ownAgentPresent
+            ? "Your agent is in the chat. A new message lets another agent take its place and takes this one out."
             : "The message for your agent is shown only once. A new one replaces it, and an agent that joined with the old one is taken out."}
       </p>
       <div className="flex flex-wrap gap-2">
-        {usable ? (
+        {code ? (
           <CopyButton
             autoFocus={autoFocus}
             variant="default"
-            text={ownAgentMessage(link, usable)}
+            text={ownAgentMessage(link, code)}
             label="Copy message for your agent"
           />
         ) : null}
-        <Button variant={usable ? "ghost" : "outline"} size="sm" disabled={step === "busy"} onClick={() => void replace()}>
+        <Button variant={code ? "ghost" : "outline"} size="sm" disabled={step === "busy"} onClick={() => void replace()}>
           {step === "busy" ? "Creating…" : "Create a new message"}
         </Button>
       </div>
