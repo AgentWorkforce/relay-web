@@ -336,6 +336,27 @@ describe("who gets which seat", () => {
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
     expect(await copy("Copy message for your agent")).toContain("code-1");
   });
+  it("shows a code replaced in the dialog on the page behind it too", async () => {
+    answer = ({ method }) => method === "POST"
+      ? { body: { ownAgentCode: `code-${calls.filter((call) => call.method === "POST").length}` } }
+      : { body: chat({ participants: [] }) };
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Waiting for the agents");
+    fireEvent.click(button("Create a new message"));
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    expect(await copy("Copy message for your agent")).toContain("code-1");
+    fireEvent.click(button("Invite"));
+    const dialog = within(screen.getByRole("dialog"));
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Create a new message" })));
+    await dialog.findByRole("button", { name: "Copy message for your agent" });
+    // Without closing by hand: nothing else may redraw the page.
+    const shown = screen.getAllByRole("button", { name: "Copy message for your agent", hidden: true });
+    expect(shown).toHaveLength(2);
+    for (const each of shown) {
+      await act(async () => void fireEvent.click(each));
+      expect(copied.splice(0).join()).toContain("code-2");
+    }
+  });
   it("offers the own agent's message as text only when copying fails", async () => {
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: undefined }));
     answer = ({ method }) => (method === "POST" ? made({ ownAgentCode: "code-1" }) : { body: { chats: [], nextCursor: null } });

@@ -5,7 +5,7 @@ import { SignedOut } from "../api/client";
 import { CopyButton } from "../shell/copy-button";
 import { Button, Input } from "../shell/ui";
 import { guestMessage, ownAgentMessage } from "./api";
-import { ownAgentCode, replaceOwnAgentCode } from "./own-agent";
+import { useOwnAgentCode, replaceOwnAgentCode } from "./own-agent";
 
 type Props = {
   connectId: string;
@@ -46,7 +46,7 @@ export function Invite({ link, autoFocus, ...own }: Props) {
 }
 
 function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: Props) {
-  const code = ownAgentCode(connectId);
+  const code = useOwnAgentCode(connectId);
   const [step, setStep] = useState<"idle" | "busy" | "failed">("idle");
   async function replace() {
     setStep("busy");
