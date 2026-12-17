@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowLeft, MessagesSquare } from "lucide-react";
 import { ApiError } from "../admin/api";
 import { SignedOut } from "../api/client";
@@ -19,7 +19,7 @@ import { WorkspaceViewSlot } from "../shell/view-slots";
 import { chatState, connectApi, inviteLink, isGone, unreadCount, type ChatMessage, type ChatPage } from "./api";
 import { Invite } from "./Invite";
 import { ownAgentJoined } from "./own-agent";
-import { dropKeepSecret, keepSecret } from "./route";
+import { dropKeepSecret, keepSecret, watchKeepSecret } from "./route";
 import { clock, timeLeft, useNow } from "./time";
 
 /** How often a running chat is read again while it is in view. */
@@ -85,7 +85,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
 }
 
 export function ChatView({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
-  const [secret, setSecret] = useState(() => keepSecret(connectId));
+  const secret = useSyncExternalStore(watchKeepSecret, () => keepSecret(connectId));
   return (
     <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col px-5 py-4 md:px-9">
       <WorkspaceViewSlot name="heading">
@@ -101,12 +101,10 @@ export function ChatView({ connectId, onSignedOut }: { connectId: string; onSign
       </WorkspaceViewSlot>
       {secret ? (
         <KeepChat
+          key={secret}
           connectId={connectId}
           secret={secret}
-          onDone={() => {
-            dropKeepSecret();
-            setSecret(null);
-          }}
+          onDone={() => dropKeepSecret(secret)}
           onSignedOut={onSignedOut}
         />
       ) : (
@@ -231,7 +229,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
   const invite = (focus: boolean) => (
     <Invite
       connectId={connectId}
-      link={inviteLink(connectId)}
+      link={chat.link ?? inviteLink(connectId)}
       ownAgentPresent={agents.some((person) => person.side === "host")}
       autoFocus={focus}
       onSignedOut={onSignedOut}

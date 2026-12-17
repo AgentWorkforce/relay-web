@@ -87,6 +87,24 @@ describe("the keep link", () => {
     expect(keepSecret(ID)).toBeNull();
     expect(screen.queryByRole("button", { name: "End chat" })).toBeNull();
   });
+  it("is asked about in a tab that shows the chat already, and for a newer link too", async () => {
+    answer = ({ method, body }) =>
+      method === "POST" ? ((body as { claimSecret: string }).claimSecret === "new" ? {} : { status: 403 }) : { status: 404 };
+    render(<ConnectPage connectId={ID} />);
+    expect(await screen.findByText("This chat isn’t available")).toBeTruthy();
+    const open = (secret: string) => act(() => {
+      window.history.replaceState(null, "", `/#/connect/${ID}/keep/${secret}`);
+      takeKeepSecret();
+    });
+    open("old");
+    fireEvent.click(button("Keep chat"));
+    expect(await screen.findByText("This chat can’t be added")).toBeTruthy();
+    open("new");
+    answer = () => ({ body: chat({ role: "guest", messages: [message(1, "Hello")] }) });
+    fireEvent.click(button("Keep chat"));
+    expect(await screen.findByText("Hello")).toBeTruthy();
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([{ claimSecret: "old" }, { claimSecret: "new" }]);
+  });
   it("says when the link no longer works", async () => {
     window.history.replaceState(null, "", `/#/connect/${ID}/keep/used`);
     takeKeepSecret();
@@ -290,6 +308,25 @@ describe("who gets which seat", () => {
     await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
     expect(await copy("Copy message for your agent")).toContain("code-2");
   });
+  it("offers the own agent's message as text only when copying fails", async () => {
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: undefined }));
+    answer = ({ method }) => (method === "POST" ? made({ ownAgentCode: "code-1" }) : { body: { chats: [], nextCursor: null } });
+    await createRoom();
+    expect(screen.queryByLabelText("Message for your agent")).toBeNull();
+    fireEvent.click(button("Copy message for your agent"));
+    const field = (await screen.findByLabelText("Message for your agent")) as HTMLTextAreaElement;
+    expect(field.value).toBe(ownAgentMessage(LINK, "code-1"));
+    expect(field.selectionEnd! - field.selectionStart!).toBe(field.value.length);
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain("code-1");
+  });
+  it("repeats the invitation link Control gives, and its own address where Control gives none", async () => {
+    for (const link of [`https://relay.example.com/connect/${ID}`, undefined]) {
+      answer = () => ({ body: chat({ participants: [], ...(link ? { link } : {}) }) });
+      render(<ConnectPage connectId={ID} />);
+      expect(((await screen.findByLabelText("Link for the other person")) as HTMLInputElement).value).toBe(link ?? LINK);
+      cleanup();
+    }
+  });
   it("lets only the host invite", async () => {
     answer = () => ({ body: chat({ role: "guest" }) });
     render(<ConnectPage connectId={ID} />);
@@ -314,6 +351,19 @@ describe("the list and a new link", () => {
     await act(() => vi.advanceTimersByTimeAsync(21_000));
     await waitFor(() => expect(screen.queryByText("Task 3")).toBeNull());
     expect(screen.getByText("Task 2")).toBeTruthy();
+  });
+  it("lets a slow read finish instead of starting over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    answer = () => ({ body: { chats: [ended(2)], nextCursor: null }, after: calls.length === 1 ? slow : null });
+    render(<ConnectPage connectId={null} />);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(calls).toHaveLength(1);
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
+    expect(await screen.findByText("Task 2")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(calls).toHaveLength(2);
   });
   it("keeps the list when a later page fails, and tries again", async () => {
     let down = true;

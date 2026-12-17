@@ -56,9 +56,12 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
   const [pages, setPages] = useState(1);
   // Every page shown is read again each time: a chat erased by the other side has to leave all of them.
   const last = useRef<Awaited<ReturnType<typeof readPages>> | null>(null);
+  // A slow read is left to finish: the next refresh would cancel it and start over.
+  const reading = useRef(0);
   const { data, error } = useLoad(
     `${attempt}:${pages}`,
     async (signal) => {
+      reading.current += 1;
       try {
         last.current = await readPages(pages, signal);
         return { ...last.current, failed: false };
@@ -66,6 +69,8 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
         // One failed refresh doesn't clear the list.
         if (signal.aborted || failure instanceof SignedOut || !last.current) throw failure;
         return { ...last.current, failed: true };
+      } finally {
+        reading.current -= 1;
       }
     },
     { keepPrevious: true },
@@ -77,7 +82,7 @@ function ChatList({ onSignedOut }: { onSignedOut: () => void }) {
   }, [error, onSignedOut]);
   useEffect(() => {
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") again();
+      if (document.visibilityState === "visible" && !reading.current) again();
     }, LIST_MS * pages);
     return () => clearInterval(timer);
   }, [again, pages]);

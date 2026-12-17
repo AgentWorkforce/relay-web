@@ -10,6 +10,13 @@ const CHAT = new RegExp(`^#/connect(?:/(${ID}))?$`);
 const KEEP = new RegExp(`^#/connect/(${ID})/keep/([A-Za-z0-9_-]{1,128})$`);
 
 let held: { connectId: string; secret: string } | null = null;
+const watchers = new Set<() => void>();
+
+/** A keep link can be opened in a tab that shows that chat already. */
+export function watchKeepSecret(changed: () => void) {
+  watchers.add(changed);
+  return () => void watchers.delete(changed);
+}
 
 const AWAY = "relay-connect-keep";
 const AWAY_MS = 15 * 60_000;
@@ -43,11 +50,15 @@ export function takeKeepSecret() {
   if (!found) return;
   held = { connectId: found[1]!, secret: found[2]! };
   window.history.replaceState(window.history.state, "", `${appPath()}#/connect/${found[1]}`);
+  for (const changed of watchers) changed();
 }
 
 export const keepSecret = (connectId: string) => (held?.connectId === connectId ? held.secret : null);
-export const dropKeepSecret = () => {
+/** With `used`, only that one: a newer link may have come in meanwhile. */
+export const dropKeepSecret = (used?: string) => {
+  if (used !== undefined && held?.secret !== used) return;
   held = null;
+  for (const changed of watchers) changed();
 };
 
 export function connectRoute(hash: string): { connectId: string | null } | null {

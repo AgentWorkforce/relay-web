@@ -39,7 +39,7 @@ export function Invite({ link, autoFocus, ...own }: Props) {
         />
         <div className="flex flex-wrap gap-2">
           <CopyButton variant="outline" text={link} label="Copy link for the other person" />
-          <CopyButton variant="outline" text={guestMessage(link)} label="Copy message for their agent" />
+          <CopyButton variant="outline" text={guestMessage(link)} label="Copy message for their agent" fallbackLabel="Message for their agent" />
         </div>
       </section>
     </div>
@@ -77,6 +77,7 @@ function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: 
             variant="default"
             text={ownAgentMessage(link, code)}
             label="Copy message for your agent"
+            fallbackLabel="Message for your agent"
           />
         ) : null}
         <Button variant={code ? "ghost" : "outline"} size="sm" disabled={step === "busy"} onClick={() => void replace()}>

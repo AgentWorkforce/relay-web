@@ -46,6 +46,8 @@ const messageSchema = z.object({
 export type ChatMessage = z.infer<typeof messageSchema>;
 
 const pageSchema = chatSchema.partial({ createdAt: true, expiresAt: true }).extend({
+  /** The invitation as Control gave it when the room was made; not every Control repeats it. */
+  link: z.url().optional().catch(undefined),
   participants: z.array(participantSchema).optional(),
   messages: z.array(messageSchema),
   nextCursor: z.number().int().nullish().transform((value) => value ?? null),
