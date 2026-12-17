@@ -24,8 +24,8 @@ const linkSchema = z.object({
   /** Distinct signed-in people who opened it, not page views. */
   openCount: z.number().int().nonnegative(),
   savedBy: z.array(person),
-  /** Its first messages can be read without signing in. Links from before this existed don't. */
-  preview: z.boolean().default(false),
+  /** Its first messages can be read without signing in. Missing when the server doesn't say. */
+  preview: z.boolean().optional(),
 });
 export type ShareLink = z.infer<typeof linkSchema>;
 

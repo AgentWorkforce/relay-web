@@ -284,7 +284,7 @@ function SharePanel({
               <LinkRow
                 key={link.id}
                 link={link}
-                showsPreview={offersPreview || link.preview}
+                showsPreview={link.preview === true || (offersPreview && link.preview === false)}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 stillWorks={async () => {
                   writes.current += 1;
