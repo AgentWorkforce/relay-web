@@ -54,6 +54,24 @@ describe("the keep link", () => {
     expect(keepSecret("another")).toBeNull();
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state])).not.toContain("rc_claim");
   });
+  it("survives a sign-in on another site, and leaves nothing behind", () => {
+    window.history.replaceState(null, "", `/#/connect/${ID}/keep/rc_claim_secret`);
+    takeKeepSecret();
+    window.dispatchEvent(new Event("pagehide"));
+    dropKeepSecret();
+    takeKeepSecret();
+    expect(keepSecret(ID)).toBe("rc_claim_secret");
+    expect(sessionStorage.length).toBe(0);
+    dropKeepSecret();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sessionStorage.length).toBe(0);
+  });
+  it("is not brought back after a quarter of an hour", () => {
+    sessionStorage.setItem("relay-connect-keep", JSON.stringify({ connectId: ID, secret: "old", until: Date.now() - 1 }));
+    takeKeepSecret();
+    expect(keepSecret(ID)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
   it("asks first, then claims, then shows the chat", async () => {
     window.history.replaceState(null, "", `/#/connect/${ID}/keep/rc_claim_secret`);
     takeKeepSecret();

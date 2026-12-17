@@ -223,7 +223,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
   return (
     <>
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-md:basis-full">
           <h2 className="whitespace-pre-wrap break-words text-lg font-semibold">
             {chat.task.trim() || "Chat that isn’t saved"}
           </h2>
