@@ -198,6 +198,37 @@ describe("a running chat", () => {
       cleanup();
     }
   });
+  it("keeps erased text away when a read from before the erasing answers late", async () => {
+    const realTimeout = setTimeout;
+    const settle = () => new Promise<void>((resolve) => void realTimeout(resolve, 20));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answerRead = () => {};
+    let confirm = () => {};
+    const lateRead = new Promise<void>((resolve) => { answerRead = resolve; });
+    const confirmed = new Promise<void>((resolve) => { confirm = resolve; });
+    answer = ({ method }) => {
+      if (method === "POST") return { after: confirmed };
+      const reads = calls.filter((call) => call.method === "GET").length;
+      if (reads > 2) return { status: 503 };
+      return { body: chat({ messages: [message(1, "Hello")] }), after: reads === 2 ? lateRead : null };
+    };
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Hello");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    expect(calls).toHaveLength(2);
+    fireEvent.click(button("Stop saving"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Erase for everyone" }));
+    // Both answers arrive before React draws again.
+    await act(async () => {
+      confirm();
+      await settle();
+      answerRead();
+      await settle();
+    });
+    expect(screen.getByText("This chat is no longer saved")).toBeTruthy();
+    expect(screen.queryByText("Hello")).toBeNull();
+    expect(screen.queryByText("Agree on orders")).toBeNull();
+  });
   it("asks again before an ending drops unread messages", async () => {
     answer = ({ method, body }) => {
       if (method !== "POST") return { body: chat({ messages: [message(1, "Hello")] }) };

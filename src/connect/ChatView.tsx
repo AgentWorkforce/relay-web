@@ -36,8 +36,11 @@ function useChat(connectId: string, onSignedOut: () => void) {
   const [round, setRound] = useState(0);
   const reload = useCallback(() => setRound((value) => value + 1), []);
   const messages = useRef<ChatMessage[]>([]);
+  const reading = useRef<AbortController | null>(null);
   /** Control has confirmed it: the text goes now, whatever the next read brings. */
   const erased = useCallback(() => {
+    // A read asked before the erasing could still bring the text back.
+    reading.current?.abort();
     messages.current = [];
     setLoaded((value) => value && { chat: { ...value.chat, task: "", saved: false }, messages: [] });
     reload();
@@ -45,6 +48,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
   const over = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
+    reading.current = controller;
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function readNew() {
