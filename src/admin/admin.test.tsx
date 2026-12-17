@@ -15,7 +15,7 @@ type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Handler = (call: Call) => { status?: number; body?: unknown } | undefined;
 
 let calls: Call[] = [];
-let role: "owner" | "admin" | "member" = "owner";
+let role: "owner" | "admin" | "member" | "guest" = "owner";
 let envRows: Array<Record<string, unknown>> = [];
 let extra: Handler | null = null;
 
@@ -210,6 +210,29 @@ it("members see read-only settings and no API tokens section", async () => {
   const nav = screen.getByRole("navigation", { name: "Settings" });
   expect(within(nav).queryByText("API tokens")).not.toBeInTheDocument();
   expect(within(nav).getByText("Connections")).toBeInTheDocument();
+});
+
+it("guests see only their own preferences, and nothing is fetched about the workspace", async () => {
+  role = "guest";
+  render(<Settings section="members" />);
+  expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeVisible();
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Appearance", "Account"]);
+  expect(calls.filter((call) => /\/(?:workspaces|organizations)\//.test(call.path))).toEqual([]);
+});
+
+it("a guest in the member list is shown, and owners can assign the role", async () => {
+  extra = ({ method, path }) =>
+    path === "/cloud/api/v1/organizations/o1/memberships" && method === "GET"
+      ? { body: { memberships: [
+          { userId: "u1", email: "me@acme.test", name: "Me", role: "owner" },
+          { userId: "u3", email: "gus@acme.test", name: "Gus", role: "guest" },
+        ] } }
+      : path === "/cloud/api/v1/organizations/o1/invitations" ? { body: { invitations: [] } } : undefined;
+  render(<Settings section="members" />);
+  const select = await screen.findByLabelText("Role for gus@acme.test");
+  expect(select).toHaveValue("guest");
+  expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Guest", "Member", "Admin", "Owner"]);
 });
 
 it("settings has no Integrations section: integrations connect just in time", async () => {
@@ -411,7 +434,7 @@ it("owners invite by email; a link to copy is shown when email is not configured
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin", "Owner"]);
+  ).toEqual(["Guest", "Member", "Admin", "Owner"]);
   fireEvent.change(
     within(dialog).getByPlaceholderText("colleague@example.com"),
     {
@@ -566,7 +589,7 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin"]);
+  ).toEqual(["Guest", "Member", "Admin"]);
   unmount();
 
   role = "member";
