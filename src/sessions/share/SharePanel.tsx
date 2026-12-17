@@ -2,10 +2,11 @@
 // to anyone's agent. The link is in this component's memory only, from the
 // create answer until the panel closes; it is never stored, logged or counted.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, Copy, Share2 } from "lucide-react";
+import { Share2 } from "lucide-react";
 import { SignedOut } from "../../api/client";
 import { loginHref } from "../../app-path";
 import { useProductCapabilities } from "../../features/product-capabilities";
+import { CopyButton } from "../../shell/copy-button";
 import { Dialog } from "../../shell/dialog";
 import { Button, Input, Skeleton, Switch } from "../../shell/ui";
 import { shortDate } from "../data";
@@ -283,7 +284,7 @@ function SharePanel({
               <LinkRow
                 key={link.id}
                 link={link}
-                showsPreview={offersPreview || link.preview}
+                showsPreview={link.preview === true || (offersPreview && link.preview === false)}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 stillWorks={async () => {
                   writes.current += 1;
@@ -406,42 +407,5 @@ function LinkRow({
         </div>
       )}
     </li>
-  );
-}
-
-function CopyButton({
-  text,
-  label,
-  variant,
-  autoFocus,
-}: {
-  text: string;
-  label: string;
-  variant: "default" | "outline";
-  autoFocus?: boolean;
-}) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  useEffect(() => {
-    if (state !== "copied") return;
-    const timer = setTimeout(() => setState("idle"), 2_000);
-    return () => clearTimeout(timer);
-  }, [state]);
-  return (
-    <Button
-      variant={variant}
-      size="sm"
-      autoFocus={autoFocus}
-      onClick={() =>
-        // Absent on plain-HTTP self-hosted sites; the field stays selectable.
-        void Promise.resolve()
-          .then(() => navigator.clipboard.writeText(text))
-          .then(() => setState("copied"), () => setState("failed"))
-      }
-    >
-      {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      <span aria-live="polite">
-        {state === "copied" ? "Copied" : state === "failed" ? "Couldn’t copy" : label}
-      </span>
-    </Button>
   );
 }

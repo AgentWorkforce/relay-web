@@ -20,6 +20,8 @@ const responseSchema = z.object({
     session_access: z.boolean().default(false),
     // Sharing one session by link, and sessions shared that way; older installs omit it.
     session_shares: z.boolean().default(false),
+    // Relay Connect rooms and their saved chats; older installs omit it.
+    connect: z.boolean().default(false),
     // A link may show its first messages before sign-in; older installs omit it.
     session_share_preview: z.boolean().default(false),
   }),
@@ -37,6 +39,7 @@ export const NO_CAPABILITIES: ProductCapabilities = Object.freeze({
   session_delete_own: false,
   session_access: false,
   session_shares: false,
+  connect: false,
   session_share_preview: false,
 });
 

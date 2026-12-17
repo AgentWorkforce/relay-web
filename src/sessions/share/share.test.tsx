@@ -25,6 +25,7 @@ const [L1, L2, L9, SH1, SH2] = [1, 2, 9, 11, 12].map(
 ) as [string, string, string, string, string];
 const MINE = "/v1/workspaces/w/session-shares";
 const RECEIVED = "/v1/session-shares/received";
+const L3 = L1.replace(/.$/, "7");
 const link = (id: string, extra: object = {}) => ({
   id, sessionId: "s1", source: "codex", title: null,
   createdAt: "2026-12-10T10:00:00Z", expiresAt: "2026-12-20T10:00:00Z", revokedAt: null, status: "active",
@@ -176,7 +177,7 @@ const PREVIEWS = { body: { capabilities: { flows: false, chief: false, relayfile
 it("shows a preview before sign-in unless that is switched off, and says so on each link", async () => {
   serve({
     "GET /v1/capabilities": PREVIEWS,
-    [`GET ${MINE}`]: { body: { shares: [link(L1, { preview: true }), link(L2)] } },
+    [`GET ${MINE}`]: { body: { shares: [link(L1, { preview: true }), link(L2, { preview: false }), link(L3)] } },
     [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: link(L9, { openCount: 0, savedBy: [], preview: false }) } },
   });
   const panel = await openPanel();
@@ -185,10 +186,11 @@ it("shows a preview before sign-in unless that is switched off, and says so on e
   expect(choice).toHaveAccessibleDescription(/can read your first messages without signing in: up to 3, about 1,500 characters\. The agent’s answers are never shown/);
   expect(choice).toHaveAccessibleDescription(/stays empty .* every agent except Claude Code/);
   const links = await within(panel).findByRole("region", { name: "Active links" });
-  // A link from before previews existed has none.
+  // Control says "false" for a link from before previews existed. Where it says nothing, neither does this.
   expect(within(links).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     expect.stringContaining("· Preview before sign-in"),
     expect.stringContaining("· No preview"),
+    expect.not.stringMatching(/preview/i),
   ]);
   fireEvent.click(choice);
   expect(choice).toHaveAccessibleDescription("Nobody can read any of the session without signing in.");

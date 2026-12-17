@@ -1,3 +1,4 @@
+import { dropKeepSecret } from "../connect/route";
 import {
   act,
   fireEvent,
@@ -227,6 +228,21 @@ it("closes an open feature when a tab-return check finds the session ended", asy
     await screen.findByRole("heading", { name: "Sign in to continue" }),
   ).toBeInTheDocument();
   expect(screen.queryByTestId("flows-page")).toBeNull();
+});
+
+it("tells a signed-out person to open the agent's link again, only where one was opened", async () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const note = /open the link from your agent again/;
+  fetchMock.mockImplementation(async () => new Response("{}", { status: 401 }));
+  window.location.hash = `#/connect/${id}`;
+  render(<App />);
+  await screen.findByRole("heading", { name: "Sign in to continue" });
+  expect(screen.queryByText(note)).toBeNull();
+  act(() => { window.location.hash = `#/connect/${id}/keep/rc_secret`; });
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  expect(document.documentElement.outerHTML + window.location.href).not.toContain("rc_secret");
+  expect(sessionStorage.length).toBe(0);
+  dropKeepSecret();
 });
 
 it("does not let a stale earlier response restore an enabled feature", async () => {
