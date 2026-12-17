@@ -966,3 +966,46 @@ it("reset links: admins only for members; hidden on a relaycontrol without them"
   await screen.findByTestId("invite-old@acme.test");
   expect(screen.queryByRole("button", { name: "Reset link" })).toBeNull();
 });
+
+it("reset links: admins may reset a guest; a guest viewer gets none", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const base = extra!;
+  const roster = (viewer: string) => (call: Call) =>
+    call.path === "/cloud/api/v1/organizations/o1/memberships" &&
+    call.method === "GET"
+      ? {
+          body: {
+            memberships: [
+              { userId: "u1", email: "me@acme.test", name: "Me", role: viewer },
+              { userId: "u2", email: "b@acme.test", name: "Bea", role: "guest" },
+            ],
+          },
+        }
+      : base(call);
+  extra = roster("admin");
+  const first = render(<Settings section="members" />);
+  const bea = await screen.findByTestId("member-b@acme.test");
+  const reset = await within(bea).findByRole("button", { name: "Reset link" });
+  fireEvent.click(reset);
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.path === "/cloud/api/v1/organizations/o1/memberships/u2/password-reset-link",
+      ),
+    ).toBe(true),
+  );
+  first.unmount();
+
+  role = "guest";
+  extra = roster("guest");
+  render(<Settings section="members" />);
+  await screen.findByTestId("member-b@acme.test");
+  // Wait for sign-in methods (passwordResetLinks: true) before asserting absence.
+  await waitFor(() =>
+    expect(calls.some((call) => call.path === "/cloud/api/v1/auth/methods")).toBe(true),
+  );
+  expect(screen.queryByRole("button", { name: "Reset link" })).toBeNull();
+});
