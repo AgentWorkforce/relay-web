@@ -223,7 +223,7 @@ function SharePanel({
                 <label htmlFor={previewId}>Show a short preview before sign-in</label>
                 <p id={`${previewId}-about`} className="text-xs leading-5 text-muted-foreground">
                   {preview
-                    ? "Anyone with the link can read the first messages without signing in: up to 3, about 1,500 characters."
+                    ? "Anyone with the link can read your first messages without signing in: up to 3, about 1,500 characters. The agent’s answers are never shown. The preview stays empty where a session doesn’t clearly record who wrote what: for now, with every agent except Claude Code."
                     : "Nobody can read any of the session without signing in."}
                 </p>
               </div>

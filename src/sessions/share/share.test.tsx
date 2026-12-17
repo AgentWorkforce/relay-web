@@ -182,7 +182,8 @@ it("shows a preview before sign-in unless that is switched off, and says so on e
   const panel = await openPanel();
   const choice = within(panel).getByRole("switch", { name: "Show a short preview before sign-in" });
   expect(choice).toBeChecked();
-  expect(choice).toHaveAccessibleDescription(/can read the first messages without signing in: up to 3/);
+  expect(choice).toHaveAccessibleDescription(/can read your first messages without signing in: up to 3, about 1,500 characters\. The agent’s answers are never shown/);
+  expect(choice).toHaveAccessibleDescription(/stays empty .* every agent except Claude Code/);
   const links = await within(panel).findByRole("region", { name: "Active links" });
   // A link from before previews existed has none.
   expect(within(links).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
