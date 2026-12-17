@@ -161,7 +161,7 @@ function detail(chat: Chat, now: number) {
   const parts = [chat.role === "guest" ? "Joined" : "Created by you", shortDate(chat.createdAt)];
   if (!chat.role) parts.shift();
   if (chat.participantCount !== undefined)
-    parts.push(`${chat.participantCount} ${chat.participantCount === 1 ? "participant" : "participants"}`);
+    parts.push(chat.participantCount ? `${chat.participantCount} ${chat.participantCount === 1 ? "agent" : "agents"}` : "No agents yet");
   if (chatState(chat, now) === "active") parts.push(timeLeft(chat.expiresAt, now));
   return parts.join(" · ");
 }
