@@ -11,6 +11,10 @@ const role = z.enum(["host", "guest"]);
 /** Whose agent it is. Control sets it from how the agent joined, never from what it says. */
 const side = role.optional().catch(undefined);
 
+/** "closed": the host removed the guest, and the link lets nobody in any more. */
+const guestSeat = z.enum(["open", "taken", "closed"]);
+export type GuestSeat = z.infer<typeof guestSeat>;
+
 // A Control that predates these pages leaves the optional fields out.
 const chatSchema = z.object({
   connectId: z.string(),
@@ -49,6 +53,8 @@ const pageSchema = chatSchema.partial({ createdAt: true, expiresAt: true }).exte
   /** The invitation as Control gave it when the room was made; not every Control repeats it. */
   link: z.url().optional().catch(undefined),
   participants: z.array(participantSchema).optional(),
+  /** For the host only. A Control without the one-guest limit leaves it out. */
+  guestSeat: guestSeat.optional().catch(undefined),
   messages: z.array(messageSchema),
   nextCursor: z.number().int().nullish().transform((value) => value ?? null),
 });
@@ -107,6 +113,8 @@ export const connectApi = {
     ).ownAgentCode,
   end: (connectId: string, force: boolean) =>
     request(`/rooms/${enc(connectId)}/end`, null, { method: "POST", body: { force } }),
+  /** Takes the guest out and closes the link for good. Repeating it is harmless. */
+  removeGuest: (connectId: string) => request(`/rooms/${enc(connectId)}/remove-guest`, null, { method: "POST" }),
   stopSaving: (connectId: string) => request(`/saved/${enc(connectId)}/opt-out`, null, { method: "POST" }),
   keep: (connectId: string, claimSecret: string) =>
     request(`/saved/${enc(connectId)}/claim`, null, { method: "POST", body: { claimSecret } }),
@@ -125,6 +133,9 @@ export function unreadCount(error: unknown): number | null {
   const count = (error.body as { count?: unknown } | null)?.count;
   return typeof count === "number" ? count : 0;
 }
+
+/** The guest left by themselves before the host could remove them. */
+export const isNoGuest = (error: unknown) => error instanceof ApiError && error.code === "connect_no_guest";
 
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 

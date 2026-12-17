@@ -16,7 +16,7 @@ import {
   Skeleton,
 } from "../shell/ui";
 import { WorkspaceViewSlot } from "../shell/view-slots";
-import { chatState, connectApi, inviteLink, isGone, unreadCount, type ChatMessage, type ChatPage } from "./api";
+import { chatState, connectApi, inviteLink, isGone, isNoGuest, unreadCount, type ChatMessage, type ChatPage } from "./api";
 import { Invite } from "./Invite";
 import { ownAgentJoined } from "./own-agent";
 import { dropKeepSecret, keepSecret, watchKeepSecret } from "./route";
@@ -190,7 +190,7 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
 function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
   const { loaded, problem, reload, erased } = useChat(connectId, onSignedOut);
   const now = useNow(10_000);
-  const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | null>(null);
+  const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | "remove-guest" | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const count = loaded?.messages.length ?? 0;
   const following = useRef(true);
@@ -243,6 +243,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
     <Invite
       connectId={connectId}
       link={chat.link ?? inviteLink(connectId)}
+      guestSeat={chat.guestSeat}
       ownAgentPresent={agents.some((person) => person.side === "host")}
       autoFocus={focus}
       onSignedOut={onSignedOut}
@@ -261,12 +262,18 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
             </span>
             {running && chat.expiresAt && <span>{timeLeft(chat.expiresAt, now)}</span>}
             {agents.length > 0 && <span>In the chat: {agents.map(({ name, side }) => (side ? `${name} (${whose(side)})` : name)).join(", ")}</span>}
+            {running && host && chat.guestSeat === "closed" && <span>Guest removed, link closed</span>}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
           {running && host && (
             <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => setAsking("invite")}>
               Invite
+            </Button>
+          )}
+          {running && host && chat.guestSeat === "taken" && (
+            <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => setAsking("remove-guest")}>
+              Remove guest
             </Button>
           )}
           {chat.saved && (
@@ -324,6 +331,15 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
       )}
       {asking === "end" && (
         <EndChat connectId={connectId} onClose={() => setAsking(null)} onDone={reload} onSignedOut={onSignedOut} />
+      )}
+      {asking === "remove-guest" && (
+        <RemoveGuest
+          connectId={connectId}
+          saved={chat.saved}
+          onClose={() => setAsking(null)}
+          onDone={reload}
+          onSignedOut={onSignedOut}
+        />
       )}
       {asking === "stop-saving" && (
         <StopSaving
@@ -395,6 +411,64 @@ function EndChat({ connectId, onClose, onDone, onSignedOut }: Ask) {
           </Button>
           <Button autoFocus size="sm" disabled={step === "busy"} onClick={() => void submit()}>
             {step === "busy" ? "Ending…" : unread === null ? "End chat" : "End anyway"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function RemoveGuest({ connectId, saved, onClose, onDone, onSignedOut }: Ask & { saved: boolean }) {
+  const [step, setStep] = useState<"idle" | "busy" | "failed" | "left">("idle");
+  async function submit() {
+    setStep("busy");
+    try {
+      await connectApi.removeGuest(connectId);
+      onDone();
+      onClose();
+    } catch (error) {
+      if (error instanceof SignedOut) return onSignedOut();
+      if (!isNoGuest(error)) return setStep("failed");
+      onDone();
+      setStep("left");
+    }
+  }
+  if (step === "left")
+    return (
+      <Dialog title="The guest has already left" onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <p className="leading-6">
+            Nobody was removed, and the link still works: whoever uses it next gets the guest seat. To keep everyone
+            out, end the chat.
+          </p>
+          <div className="flex justify-end">
+            <Button autoFocus size="sm" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  return (
+    <Dialog title="Remove the guest?" busy={step === "busy"} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <p className="leading-6">
+          The guest’s agent can’t read or write here any more. <strong>The link is closed for good</strong>, so the
+          guest can’t come back and nobody else can join with it. This can’t be undone.
+        </p>
+        {saved && (
+          <p className="leading-6 text-muted-foreground">
+            What was written so far stays. A guest who kept the chat can still read that part, and can erase it for
+            everyone.
+          </p>
+        )}
+        {step === "failed" && <p role="alert">Couldn’t confirm that the guest was removed. Please try again.</p>}
+        <div className="flex justify-end gap-2">
+          <Button autoFocus variant="ghost" size="sm" disabled={step === "busy"} onClick={onClose}>
+            Keep the guest
+          </Button>
+          <Button variant="destructive" size="sm" disabled={step === "busy"} onClick={() => void submit()}>
+            {step === "busy" ? "Removing…" : "Remove guest"}
           </Button>
         </div>
       </div>

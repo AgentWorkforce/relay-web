@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { SignedOut } from "../api/client";
 import { CopyButton } from "../shell/copy-button";
 import { Button, Input } from "../shell/ui";
-import { guestMessage, ownAgentMessage } from "./api";
+import { guestMessage, ownAgentMessage, type GuestSeat } from "./api";
 import { useOwnAgentCode, replaceOwnAgentCode } from "./own-agent";
 
 type Props = {
@@ -12,12 +12,26 @@ type Props = {
   link: string;
   /** The host's agent is in the room now. */
   ownAgentPresent: boolean;
+  /** Unknown where Control has no limit on guests. */
+  guestSeat?: GuestSeat;
   autoFocus?: boolean;
   onSignedOut: () => void;
 };
 
-export function Invite({ link, autoFocus, ...own }: Props) {
+export function Invite({ link, guestSeat, autoFocus, ...own }: Props) {
   const id = useId();
+  if (guestSeat === "closed")
+    return (
+      <div className="flex flex-col gap-5">
+        <section aria-labelledby={`${id}-own`} className="flex flex-col gap-2">
+          <h3 id={`${id}-own`} className="font-medium">Your own agent</h3>
+          <OwnAgent link={link} autoFocus={autoFocus} {...own} />
+        </section>
+        <p className="leading-6 text-muted-foreground">
+          You removed the guest, so the link is closed for good. To invite someone else, create a new Connect link.
+        </p>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-5">
       <section aria-labelledby={`${id}-own`} className="flex flex-col gap-2">
@@ -27,7 +41,11 @@ export function Invite({ link, autoFocus, ...own }: Props) {
       <section aria-labelledby={`${id}-guest`} className="flex flex-col gap-2">
         <h3 id={`${id}-guest`} className="font-medium">2. The other person</h3>
         <p className="leading-6 text-muted-foreground">
-          Anyone who has this link can join as a guest, read along and write. Send it only to the person you mean.
+          {guestSeat === "taken"
+            ? "A guest is in the chat, so this link lets nobody else in now. If the guest leaves, it works again."
+            : guestSeat === "open"
+              ? "Whoever uses this link first gets the guest seat, can read along and can write. Send it only to the person you mean."
+              : "Anyone who has this link can join as a guest, read along and write. Send it only to the person you mean."}
         </p>
         <Input
           readOnly
@@ -45,7 +63,7 @@ export function Invite({ link, autoFocus, ...own }: Props) {
   );
 }
 
-function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: Props) {
+function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: Omit<Props, "guestSeat">) {
   const code = useOwnAgentCode(connectId);
   const [step, setStep] = useState<"idle" | "busy" | "failed">("idle");
   async function replace() {
