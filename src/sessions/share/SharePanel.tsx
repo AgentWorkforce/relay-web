@@ -46,6 +46,9 @@ export function ShareSession(props: Props) {
   );
 }
 
+/** How often the open panel asks who has opened its links. */
+const CHECK_MS = 15_000;
+
 const dayLabel = (days: ShareDays) => (days === 1 ? "1 day" : `${days} days`);
 
 function SharePanel({
@@ -64,6 +67,10 @@ function SharePanel({
   const live = useRef<AbortController | null>(null);
   // Counts this panel's writes: a list asked for before one is out of date.
   const writes = useRef(0);
+  // Numbers the reads as they are asked, and the one now shown: answers can
+  // come out of order, and an older one never replaces a newer one.
+  const reads = useRef(0);
+  const shown = useRef(0);
   // Links known to have ended: a create answer that arrives later can't undo that.
   const over = useRef(new Set<string>());
   const session = { workspaceId, sessionId, source };
@@ -73,12 +80,16 @@ function SharePanel({
     const signal = live.current?.signal;
     let value: ShareLink[];
     let asked: number;
+    let turn: number;
     do {
       asked = writes.current;
+      turn = reads.current += 1;
       value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
     } while (asked !== writes.current && !signal?.aborted);
     if (signal?.aborted) return value;
     for (const row of value) if (row.status !== "active") over.current.add(row.id);
+    if (turn < shown.current) return value;
+    shown.current = turn;
     setLinks(value);
     setListFailed(false);
     // It may have been ended elsewhere; its URL is no use then.
@@ -88,11 +99,14 @@ function SharePanel({
 
   const load = useCallback(async () => {
     const signal = live.current?.signal;
+    const before = shown.current;
     try {
       await reread();
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof SignedOut) return onSignedOut?.();
+      // Another read has filled the list meanwhile.
+      if (shown.current !== before) return;
       setListFailed(true);
     }
   }, [reread, onSignedOut]);
@@ -105,6 +119,31 @@ function SharePanel({
     });
     return () => request.abort();
   }, [load]);
+
+  // Who opened a link changes while the panel is open. A failed check keeps
+  // what is shown; the next one may succeed.
+  const listed = links !== null && !listFailed;
+  useEffect(() => {
+    if (!listed) return;
+    let asking = false;
+    const check = () => {
+      if (asking || document.visibilityState !== "visible") return;
+      asking = true;
+      reread()
+        .catch((error: unknown) => {
+          if (error instanceof SignedOut && !live.current?.signal.aborted) onSignedOut?.();
+        })
+        .finally(() => {
+          asking = false;
+        });
+    };
+    const timer = setInterval(check, CHECK_MS);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [listed, reread, onSignedOut]);
 
   async function create() {
     if (creating) return;
