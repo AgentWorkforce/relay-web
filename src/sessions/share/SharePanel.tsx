@@ -46,6 +46,9 @@ export function ShareSession(props: Props) {
   );
 }
 
+/** How often the open panel asks who has opened its links. */
+const CHECK_MS = 15_000;
+
 const dayLabel = (days: ShareDays) => (days === 1 ? "1 day" : `${days} days`);
 
 function SharePanel({
@@ -105,6 +108,31 @@ function SharePanel({
     });
     return () => request.abort();
   }, [load]);
+
+  // Who opened a link changes while the panel is open. A failed check keeps
+  // what is shown; the next one may succeed.
+  const listed = links !== null && !listFailed;
+  useEffect(() => {
+    if (!listed) return;
+    let asking = false;
+    const check = () => {
+      if (asking || document.visibilityState !== "visible") return;
+      asking = true;
+      reread()
+        .catch((error: unknown) => {
+          if (error instanceof SignedOut && !live.current?.signal.aborted) onSignedOut?.();
+        })
+        .finally(() => {
+          asking = false;
+        });
+    };
+    const timer = setInterval(check, CHECK_MS);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [listed, reread, onSignedOut]);
 
   async function create() {
     if (creating) return;

@@ -231,6 +231,27 @@ it("keeps a new link listed when an older read of the links answers after it", a
   expect(within(panel).getByText("Not opened yet")).toBeInTheDocument();
 });
 
+it("shows that a link was opened while the panel stays open, and keeps its address", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let answer: Answer = { body: { shares: [] } };
+    serve({ [`GET ${MINE}`]: () => answer });
+    const panel = await openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+    expect(await within(panel).findByText("Not opened yet")).toBeInTheDocument();
+    answer = UNAVAILABLE;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(within(panel).getByText("Not opened yet")).toBeInTheDocument();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+    answer = { body: { shares: [link(L9, { openCount: 1, savedBy: [] })] } };
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(await within(panel).findByText("Opened by 1 person")).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Share link")).toHaveValue(URL_ONCE);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps a link listed when revoking it fails", async () => {
   serve({ [`DELETE ${MINE}/${L1}`]: UNAVAILABLE });
   const panel = await openPanel();
