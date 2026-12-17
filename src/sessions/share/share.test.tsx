@@ -252,6 +252,39 @@ it("shows that a link was opened while the panel stays open, and keeps its addre
   }
 });
 
+it.each([
+  ["the older answer comes last", [1, 0]],
+  ["they come in order", [0, 1]],
+])("shows the newest read of the links when two overlap and %s", async (_, order) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const answers: (() => void)[] = [];
+    let held = false;
+    let made = false;
+    serve({
+      // What the server knew when it was asked, sent when the test says so.
+      [`GET ${MINE}`]: () => ({
+        body: { shares: [...(made ? [link(L9, { openCount: 0, savedBy: [], expiresAt: "2026-12-30T10:00:00Z" })] : []), link(L1, { openCount: made ? 4 : 3 })] },
+        ...(held ? { after: new Promise<void>((resolve) => answers.push(resolve)) } : {}),
+      }),
+      // The link is made, but the answer is lost.
+      [`POST ${MINE}`]: () => { made = true; return { status: 500, body: { error: "internal_error" }, unpublished: true }; },
+    });
+    const panel = await openPanel();
+    const links = await within(panel).findByRole("region", { name: "Active links" });
+    held = true;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(answers).toHaveLength(1);
+    fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    for (const at of order) await act(async () => { answers[at]!(); await vi.advanceTimersByTimeAsync(1); });
+    expect(within(links).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(links).getByText(/Opened by 4 people/)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps a link listed when revoking it fails", async () => {
   serve({ [`DELETE ${MINE}/${L1}`]: UNAVAILABLE });
   const panel = await openPanel();
