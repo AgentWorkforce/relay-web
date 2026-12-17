@@ -604,6 +604,44 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("admins change a member to guest and back, invite a guest, and create a guest's reset link", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const invites = extra!;
+  let beaRole = "member";
+  extra = (call) => {
+    if (call.path !== "/cloud/api/v1/organizations/o1/memberships") return invites(call);
+    if (call.method === "POST") {
+      beaRole = (call.body as { role: string }).role;
+      return { body: {} };
+    }
+    return { body: { memberships: [
+      { userId: "u1", email: "me@acme.test", name: "Me", role },
+      { userId: "u2", email: "b@acme.test", name: "Bea", role: beaRole },
+    ] } };
+  };
+  render(<Settings section="members" />);
+  const roleOf = () => screen.findByLabelText("Role for b@acme.test");
+  for (const next of ["guest", "member", "guest"]) {
+    fireEvent.change(await roleOf(), { target: { value: next } });
+    await waitFor(async () => expect(await roleOf()).toHaveValue(next));
+    expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "b@acme.test", name: "Bea", role: next });
+  }
+
+  const bea = screen.getByTestId("member-b@acme.test");
+  fireEvent.click(await within(bea).findByRole("button", { name: "Reset link" }));
+  expect(await screen.findByText(/Password reset link for b@acme.test/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByPlaceholderText("colleague@example.com"), { target: { value: "gus@acme.test" } });
+  fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "guest" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  const pending = await screen.findByTestId("invite-gus@acme.test");
+  expect(within(pending).getByText(/guest • invited by Me/)).toBeInTheDocument();
+  expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "gus@acme.test", role: "guest" });
+});
+
 it("invite errors from the API are shown in the dialog", async () => {
   inviteFakes({ inviteEmail: true, delivery: "sent" });
   const base = extra!;
