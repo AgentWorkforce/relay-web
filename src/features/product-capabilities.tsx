@@ -105,9 +105,12 @@ export function ProductCapabilitiesProvider({
 /** Children never mount, fetch or poll until the server admits the feature. */
 export function ProductFeature({
   feature,
+  signInNote,
   children,
 }: {
   feature: "flows" | "chief" | "connect";
+  /** What else a signed-out person should know before leaving to sign in. */
+  signInNote?: ReactNode;
   children: ReactNode;
 }) {
   const { status, capabilities, reload } = useProductCapabilities();
@@ -120,6 +123,7 @@ export function ProductFeature({
       ) : status === "signed-out" ? (
         <>
           <h1>Sign in to continue</h1>
+          {signInNote}
           <a className="button" href={loginHref()}>
             Sign in
           </a>

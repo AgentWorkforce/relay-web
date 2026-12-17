@@ -57,23 +57,17 @@ describe("the keep link", () => {
     expect(keepSecret("another")).toBeNull();
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state])).not.toContain("rc_claim");
   });
-  it("survives a sign-in on another site, and leaves nothing behind", () => {
+  it("is never stored when the page is left", () => {
     window.history.replaceState(null, "", `/#/connect/${ID}/keep/rc_claim_secret`);
     takeKeepSecret();
     window.dispatchEvent(new Event("pagehide"));
-    dropKeepSecret();
-    takeKeepSecret();
+    expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
     expect(keepSecret(ID)).toBe("rc_claim_secret");
-    expect(sessionStorage.length).toBe(0);
-    dropKeepSecret();
-    window.dispatchEvent(new Event("pagehide"));
-    expect(sessionStorage.length).toBe(0);
   });
-  it("is not brought back after a quarter of an hour", () => {
-    sessionStorage.setItem("relay-connect-keep", JSON.stringify({ connectId: ID, secret: "old", until: Date.now() - 1 }));
-    takeKeepSecret();
-    expect(keepSecret(ID)).toBeNull();
-    expect(sessionStorage.length).toBe(0);
+  it("says where to go on when the chat isn't there after a sign-in", async () => {
+    answer = () => ({ status: 404, body: { error: "connect_not_found" } });
+    render(<ConnectPage connectId={ID} />);
+    expect(await screen.findByText(/If your agent gave you a link to keep it, open that link again/)).toBeTruthy();
   });
   it("asks first, then claims, then shows the chat", async () => {
     window.history.replaceState(null, "", `/#/connect/${ID}/keep/rc_claim_secret`);

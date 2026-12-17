@@ -18,6 +18,7 @@ import { InboxPage } from "./approvals/InboxPage";
 import { approvalRoute } from "./approvals/api";
 import { ConnectPage } from "./connect/ConnectPage";
 import { connectRoute, takeKeepSecret } from "./connect/route";
+import { SignInNote } from "./connect/SignInNote";
 import {
   ProductCapabilitiesProvider,
   ProductFeature,
@@ -206,7 +207,7 @@ export function App() {
         {current.page === "operator" && <OperatorPage />}
         {current.page === "approvals" && <InboxPage />}
         {current.page === "connect" && (
-          <ProductFeature feature="connect">
+          <ProductFeature feature="connect" signInNote={<SignInNote connectId={current.path} />}>
             <ConnectPage key={current.path} connectId={current.path || null} />
           </ProductFeature>
         )}

@@ -200,7 +200,10 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
   if (problem === "gone")
     return (
       <Notice title="This chat isn’t available">
-        <EmptyDescription>It was erased, or it isn’t in your account in this workspace.</EmptyDescription>
+        <EmptyDescription>
+          It was erased, or it isn’t in your account in this workspace. If your agent gave you a link to keep it, open
+          that link again.
+        </EmptyDescription>
       </Notice>
     );
   if (!loaded)
