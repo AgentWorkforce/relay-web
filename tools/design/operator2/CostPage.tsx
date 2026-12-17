@@ -4,6 +4,7 @@
 // costs, and how much the prompt cache saved: cache reads billed at the input rate would have cost 10× more.
 import { FileText } from "lucide-react";
 import { PageHead } from "./PageHead";
+import { groupOfWorkspace, tagsOfWorkspace } from "./groups";
 import { formatUSD } from "./cost";
 import { DAY, HOUR, REPORT, dayKey, dayLabel, duration, n, sessionName, shortDay, type ReportSession } from "./ReportPage";
 import { KpiChart } from "../../../src/affectui/registry/kpi-chart/component.clean";
@@ -22,7 +23,7 @@ const KINDS: { id: Kind; label: string; hint: string; color: string }[] = [
 const costOf = (s: ReportSession, k: Kind) => (s.tokens[k] * RATE[k]) / 1_000_000;
 const tokens = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${Math.round(v / 1e3)}k` : String(v));
 
-export function CostPage({ period }: { period: Period }) {
+export function CostPage({ period, groups, tags }: { period: Period; /** The filter's groups and tags – null for all */ groups?: string[] | null; tags?: string[] | null }) {
   if (!REPORT)
     return (
       <>
@@ -34,7 +35,10 @@ export function CostPage({ period }: { period: Period }) {
         </div>
       </>
     );
-  return <Cost all={REPORT.sessions} period={period} />;
+  const all = REPORT.sessions.filter(
+    (s) => (!groups || groups.includes(groupOfWorkspace(s.workspace))) && (!tags || tagsOfWorkspace(s.workspace).some((t) => tags.includes(t))),
+  );
+  return <Cost all={all} period={period} />;
 }
 
 function Cost({ all, period }: { all: ReportSession[]; period: Period }) {
@@ -52,7 +56,7 @@ function Cost({ all, period }: { all: ReportSession[]; period: Period }) {
         <div className="v2-empty">
           <FileText size={20} aria-hidden="true" />
           <b>No sessions in this period</b>
-          <span>Pick a longer period to see more.</span>
+          <span>Pick a longer period, or other groups, to see more.</span>
         </div>
       </div>
     );

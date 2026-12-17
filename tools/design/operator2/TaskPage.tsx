@@ -18,6 +18,7 @@ import type { Go } from "./App";
 import { costOf, formatUSD } from "./cost";
 import { artifactOf, outcomeOf, shortName, STATE_LABEL, type Artifact } from "./outcomes";
 import { SessionLink } from "./SessionLink";
+import { SessionPills } from "./groups";
 
 /** The icon for an artifact: merged or open PR, document, review, Claude artifact */
 export function ArtifactIcon(a: Artifact) {
@@ -55,6 +56,7 @@ export function SessionItemRow({ s, go }: { s: SessionItem; go: Go }) {
         <span className="v2-session__main">
           <span className="v2-session__title">{s.title}</span>
           <span className="v2-session__summary">{s.summary ?? "No summary yet"}</span>
+          <SessionPills s={s} />
         </span>
         <OutcomeTag s={s} />
         <span className="v2-session__figure o2-num">{formatTokens(s.tokens)}</span>

@@ -16,6 +16,7 @@ import { PageHead } from "./PageHead";
 import { Harnesses } from "./Avatar";
 import { shippedOf } from "./outcomes";
 import { peopleOf } from "./overlaps2";
+import { TagPill, tagsOfTask, useGroups } from "./groups";
 
 type Sort = "updated" | "cost";
 type Task = { id: string; name: string; item: Initiative | null; sessions: SessionItem[]; lastTs: string | null };
@@ -78,9 +79,12 @@ function totalsOf(data: Overview, rows: Task[]) {
   };
 }
 
-export function TasksPage({ data, go }: { data: Overview; go: Go }) {
+export function TasksPage({ data, go, scoped }: { data: Overview; go: Go; /** The group filter narrows the list */ scoped?: boolean }) {
   const [sort, setSort] = useState<Sort>("updated");
-  const rows = tasksOf(data).sort((a, b) =>
+  // Round 3: the tags on each row; the tag filter itself is next to the period
+  const { enabled, tagsOf } = useGroups();
+  const everything = tasksOf(data);
+  const rows = everything.sort((a, b) =>
     sort === "cost" ? (costOfAll(b.sessions) ?? 0) - (costOfAll(a.sessions) ?? 0) : Date.parse(b.lastTs ?? "0") - Date.parse(a.lastTs ?? "0"),
   );
   const totals = totalsOf(data, rows);
@@ -131,7 +135,14 @@ export function TasksPage({ data, go }: { data: Overview; go: Go }) {
               </span>
             </div>
           )}
-          {rows.length === 0 && (
+          {rows.length === 0 && scoped && (
+            <div className="v2-empty" role="row">
+              <ListTodo size={20} aria-hidden="true" />
+              <b>Nothing matches the filter</b>
+              <span>Pick other groups or tags next to the period, or clear the filter.</span>
+            </div>
+          )}
+          {rows.length === 0 && !scoped && (
             <div className="v2-empty" role="row">
               <ListTodo size={20} aria-hidden="true" />
               <b>No tasks in flight</b>
@@ -146,8 +157,21 @@ export function TasksPage({ data, go }: { data: Overview; go: Go }) {
                   <FolderOpen size={16} aria-hidden="true" className="v2-task__icon" />
                   <span className="v2-task__text">
                     <span className="v2-task__name">
-                      {t.name}
+                      <span className="v2-task__label" title={t.name}>{t.name}</span>
                       <Harnesses sources={t.sessions.map((x) => x.source)} />
+                      {enabled && (
+                        <span className="gp-pills">
+                          {/* One tag fits next to the name; the rest as "+n" with the names in its tooltip */}
+                          {tagsOfTask(t, tagsOf).slice(0, 1).map((tag) => (
+                            <TagPill key={tag} tag={tag} />
+                          ))}
+                          {tagsOfTask(t, tagsOf).length > 1 && (
+                            <span className="gp-more o2-num" title={tagsOfTask(t, tagsOf).slice(1).map((x) => `#${x}`).join(", ")}>
+                              +{tagsOfTask(t, tagsOf).length - 1}
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </span>
                     <span className="v2-task__line" data-blocked={status.risk ? "" : undefined}>
                       {status.text}

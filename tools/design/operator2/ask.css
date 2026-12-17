@@ -852,3 +852,10 @@
   object-fit: cover;
   box-shadow: 0 0 0 2px var(--aui-surface, #111a27);
 }
+/* The send button dims a step on hover, like the other filled buttons */
+.ask-send {
+  transition: background-color 120ms ease;
+}
+.ask-send:not(:disabled):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ar-blue) 82%, var(--panel, #0f1b29));
+}

@@ -1,0 +1,1344 @@
+/* Groups and tags – the "Your groups" menu, the groups list, a group's page, the pills. Same scale as v2.
+   Groups and tags must never be mistaken for each other: a group pill is filled in the group's colour with
+   its mark (rounded square corners); a tag pill is outlined and grey with a # (fully round). */
+.gp-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 5px;
+}
+
+/* Pills */
+.gp-pills,
+.gp-assign {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.gp-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.15px;
+  white-space: nowrap;
+}
+.gp-pill--group {
+  border-radius: 6px;
+}
+button.gp-pill--group {
+  cursor: pointer;
+}
+.gp-pill--tag {
+  border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tag) 8%, transparent);
+  color: var(--tag);
+}
+.gp-pill--tag svg {
+  opacity: 0.7;
+}
+button.gp-pill--tag {
+  cursor: pointer;
+}
+button.gp-pill--tag:hover {
+  background: color-mix(in srgb, var(--tag) 16%, transparent);
+}
+button.gp-pill--tag[aria-pressed="true"] {
+  border-color: var(--tag);
+  background: color-mix(in srgb, var(--tag) 22%, transparent);
+}
+.gp-pill__n {
+  color: inherit;
+  opacity: 0.7;
+}
+.gp-pill__n {
+  color: var(--ar-faint);
+}
+.gp-more {
+  color: var(--ar-faint);
+  font-size: 12px;
+}
+.gp-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed var(--v2-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gp-edit:hover,
+.gp-edit[aria-expanded="true"] {
+  border-style: solid;
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+
+.gp-edit__marks {
+  display: inline-flex;
+  gap: 2px;
+}
+.gp-assign[data-compact] .gp-edit {
+  min-width: 44px;
+  justify-content: center;
+  padding: 0 4px;
+}
+.gp-assign[data-compact] .gp-edit:has(.gp-edit__marks) {
+  border-color: transparent;
+}
+
+/* The menu */
+.gp-nav {
+  margin-top: 10px;
+}
+.gp-nav__join {
+  color: var(--ar-muted);
+}
+
+/* Join / Leave */
+.gp-join {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ar-ink);
+  color: var(--panel, #0f1b29);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.gp-join[data-joined] {
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+}
+/* Hover: the light buttons (Join, New group, Create group) dim a step, the quiet ones (Cancel) lighten –
+   so it's clear they can be clicked. Joined has its own hover (Leave, below). */
+.gp-join {
+  transition: background-color 120ms ease, box-shadow 120ms ease, color 120ms ease;
+}
+.gp-join:not([data-joined], :disabled):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ar-ink) 82%, var(--panel, #0f1b29));
+}
+.gp-join:not([data-joined], :disabled):active {
+  background: color-mix(in srgb, var(--ar-ink) 72%, var(--panel, #0f1b29));
+}
+.gp-join[data-joined]:not(.gp-join--member):is(:hover, :focus-visible) {
+  background: var(--v2-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+}
+/* Joined → hover shows what a click does: the fill turns red with "Leave", not only the word */
+.gp-join__on,
+.gp-join__off {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gp-join__off {
+  display: none;
+}
+/* One width for Join, Joined and Leave: the label swaps on hover, the button and what sits next to it
+   don't move. Both labels share one grid cell, so the box is as wide as the longer one. */
+.gp-join--member {
+  display: inline-grid;
+  justify-items: center;
+  width: 104px;
+  min-width: 0;
+  transition: background-color 120ms ease, box-shadow 120ms ease, color 120ms ease;
+}
+.gp-join--member > * {
+  grid-area: 1 / 1;
+}
+.gp-join--member > svg {
+  display: none;
+}
+.gp-join--member[data-joined]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, #f87171 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #f87171 40%, transparent);
+  color: #f87171;
+}
+.gp-join--member .gp-join__off {
+  display: inline-flex;
+  visibility: hidden;
+}
+.gp-join--member[data-joined]:is(:hover, :focus-visible) .gp-join__on {
+  visibility: hidden;
+}
+.gp-join--member[data-joined]:is(:hover, :focus-visible) .gp-join__off {
+  visibility: visible;
+}
+
+.gp-guest {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  color: #f59e0b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.gp-faces {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-left: 6px;
+}
+.gp-faces img {
+  width: 24px;
+  height: 24px;
+  margin-left: -6px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px var(--panel, #0f1b29);
+}
+.gp-faces img[data-guest] {
+  box-shadow: 0 0 0 2px var(--panel, #0f1b29), 0 0 0 3.5px #f59e0b;
+}
+.gp-faces__more {
+  margin-left: 6px;
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+
+/* The groups directory: yours, then the others */
+.o2.v2 .v2-section.gp-dirs {
+  display: grid;
+  gap: 40px;
+}
+.gp-dir__label {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ar-muted);
+}
+.gp-dir__empty {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--ar-muted);
+}
+.gp-dir {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gp-dir__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-right: 12px;
+  border-radius: 10px;
+  background: var(--v2-fill);
+}
+.gp-dir__row:hover {
+  background: var(--v2-hover);
+}
+.gp-dir__open {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto 112px;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-dir__open .gp-mark {
+  border-radius: 8px;
+}
+.gp-dir__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.gp-dir__name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.gp-dir__about {
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-dir__n {
+  color: var(--ar-muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+/* A group's page */
+.gp {
+  display: grid;
+  gap: 40px;
+  min-width: 0;
+  letter-spacing: -0.15px;
+}
+.gp .v2-section {
+  gap: 16px;
+}
+.gp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gp-head .gp-mark {
+  border-radius: 10px;
+}
+.gp-head__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.gp-title {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.gp-head__about {
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+.gp-live {
+  margin-left: 8px;
+  color: #34d399;
+  font-size: 12px;
+  font-weight: 400;
+}
+.gp-calm {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: 14px;
+}
+
+.gp-work {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gp-work__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 72px;
+  align-items: center;
+  gap: 12px;
+  padding-right: 8px;
+  border-radius: 8px;
+}
+.gp-work__row + .gp-work__row {
+  box-shadow: 0 -1px 0 var(--v2-line);
+}
+.gp-work__row:hover {
+  background: var(--v2-hover);
+  box-shadow: none;
+}
+.gp-work__open {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-work__who {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+.gp-work__who img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.gp-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+  box-shadow: 0 0 0 2px var(--panel, #0f1b29);
+}
+.gp-dot[data-on] {
+  background: #34d399;
+}
+.gp-work__text {
+  display: grid;
+  min-width: 0;
+}
+.gp-work__title,
+.gp-work__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-work__title {
+  font-size: 14px;
+  font-weight: 500;
+}
+.gp-work__line {
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+.gp-work__tags {
+  display: inline-flex;
+  gap: 4px;
+}
+.gp-chat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, #34d399 14%, transparent);
+  color: #34d399;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.gp-chat--off {
+  background: none;
+}
+.gp-showall {
+  justify-self: start;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gp-showall:hover {
+  color: var(--ar-ink);
+}
+
+.gp-inits {
+  display: grid;
+}
+.gp-init {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 32px 164px;
+  align-items: center;
+  gap: 16px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-init + .gp-init {
+  box-shadow: 0 -1px 0 var(--v2-line);
+}
+.gp-init:not(.gp-init--head):hover {
+  background: var(--v2-hover);
+  box-shadow: none;
+}
+.gp-init--head {
+  min-height: 32px;
+  color: var(--ar-muted);
+  font-size: 12px;
+  cursor: default;
+}
+.gp-init__name {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-init__line {
+  color: var(--ar-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.gp-init__lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gp-init__lead img {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+.gp-init__progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+.gp-init__bar {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--v2-line);
+}
+.gp-init__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+}
+.gp-init__n {
+  color: var(--ar-muted);
+  white-space: nowrap;
+  font-size: 13px;
+  text-align: right;
+}
+.gp-inits__none {
+  padding: 12px;
+}
+.gp-inits__more {
+  display: flex;
+  gap: 16px;
+}
+.gp-inits__more:empty {
+  display: none;
+}
+
+/* The four numbers under the header */
+.gp-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.gp-stat {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-height: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-stat:hover:not(:disabled) {
+  background: var(--v2-hover);
+}
+.gp-stat:disabled {
+  cursor: default;
+}
+.gp-stat[aria-pressed="true"] {
+  border-color: var(--ar-ink);
+}
+.gp-stat__n {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 28px;
+}
+.gp-stat:disabled .gp-stat__n {
+  color: var(--ar-faint);
+}
+.gp-stat[data-tone="amber"] .gp-stat__n {
+  color: #fbbf24;
+}
+.gp-stat[data-tone="green"] .gp-stat__n {
+  color: #34d399;
+}
+.gp-stat[data-tone="red"] .gp-stat__n {
+  color: #fb7185;
+}
+.gp-stat__label {
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+.gp-wait {
+  color: #fbbf24;
+}
+
+/* Two columns: the work, and who's in the group */
+.gp-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  align-items: start;
+  gap: 48px;
+}
+.gp-main {
+  display: grid;
+  gap: 56px;
+  min-width: 0;
+}
+.gp-h {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.gp-h__reset {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.gp-h__reset:hover {
+  color: var(--ar-ink);
+}
+.gp-showall {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 0;
+}
+.gp-work__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.gp-work__line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.gp-work__task {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-work__task svg {
+  flex: none;
+  color: var(--ar-faint);
+}
+.gp-work__state {
+  color: var(--ar-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.gp-work__state[data-state="waiting"] {
+  color: #fbbf24;
+}
+.gp-work__state[data-state="running"] {
+  color: #34d399;
+}
+
+.gp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gp-hchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gp-hchip .o2-num {
+  color: var(--ar-muted);
+}
+.gp-hchip[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--v2-hover);
+}
+.gp-hchip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.gp-hchip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.gp-hchip[data-health="at-risk"] .gp-hchip__dot {
+  background: rgb(232, 162, 0);
+}
+.gp-hchip[data-health="look"] .gp-hchip__dot {
+  background: rgb(116, 184, 226);
+}
+.gp-hchip[data-health="on-track"] .gp-hchip__dot {
+  background: rgb(99, 209, 139);
+}
+
+.gp-side {
+  display: grid;
+  gap: 16px;
+}
+.gp-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+}
+.gp-card__h {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.gp-card__h .o2-num {
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+.gp-card__note {
+  margin: -4px 0 0;
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+.gp-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gp-people-list,
+.gp-agents {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gp-people-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+.gp-people-list img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.gp-people-list__name {
+  overflow: hidden;
+  color: var(--ar-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-agents {
+  gap: 2px;
+  margin: 0 -8px;
+}
+.gp-agents__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-agents__row:hover {
+  background: var(--v2-hover);
+}
+.gp-agents__who,
+.gp-agents__who img {
+  width: 24px;
+  height: 24px;
+}
+.gp-agents__text {
+  display: grid;
+  min-width: 0;
+}
+.gp-agents__title,
+.gp-agents__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gp-agents__title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.gp-agents__line {
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.gp-agents__chat {
+  color: #34d399;
+}
+
+@media (max-width: 1100px) {
+  .gp-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gp-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.v2-task__name .gp-pills {
+  flex-wrap: nowrap;
+  margin-left: 4px;
+}
+.v2-session__main .gp-pills {
+  margin-top: 4px;
+}
+
+/* A session's page: the Groups and Tags line */
+.gp-session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  /* Starts where the conversation starts – left edge of the main column, not centred on its own */
+  margin: 0 0 16px;
+  width: 100%;
+}
+.gp-session-bar__label {
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .gp-work__tags {
+    display: none;
+  }
+  .gp-init {
+    grid-template-columns: minmax(0, 1fr) 112px 104px 14px;
+  }
+  .gp-init__bar,
+  .gp-init .gp-faces {
+    display: none;
+  }
+  .gp-dir__open {
+    grid-template-columns: 32px minmax(0, 1fr) 112px;
+  }
+  .gp-dir__open .gp-faces {
+    display: none;
+  }
+}
+.v2-task__name:has(.gp-pills) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* A tag is never cut in half: when the column is narrow, the name ends in "…" (it keeps at least
+   about ten characters, and its tooltip holds the rest); the harness icons and the tags stay whole */
+.v2-task__name:has(.gp-pills) .v2-task__label {
+  flex: 0 1 auto;
+  min-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v2-task__name:has(.gp-pills) > :not(.v2-task__label) {
+  flex: none;
+}
+
+/* The group filter next to the period – highlighted while it narrows the page */
+.gp-scope {
+  gap: 6px;
+}
+.gp-scope[data-on] {
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-ink);
+}
+
+/* The groups page: New group next to the title */
+.gp-pagehead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.gp-new__open {
+  min-width: 0;
+}
+
+/* New group */
+.gp-new {
+  gap: 20px;
+}
+.gp-field {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ar-muted);
+}
+.gp-field__opt {
+  margin-left: 4px;
+  opacity: 0.7;
+}
+.gp-field__hint {
+  font-size: 12px;
+  line-height: 16px;
+}
+.gp-field input {
+  height: 36px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: -0.15px;
+  outline: none;
+}
+.gp-field input:focus {
+  box-shadow: inset 0 0 0 1px var(--ar-muted);
+}
+.gp-field input::placeholder {
+  color: var(--ar-muted);
+  opacity: 0.7;
+}
+
+/* Icon & name in one row: the mark opens the picker, as in ChatGPT's and Featurebase's create dialogs */
+.gp-namerow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+}
+.gp-lookbtn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  cursor: pointer;
+}
+.gp-lookbtn:hover,
+.gp-lookbtn[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--ar-muted);
+}
+.gp-look {
+  position: absolute;
+  top: 44px;
+  left: 0;
+  z-index: 2;
+  display: grid;
+  gap: 12px;
+  width: 232px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--aui-surface, #182231);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 12px 32px rgb(0 0 0 / 0.4);
+}
+.gp-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 20px);
+  justify-content: space-between;
+}
+.gp-swatch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #0f1b29;
+  cursor: pointer;
+}
+.gp-icons {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--v2-line);
+}
+.gp-iconpick {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.gp-iconpick:hover {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+}
+.gp-new__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.gp-join:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* People: you first, then chips; a suggestion list under the field */
+.gp-people {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  cursor: text;
+}
+.gp-people:focus-within {
+  box-shadow: inset 0 0 0 1px var(--ar-muted);
+}
+.gp-field .gp-people input {
+  flex: 1 1 120px;
+  height: 24px;
+  padding: 0 4px;
+  background: none;
+  box-shadow: none;
+}
+.gp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 4px 0 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.gp-chip[data-me] {
+  padding-right: 8px;
+}
+.gp-chip img {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+.gp-chip button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.gp-chip button:hover {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+}
+.gp-chip__note {
+  color: var(--ar-muted);
+}
+.gp-chip__guest {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  color: #f59e0b;
+  font-size: 12px;
+  line-height: 18px;
+}
+.gp-field__hint--guest {
+  color: #f59e0b;
+}
+.gp-suggest {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 8px;
+  background: var(--aui-surface, #182231);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 12px 32px rgb(0 0 0 / 0.4);
+}
+.gp-suggest button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.gp-suggest button:hover,
+.gp-suggest li:first-child button {
+  background: var(--v2-fill);
+}
+.gp-suggest img,
+.gp-suggest__mail {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+.gp-suggest__mail {
+  background: var(--v2-fill);
+  color: var(--ar-muted);
+  font-size: 11px;
+}
+.gp-agents__count {
+  margin-left: auto;
+  color: var(--ar-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.gp-hchip[data-work="waiting"] .gp-hchip__dot {
+  background: #fbbf24;
+}
+.gp-hchip[data-work="running"] .gp-hchip__dot {
+  background: #34d399;
+}
+.gp-people-list li {
+  min-height: 24px;
+}
+/* A person's name on hover – the faces in a work row, a group's stacked faces and an initiative's lead */
+.gp-work__open {
+  overflow: visible;
+}
+.gp-tip {
+  position: relative;
+}
+.gp-tip[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: -2px;
+  z-index: 5;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ar-ink);
+  color: var(--panel, #0f1b29);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.gp-tip[data-tip]:hover::after {
+  opacity: 1;
+  transform: none;
+}
+/* Stacked faces: the one under the pointer comes to the front */
+.gp-face {
+  display: inline-flex;
+  margin-left: -6px;
+}
+.gp-face:hover {
+  z-index: 2;
+}
+.gp-faces .gp-face img {
+  margin-left: 0;
+}
+.gp-init__lead .gp-tip {
+  display: inline-flex;
+}
+.gp-work__tags {
+  justify-content: flex-end;
+  align-items: center;
+}
+.gp-work__line .gp-work__task {
+  flex: 0 1 auto;
+}
+.gp-work__line .gp-work__state {
+  flex: none;
+  font-size: 13px;
+}
+.gp-init__prs {
+  display: flex;
+  gap: 12px;
+  color: var(--ar-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.gp-init__prs > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gp-init__prs [data-art="merged"] svg {
+  color: var(--v2-merged);
+}
+.gp-init__prs [data-art="open"] svg {
+  color: var(--v2-open);
+}
+
+/* Hover everywhere a thing can be clicked – the same steps as the Join button: quiet controls get the
+   hover fill, filled ones dim a step, round swatches get a ring */
+.gp-hchip {
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.gp-hchip:not(:disabled):is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--ar-ink) 24%, transparent);
+  background: var(--v2-hover);
+}
+.gp-swatch {
+  transition: box-shadow 120ms ease;
+}
+.gp-swatch:is(:hover, :focus-visible) {
+  box-shadow: 0 0 0 2px var(--panel, #0f1b29), 0 0 0 3px color-mix(in srgb, var(--ar-ink) 40%, transparent);
+}
+button.gp-pill--group {
+  transition: filter 120ms ease;
+}
+button.gp-pill--group:is(:hover, :focus-visible) {
+  filter: brightness(1.25);
+}
+
+/* The session's composer: write to the agent while it's online on its owner's machine */
+.gp-talk {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.gp-talk__box {
+  position: sticky;
+  bottom: 72px;
+  z-index: 3;
+  background: color-mix(in srgb, var(--ar-ink) 4%, var(--panel, #0f1b29));
+  box-shadow: inset 0 0 0 1px var(--v2-line), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.gp-talk__box:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent), 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.gp-talk__box textarea:disabled {
+  cursor: not-allowed;
+}
+.gp-talk__box[data-off] textarea::placeholder {
+  color: var(--ar-muted);
+}
+.gp-talk__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.gp-talk__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.gp-talk__state[data-on] .gp-talk__dot {
+  background: #34d399;
+}
+.gp-talk__end {
+  height: 0;
+  scroll-margin-bottom: 200px;
+}
+
+/* The tag filter's button: each picked tag in its color */
+.gp-scope__tags {
+  display: inline-flex;
+  gap: 6px;
+  font-weight: 500;
+}
+.gp-scope__sep {
+  color: var(--ar-muted);
+}

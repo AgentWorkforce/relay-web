@@ -3,13 +3,26 @@
 // it; the agent's answers are plain text on the left, and what the agent did before answering is one
 // folded line ("Read 3 files, edited 2 files, ran 1 command ›"). No names, times, costs or lines between
 // messages – where you are is in the header's breadcrumbs, the facts about the session on the task page.
-import { Fragment, useState, type ReactNode } from "react";
-import { ChevronRight, FileText, FilePen, ImageIcon, Search, SquareTerminal, TextQuote } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, ChevronRight, FileText, FilePen, ImageIcon, Search, SquareTerminal, TextQuote } from "lucide-react";
 import type { Overview, SessionItem } from "../operator/model";
 import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
 import { Initials } from "./Avatar";
 import { actionOf, artifactOf } from "./outcomes";
 import { transcriptOf, type Attachment, type Step } from "./transcripts";
+import { ME, onlineOf, SessionAssign, useGroups } from "./groups";
+
+/** Round 3: which groups see this session, and its tags – one line above the chat */
+function SharedWith({ s }: { s: SessionItem }) {
+  const { enabled } = useGroups();
+  if (!enabled) return null;
+  return (
+    <div className="gp-session-bar">
+      <span className="gp-session-bar__label">Shared with</span>
+      <SessionAssign s={s} />
+    </div>
+  );
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -141,8 +154,12 @@ export function SessionChat({ data, id }: { data: Overview; id: string }) {
   const turns = transcriptOf(s);
   const lastAgent = turns.map((t) => t.role).lastIndexOf("agent");
   const pr = artifactOf(s);
+  const online = onlineOf(s);
   return (
+    <ChatBody s={s} agent={agent} online={online} key={s.id}>
+      {(sent) => (
     <article className="v2c" aria-label={s.title}>
+      <SharedWith s={s} />
       <ol className="v2c-thread">
         {turns.map((t, i) =>
           t.role === "user" ? (
@@ -173,12 +190,82 @@ export function SessionChat({ data, id }: { data: Overview; id: string }) {
             </li>
           ),
         )}
-        {s.status === "active" && (
+        {/* What you wrote here, after the transcript – the agent picks it up */}
+        {sent.map((text, i) => (
+          <li key={`sent-${i}`} className="v2c-msg v2c-msg--user">
+            <span className="v2c-msg__who v2c-msg__who--user">
+              {ME} <Initials name={ME} />
+            </span>
+            <div className="v2c-bubble">{text}</div>
+          </li>
+        ))}
+        {(s.status === "active" || sent.length > 0) && (
           <li className="v2c-working" aria-live="polite">
             {agent} is working…
           </li>
         )}
       </ol>
     </article>
+      )}
+    </ChatBody>
+  );
+}
+
+/**
+ * The chat's own composer: a group member opens a shared session and writes to its agent. That only works
+ * while the agent runs on its owner's machine – otherwise the field stays, greyed, and says why.
+ */
+function ChatBody({ s, agent, online, children }: { s: SessionItem; agent: string; online: boolean; children: (sent: string[]) => ReactNode }) {
+  const [sent, setSent] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  // A message you send lands at the end of the chat: bring it into view above the composer
+  useEffect(() => {
+    if (sent.length) end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [sent.length]);
+  const send = () => {
+    const text = draft.trim();
+    if (!text || !online) return;
+    setSent((m) => [...m, text]);
+    setDraft("");
+  };
+  const owner = s.person?.name === ME ? "your" : s.person ? `${s.person.name.split(" ")[0]}'s` : "its";
+  return (
+    <div className="gp-talk">
+      {children(sent)}
+      <div ref={end} className="gp-talk__end" aria-hidden="true" />
+      <form
+        className="ask-box gp-talk__box"
+        data-off={online ? undefined : ""}
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          rows={1}
+          value={draft}
+          disabled={!online}
+          aria-label={`Message ${agent}`}
+          placeholder={online ? `Message ${agent}…` : `${agent} is offline – you can read this session, not write to it`}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <div className="ask-box__bar">
+          <span className="gp-talk__state" data-on={online ? "" : undefined}>
+            <span className="gp-talk__dot" aria-hidden="true" />
+            {online ? `Online on ${owner} machine` : owner === "your" ? "Offline – open it on your machine to continue" : `Offline – ${owner} machine isn't running it`}
+          </span>
+          <button type="submit" className="ask-send" aria-label="Send" disabled={!online || !draft.trim()}>
+            <ArrowUp size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

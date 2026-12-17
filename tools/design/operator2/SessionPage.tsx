@@ -9,6 +9,7 @@ import { ago, formatTokens, type Overview, type SessionItem } from "../operator/
 import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
 import { Initials } from "./Avatar";
 import type { Go } from "./App";
+import { SessionAssign, useGroups } from "./groups";
 import { costOf, formatUSD, modelOf, usageOf } from "./cost";
 import { sessionHref } from "./data";
 import { actionOf, artifactOf } from "./outcomes";
@@ -29,6 +30,17 @@ const duration = (s: SessionItem) => {
   const min = Math.max(1, Math.round((Date.parse(s.lastTs) - Date.parse(s.firstTs)) / 60_000));
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 };
+
+/** Round 3: the groups the session is shared with and its tags, changed in one menu */
+function GroupsProp({ s }: { s: SessionItem }) {
+  const { enabled } = useGroups();
+  if (!enabled) return null;
+  return (
+    <Prop label="Shared with">
+      <SessionAssign s={s} />
+    </Prop>
+  );
+}
 
 /* ---------- Left: what the session is ---------- */
 
@@ -70,6 +82,7 @@ function Summary({ s }: { s: SessionItem }) {
           </span>
         </Prop>
         <Prop label="Machine">{s.machine ?? <span className="o2-muted">Unknown</span>}</Prop>
+        <GroupsProp s={s} />
       </dl>
 
       <dl className="v2s-props">
