@@ -15,7 +15,7 @@ type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Handler = (call: Call) => { status?: number; body?: unknown } | undefined;
 
 let calls: Call[] = [];
-let role: "owner" | "admin" | "member" = "owner";
+let role: "owner" | "admin" | "member" | "guest" = "owner";
 let envRows: Array<Record<string, unknown>> = [];
 let extra: Handler | null = null;
 
@@ -210,6 +210,29 @@ it("members see read-only settings and no API tokens section", async () => {
   const nav = screen.getByRole("navigation", { name: "Settings" });
   expect(within(nav).queryByText("API tokens")).not.toBeInTheDocument();
   expect(within(nav).getByText("Connections")).toBeInTheDocument();
+});
+
+it("guests see only their own preferences, and nothing is fetched about the workspace", async () => {
+  role = "guest";
+  render(<Settings section="members" />);
+  expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeVisible();
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Appearance", "Account"]);
+  expect(calls.filter((call) => /\/(?:workspaces|organizations)\//.test(call.path))).toEqual([]);
+});
+
+it("a guest in the member list is shown, and owners can assign the role", async () => {
+  extra = ({ method, path }) =>
+    path === "/cloud/api/v1/organizations/o1/memberships" && method === "GET"
+      ? { body: { memberships: [
+          { userId: "u1", email: "me@acme.test", name: "Me", role: "owner" },
+          { userId: "u3", email: "gus@acme.test", name: "Gus", role: "guest" },
+        ] } }
+      : path === "/cloud/api/v1/organizations/o1/invitations" ? { body: { invitations: [] } } : undefined;
+  render(<Settings section="members" />);
+  const select = await screen.findByLabelText("Role for gus@acme.test");
+  expect(select).toHaveValue("guest");
+  expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Guest", "Member", "Admin", "Owner"]);
 });
 
 it("settings has no Integrations section: integrations connect just in time", async () => {
@@ -411,7 +434,7 @@ it("owners invite by email; a link to copy is shown when email is not configured
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin", "Owner"]);
+  ).toEqual(["Guest", "Member", "Admin", "Owner"]);
   fireEvent.change(
     within(dialog).getByPlaceholderText("colleague@example.com"),
     {
@@ -566,7 +589,7 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin"]);
+  ).toEqual(["Guest", "Member", "Admin"]);
   unmount();
 
   role = "member";
@@ -579,6 +602,44 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
   expect(
     screen.queryByRole("button", { name: "Invite member" }),
   ).not.toBeInTheDocument();
+});
+
+it("admins change a member to guest and back, invite a guest, and create a guest's reset link", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const invites = extra!;
+  let beaRole = "member";
+  extra = (call) => {
+    if (call.path !== "/cloud/api/v1/organizations/o1/memberships") return invites(call);
+    if (call.method === "POST") {
+      beaRole = (call.body as { role: string }).role;
+      return { body: {} };
+    }
+    return { body: { memberships: [
+      { userId: "u1", email: "me@acme.test", name: "Me", role },
+      { userId: "u2", email: "b@acme.test", name: "Bea", role: beaRole },
+    ] } };
+  };
+  render(<Settings section="members" />);
+  const roleOf = () => screen.findByLabelText("Role for b@acme.test");
+  for (const next of ["guest", "member", "guest"]) {
+    fireEvent.change(await roleOf(), { target: { value: next } });
+    await waitFor(async () => expect(await roleOf()).toHaveValue(next));
+    expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "b@acme.test", name: "Bea", role: next });
+  }
+
+  const bea = screen.getByTestId("member-b@acme.test");
+  fireEvent.click(await within(bea).findByRole("button", { name: "Reset link" }));
+  expect(await screen.findByText(/Password reset link for b@acme.test/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByPlaceholderText("colleague@example.com"), { target: { value: "gus@acme.test" } });
+  fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "guest" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  const pending = await screen.findByTestId("invite-gus@acme.test");
+  expect(within(pending).getByText(/guest • invited by Me/)).toBeInTheDocument();
+  expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "gus@acme.test", role: "guest" });
 });
 
 it("invite errors from the API are shown in the dialog", async () => {

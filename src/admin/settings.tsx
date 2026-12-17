@@ -158,19 +158,23 @@ export function Settings(props: {
 
   const manage = context ? canManage(context.currentOrganization.role) : false;
   const owner = context?.currentOrganization.role === "owner";
+  // relaycontrol refuses a guest every workspace and organization read.
+  const guest = context?.currentOrganization.role === "guest";
   // The counts (`usage`) and the per-person view (`usage_people`) are gated
   // independently; either one opens the owner-only Usage page.
   const peopleAllowed = capabilities.usage_people && owner;
   const usageAllowed = (capabilities.usage || capabilities.usage_people) && owner;
   const visible = SETTINGS_SECTIONS.filter(
     (item) =>
-      (manage || !item.adminOnly) && (item.id !== "usage" || usageAllowed),
+      (manage || !item.adminOnly) &&
+      (item.id !== "usage" || usageAllowed) &&
+      (!guest || item.group === "Preferences"),
   );
   // A direct #/settings/usage link stays on Usage so a refusal is explicit.
   const active: SettingsSectionId =
-    props.section === "usage"
+    props.section === "usage" && !guest
       ? "usage"
-      : (visible.find((item) => item.id === props.section)?.id ?? "workspace");
+      : (visible.find((item) => item.id === props.section)?.id ?? (guest ? "account" : "workspace"));
   const shown = visible.filter((item) =>
     item.label.toLowerCase().includes(filter.trim().toLowerCase()),
   );
