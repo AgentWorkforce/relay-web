@@ -16,6 +16,8 @@ import { ChiefPage } from "./chief/chief-page";
 import { ApprovalRequestPage } from "./approvals/ApprovalRequestPage";
 import { InboxPage } from "./approvals/InboxPage";
 import { approvalRoute } from "./approvals/api";
+import { ConnectPage } from "./connect/ConnectPage";
+import { connectRoute, takeKeepSecret } from "./connect/route";
 import {
   ProductCapabilitiesProvider,
   ProductFeature,
@@ -54,6 +56,7 @@ function isHiddenViewLink(hash: string): boolean {
  * so following the same old link again is rewritten again.
  */
 function currentHash(notify = false): string {
+  takeKeepSecret();
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
   }
@@ -79,6 +82,8 @@ function route(hash: string) {
     return { page: "operator" as const, path: "", section: "" };
   if (featureHash === "#/approvals" && approvalsViewEnabled())
     return { page: "approvals" as const, path: "", section: "" };
+  const connect = connectRoute(featureHash);
+  if (connect) return { page: "connect" as const, path: connect.connectId ?? "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
   // Device approval (relaycontrol redirects verification_uri here).
@@ -112,6 +117,8 @@ function chrome(current: ReturnType<typeof route>) {
     return { rail: "Agents" as const, label: "Operator" };
   if (current.page === "approvals")
     return { rail: "Agents" as const, label: "Needs your input" };
+  if (current.page === "connect")
+    return { rail: "Agents" as const, label: "Connect" };
   if (current.page === "chief")
     return { rail: "Chief" as const, label: "Chief" };
   if (current.page === "flows") {
@@ -178,7 +185,7 @@ export function App() {
   return (
     <ProductCapabilitiesProvider>
       {/* Operator has no page-view analytics value yet; it is not counted as Sessions. */}
-      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" ? { page: null } : {})}>
+      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" || current.page === "connect" ? { page: null } : {})}>
         {current.page === "chief" && (
           <ProductFeature feature="chief">
             <ChiefPage path={current.path} />
@@ -198,6 +205,11 @@ export function App() {
         )}
         {current.page === "operator" && <OperatorPage />}
         {current.page === "approvals" && <InboxPage />}
+        {current.page === "connect" && (
+          <ProductFeature feature="connect">
+            <ConnectPage key={current.path} connectId={current.path || null} />
+          </ProductFeature>
+        )}
         {current.page === "sessions" && <Dashboard />}
       </Shell>
     </ProductCapabilitiesProvider>

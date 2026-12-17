@@ -107,12 +107,12 @@ export function ProductFeature({
   feature,
   children,
 }: {
-  feature: "flows" | "chief";
+  feature: "flows" | "chief" | "connect";
   children: ReactNode;
 }) {
   const { status, capabilities, reload } = useProductCapabilities();
   if (status === "ready" && capabilities[feature]) return children;
-  const label = feature === "flows" ? "Flows" : "Chief";
+  const label = { flows: "Flows", chief: "Chief", connect: "Connect" }[feature];
   return (
     <section className="card m-6" aria-label={`${label} availability`}>
       {status === "loading" ? (
