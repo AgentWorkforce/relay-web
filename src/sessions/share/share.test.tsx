@@ -171,6 +171,49 @@ it("says who can see what, then shows the new link once and keeps it out of stor
   expect(screen.queryByLabelText("Share link")).toBeNull();
 });
 
+const PREVIEWS = { body: { capabilities: { flows: false, chief: false, relayfile: false, session_shares: true, session_share_preview: true } } };
+
+it("shows a preview before sign-in unless that is switched off, and says so on each link", async () => {
+  serve({
+    "GET /v1/capabilities": PREVIEWS,
+    [`GET ${MINE}`]: { body: { shares: [link(L1, { preview: true }), link(L2)] } },
+    [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: link(L9, { openCount: 0, savedBy: [], preview: false }) } },
+  });
+  const panel = await openPanel();
+  const choice = within(panel).getByRole("switch", { name: "Show a short preview before sign-in" });
+  expect(choice).toBeChecked();
+  expect(choice).toHaveAccessibleDescription(/can read your first messages without signing in: up to 3, about 1,500 characters\. The agent’s answers are never shown/);
+  expect(choice).toHaveAccessibleDescription(/stays empty .* every agent except Claude Code/);
+  const links = await within(panel).findByRole("region", { name: "Active links" });
+  // A link from before previews existed has none.
+  expect(within(links).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    expect.stringContaining("· Preview before sign-in"),
+    expect.stringContaining("· No preview"),
+  ]);
+  fireEvent.click(choice);
+  expect(choice).toHaveAccessibleDescription("Nobody can read any of the session without signing in.");
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  expect(calls.find((call) => call.method === "POST")!.body).toMatchObject({ preview: false });
+  expect(within(links).getAllByRole("listitem")[0]).toHaveTextContent("No preview");
+});
+
+it("asks for the preview by name when it is left on", async () => {
+  serve({ "GET /v1/capabilities": PREVIEWS });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  await within(panel).findByLabelText("Share link");
+  expect(calls.find((call) => call.method === "POST")!.body).toMatchObject({ preview: true });
+});
+
+it("offers no preview where the server doesn't", async () => {
+  serve();
+  const panel = await openPanel();
+  await within(panel).findByRole("region", { name: "Active links" });
+  expect(within(panel).queryByRole("switch")).toBeNull();
+  expect(within(panel).queryByText(/preview/i)).toBeNull();
+});
+
 it("copies the link and a message for an agent, and says when copying fails", async () => {
   serve();
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -229,6 +272,60 @@ it("keeps a new link listed when an older read of the links answers after it", a
   await act(async () => release());
   await waitFor(() => expect(within(panel).getAllByRole("button", { name: /^Revoke the link/ })).toHaveLength(2));
   expect(within(panel).getByText("Not opened yet")).toBeInTheDocument();
+});
+
+it("shows that a link was opened while the panel stays open, and keeps its address", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let answer: Answer = { body: { shares: [] } };
+    serve({ [`GET ${MINE}`]: () => answer });
+    const panel = await openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+    expect(await within(panel).findByText("Not opened yet")).toBeInTheDocument();
+    answer = UNAVAILABLE;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(within(panel).getByText("Not opened yet")).toBeInTheDocument();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+    answer = { body: { shares: [link(L9, { openCount: 1, savedBy: [] })] } };
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(await within(panel).findByText("Opened by 1 person")).toBeInTheDocument();
+    expect(within(panel).getByLabelText("Share link")).toHaveValue(URL_ONCE);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["the older answer comes last", [1, 0]],
+  ["they come in order", [0, 1]],
+])("shows the newest read of the links when two overlap and %s", async (_, order) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const answers: (() => void)[] = [];
+    let held = false;
+    let made = false;
+    serve({
+      // What the server knew when it was asked, sent when the test says so.
+      [`GET ${MINE}`]: () => ({
+        body: { shares: [...(made ? [link(L9, { openCount: 0, savedBy: [], expiresAt: "2026-12-30T10:00:00Z" })] : []), link(L1, { openCount: made ? 4 : 3 })] },
+        ...(held ? { after: new Promise<void>((resolve) => answers.push(resolve)) } : {}),
+      }),
+      // The link is made, but the answer is lost.
+      [`POST ${MINE}`]: () => { made = true; return { status: 500, body: { error: "internal_error" }, unpublished: true }; },
+    });
+    const panel = await openPanel();
+    const links = await within(panel).findByRole("region", { name: "Active links" });
+    held = true;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(answers).toHaveLength(1);
+    fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    for (const at of order) await act(async () => { answers[at]!(); await vi.advanceTimersByTimeAsync(1); });
+    expect(within(links).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(links).getByText(/Opened by 4 people/)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps a link listed when revoking it fails", async () => {

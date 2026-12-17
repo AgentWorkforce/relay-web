@@ -1,14 +1,14 @@
 // "Share" on a session page: one link to this session that its owner can hand
 // to anyone's agent. The link is in this component's memory only, from the
 // create answer until the panel closes; it is never stored, logged or counted.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
 import { SignedOut } from "../../api/client";
 import { loginHref } from "../../app-path";
 import { useProductCapabilities } from "../../features/product-capabilities";
 import { CopyButton } from "../../shell/copy-button";
 import { Dialog } from "../../shell/dialog";
-import { Button, Input, Skeleton } from "../../shell/ui";
+import { Button, Input, Skeleton, Switch } from "../../shell/ui";
 import { shortDate } from "../data";
 import { ToggleGroup, ToggleGroupItem } from "../visualizations/view-toggle";
 import {
@@ -40,12 +40,20 @@ export function ShareSession(props: Props) {
       </Button>
       {open && (
         <Dialog title="Share session" busy={creating} onClose={() => setOpen(false)}>
-          <SharePanel {...props} creating={creating} setCreating={setCreating} />
+          <SharePanel
+            {...props}
+            offersPreview={capabilities.session_share_preview}
+            creating={creating}
+            setCreating={setCreating}
+          />
         </Dialog>
       )}
     </>
   );
 }
+
+/** How often the open panel asks who has opened its links. */
+const CHECK_MS = 15_000;
 
 const dayLabel = (days: ShareDays) => (days === 1 ? "1 day" : `${days} days`);
 
@@ -54,17 +62,29 @@ function SharePanel({
   sessionId,
   source,
   onSignedOut,
+  offersPreview,
   creating,
   setCreating,
-}: Props & { creating: boolean; setCreating: (value: boolean) => void }) {
+}: Props & {
+  /** The server can show a link's first messages before sign-in. */
+  offersPreview: boolean;
+  creating: boolean;
+  setCreating: (value: boolean) => void;
+}) {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [days, setDays] = useState<ShareDays>(7);
+  const [preview, setPreview] = useState(true);
+  const previewId = useId();
   const [created, setCreated] = useState<{ id: string; url: string; expiresAt: string } | null>(null);
   const [problem, setProblem] = useState<{ text: string; signIn?: true } | null>(null);
   const live = useRef<AbortController | null>(null);
   // Counts this panel's writes: a list asked for before one is out of date.
   const writes = useRef(0);
+  // Numbers the reads as they are asked, and the one now shown: answers can
+  // come out of order, and an older one never replaces a newer one.
+  const reads = useRef(0);
+  const shown = useRef(0);
   // Links known to have ended: a create answer that arrives later can't undo that.
   const over = useRef(new Set<string>());
   const session = { workspaceId, sessionId, source };
@@ -74,12 +94,16 @@ function SharePanel({
     const signal = live.current?.signal;
     let value: ShareLink[];
     let asked: number;
+    let turn: number;
     do {
       asked = writes.current;
+      turn = reads.current += 1;
       value = await sessionShareApi.links(JSON.parse(key) as typeof session, signal);
     } while (asked !== writes.current && !signal?.aborted);
     if (signal?.aborted) return value;
     for (const row of value) if (row.status !== "active") over.current.add(row.id);
+    if (turn < shown.current) return value;
+    shown.current = turn;
     setLinks(value);
     setListFailed(false);
     // It may have been ended elsewhere; its URL is no use then.
@@ -89,11 +113,14 @@ function SharePanel({
 
   const load = useCallback(async () => {
     const signal = live.current?.signal;
+    const before = shown.current;
     try {
       await reread();
     } catch (error) {
       if (signal?.aborted) return;
       if (error instanceof SignedOut) return onSignedOut?.();
+      // Another read has filled the list meanwhile.
+      if (shown.current !== before) return;
       setListFailed(true);
     }
   }, [reread, onSignedOut]);
@@ -107,13 +134,38 @@ function SharePanel({
     return () => request.abort();
   }, [load]);
 
+  // Who opened a link changes while the panel is open. A failed check keeps
+  // what is shown; the next one may succeed.
+  const listed = links !== null && !listFailed;
+  useEffect(() => {
+    if (!listed) return;
+    let asking = false;
+    const check = () => {
+      if (asking || document.visibilityState !== "visible") return;
+      asking = true;
+      reread()
+        .catch((error: unknown) => {
+          if (error instanceof SignedOut && !live.current?.signal.aborted) onSignedOut?.();
+        })
+        .finally(() => {
+          asking = false;
+        });
+    };
+    const timer = setInterval(check, CHECK_MS);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [listed, reread, onSignedOut]);
+
   async function create() {
     if (creating) return;
     const signal = live.current?.signal;
     setCreating(true);
     setProblem(null);
     try {
-      const value = await sessionShareApi.create(session, days);
+      const value = await sessionShareApi.create(session, days, offersPreview ? preview : undefined);
       if (signal?.aborted) return;
       writes.current += 1;
       if (over.current.has(value.share.id)) return;
@@ -159,6 +211,25 @@ function SharePanel({
             Anyone with the link can sign in and read the full session. Check it
             for private material first.
           </p>
+          {offersPreview && (
+            <div className="flex items-start gap-3">
+              <Switch
+                id={previewId}
+                aria-describedby={`${previewId}-about`}
+                checked={preview}
+                disabled={creating}
+                onCheckedChange={setPreview}
+              />
+              <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor={previewId}>Show a short preview before sign-in</label>
+                <p id={`${previewId}-about`} className="text-xs leading-5 text-muted-foreground">
+                  {preview
+                    ? "Anyone with the link can read your first messages without signing in: up to 3, about 1,500 characters. The agent’s answers are never shown. The preview stays empty where a session doesn’t clearly record who wrote what: for now, with every agent except Claude Code."
+                    : "Nobody can read any of the session without signing in."}
+                </p>
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <ToggleGroup
               aria-label="Link works for"
@@ -213,6 +284,7 @@ function SharePanel({
               <LinkRow
                 key={link.id}
                 link={link}
+                showsPreview={offersPreview || link.preview}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 stillWorks={async () => {
                   writes.current += 1;
@@ -260,12 +332,15 @@ function usage({ openCount, savedBy }: ShareLink) {
 
 function LinkRow({
   link,
+  showsPreview,
   revoke,
   stillWorks,
   onRevoked,
   onSignedOut,
 }: {
   link: ShareLink;
+  /** Say whether this link has a preview. */
+  showsPreview: boolean;
   revoke: () => Promise<void>;
   /** Reads the links again, for a revoke whose answer was an error. */
   stillWorks: () => Promise<boolean>;
@@ -296,7 +371,10 @@ function LinkRow({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p>Works until {shortDate(link.expiresAt)}</p>
-          <p className="break-words text-xs text-muted-foreground">{usage(link)}</p>
+          <p className="break-words text-xs text-muted-foreground">
+            {usage(link)}
+            {showsPreview && (link.preview ? " · Preview before sign-in" : " · No preview")}
+          </p>
         </div>
         {step === "idle" && (
           <Button

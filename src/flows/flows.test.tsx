@@ -69,6 +69,7 @@ beforeEach(() => {
     session_access: false,
     session_shares: false,
     connect: false,
+    session_share_preview: false,
   });
   window.location.hash = "";
   vi.mocked(getAccount).mockResolvedValue({

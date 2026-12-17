@@ -24,6 +24,8 @@ const linkSchema = z.object({
   /** Distinct signed-in people who opened it, not page views. */
   openCount: z.number().int().nonnegative(),
   savedBy: z.array(person),
+  /** Its first messages can be read without signing in. Links from before this existed don't. */
+  preview: z.boolean().default(false),
 });
 export type ShareLink = z.infer<typeof linkSchema>;
 
@@ -162,10 +164,11 @@ export const sessionShareApi = {
     if (!complete) throw new Error("The links could not all be read.");
     return links.filter((link) => link.sessionId === sessionId && link.source === source);
   },
-  create: ({ workspaceId, sessionId, source }: Session, days: ShareDays) =>
+  /** `preview` is left out where the server doesn't know it. It can't be changed later. */
+  create: ({ workspaceId, sessionId, source }: Session, days: ShareDays, preview?: boolean) =>
     request(owned(workspaceId), z.object({ url: z.url(), share: linkSchema }), {
       method: "POST",
-      body: { sessionId, source, expiresInDays: days },
+      body: { sessionId, source, expiresInDays: days, ...(preview === undefined ? {} : { preview }) },
     }),
   revoke: async (workspaceId: string, shareId: string): Promise<void> => {
     await request(`${owned(workspaceId)}/${enc(shareId)}`, null, { method: "DELETE" });
