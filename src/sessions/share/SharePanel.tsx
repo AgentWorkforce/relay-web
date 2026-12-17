@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Share2 } from "lucide-react";
 import { SignedOut } from "../../api/client";
+import { loginHref } from "../../app-path";
 import { useProductCapabilities } from "../../features/product-capabilities";
 import { Dialog } from "../../shell/dialog";
 import { Button, Input, Skeleton } from "../../shell/ui";
@@ -59,7 +60,7 @@ function SharePanel({
   const [listFailed, setListFailed] = useState(false);
   const [days, setDays] = useState<ShareDays>(7);
   const [created, setCreated] = useState<{ id: string; url: string; expiresAt: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ text: string; signIn?: true } | null>(null);
   const live = useRef<AbortController | null>(null);
   // Counts this panel's writes: a list asked for before one is out of date.
   const writes = useRef(0);
@@ -121,7 +122,7 @@ function SharePanel({
       if (signal?.aborted) return;
       if (error instanceof SignedOut) return onSignedOut?.();
       const found = createProblem(error);
-      setProblem(found.text);
+      setProblem(found);
       // The answer can be lost after the link was made, so show what exists.
       if (found.unsure) void load();
     } finally {
@@ -173,7 +174,20 @@ function SharePanel({
               {creating ? "Creating…" : "Create link"}
             </Button>
           </div>
-          {problem && <p role="alert">{problem}</p>}
+          {problem && (
+            <p role="alert">
+              {problem.text}
+              {problem.signIn && (
+                <>
+                  {" "}
+                  <a href={loginHref()} className="underline underline-offset-4">
+                    Sign in again
+                  </a>{" "}
+                  to share this session.
+                </>
+              )}
+            </p>
+          )}
         </section>
       )}
 

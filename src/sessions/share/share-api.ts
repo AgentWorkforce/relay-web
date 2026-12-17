@@ -223,9 +223,16 @@ export function shareProblem(error: unknown): ShareProblem {
 /** The session changed while it was read, so reading starts again at the first page. */
 export const transcriptChanged = (error: unknown) => error instanceof ReadError && error.status === 409;
 
-/** What to say when a link wasn't made, and whether one may exist anyway. */
-export function createProblem(error: unknown): { text: string; unsure: boolean } {
+/**
+ * What to say when a link wasn't made, and whether one may exist anyway.
+ * `signIn`: a new sign-in is what helps, so offer one.
+ */
+export function createProblem(error: unknown): { text: string; unsure: boolean; signIn?: true } {
   if (error instanceof ApiError) {
+    // A sign-in handed over by a device, Desktop or enrollment key, or one too
+    // old to tell. Reading still works with it; only a new one can share.
+    if (error.code === "personal_sign_in_required")
+      return { text: "Your current sign-in can’t create links.", unsure: false, signIn: true };
     if (error.code === "not_session_owner")
       return { text: "Only the person who ran this session can share it.", unsure: false };
     if (error.code === "session_not_uploaded")

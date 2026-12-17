@@ -252,6 +252,19 @@ it.each([
   expect(within(panel).queryByLabelText("Share link")).toBeNull();
 });
 
+it("offers a new sign-in, back to this session, when the current one can't share", async () => {
+  serve({ [`POST ${MINE}`]: { status: 403, body: { error: "personal_sign_in_required", message: "Sign in yourself to share a session" } } });
+  const panel = await openPanel();
+  fireEvent.click(within(panel).getByRole("button", { name: "Create link" }));
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(
+    "Your current sign-in can’t create links. Sign in again to share this session.",
+  );
+  const href = within(panel).getByRole("link", { name: "Sign in again" }).getAttribute("href")!;
+  expect(new URLSearchParams(href.slice(href.indexOf("?"))).get("next")).toBe("/dashboard/?session=s1&source=codex");
+  // Reading with this sign-in still works, so the person stays where they are.
+  expect(within(panel).getByRole("region", { name: "Active links" })).toBeInTheDocument();
+});
+
 it("reads the links again when the create answer is lost, as a link may exist", async () => {
   serve({ [`POST ${MINE}`]: () => { throw new TypeError("network"); } });
   const panel = await openPanel();

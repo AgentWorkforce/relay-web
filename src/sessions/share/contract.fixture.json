@@ -437,6 +437,8 @@
       "unauthorized",
       "not_session_owner",
       "credential_refused",
+      "insufficient_scope",
+      "personal_sign_in_required",
       "csrf_rejected",
       "not_found",
       "session_not_uploaded",
@@ -451,6 +453,9 @@
       "session_shares_unavailable",
       "share_unsupported"
      ]
+    },
+    "message": {
+     "type": "string"
     }
    }
   }
