@@ -1,13 +1,13 @@
 // "Share" on a session page: one link to this session that its owner can hand
 // to anyone's agent. The link is in this component's memory only, from the
 // create answer until the panel closes; it is never stored, logged or counted.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, Copy, Share2 } from "lucide-react";
 import { SignedOut } from "../../api/client";
 import { loginHref } from "../../app-path";
 import { useProductCapabilities } from "../../features/product-capabilities";
 import { Dialog } from "../../shell/dialog";
-import { Button, Input, Skeleton } from "../../shell/ui";
+import { Button, Input, Skeleton, Switch } from "../../shell/ui";
 import { shortDate } from "../data";
 import { ToggleGroup, ToggleGroupItem } from "../visualizations/view-toggle";
 import {
@@ -39,7 +39,12 @@ export function ShareSession(props: Props) {
       </Button>
       {open && (
         <Dialog title="Share session" busy={creating} onClose={() => setOpen(false)}>
-          <SharePanel {...props} creating={creating} setCreating={setCreating} />
+          <SharePanel
+            {...props}
+            offersPreview={capabilities.session_share_preview}
+            creating={creating}
+            setCreating={setCreating}
+          />
         </Dialog>
       )}
     </>
@@ -56,12 +61,20 @@ function SharePanel({
   sessionId,
   source,
   onSignedOut,
+  offersPreview,
   creating,
   setCreating,
-}: Props & { creating: boolean; setCreating: (value: boolean) => void }) {
+}: Props & {
+  /** The server can show a link's first messages before sign-in. */
+  offersPreview: boolean;
+  creating: boolean;
+  setCreating: (value: boolean) => void;
+}) {
   const [links, setLinks] = useState<ShareLink[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [days, setDays] = useState<ShareDays>(7);
+  const [preview, setPreview] = useState(true);
+  const previewId = useId();
   const [created, setCreated] = useState<{ id: string; url: string; expiresAt: string } | null>(null);
   const [problem, setProblem] = useState<{ text: string; signIn?: true } | null>(null);
   const live = useRef<AbortController | null>(null);
@@ -151,7 +164,7 @@ function SharePanel({
     setCreating(true);
     setProblem(null);
     try {
-      const value = await sessionShareApi.create(session, days);
+      const value = await sessionShareApi.create(session, days, offersPreview ? preview : undefined);
       if (signal?.aborted) return;
       writes.current += 1;
       if (over.current.has(value.share.id)) return;
@@ -197,6 +210,25 @@ function SharePanel({
             Anyone with the link can sign in and read the full session. Check it
             for private material first.
           </p>
+          {offersPreview && (
+            <div className="flex items-start gap-3">
+              <Switch
+                id={previewId}
+                aria-describedby={`${previewId}-about`}
+                checked={preview}
+                disabled={creating}
+                onCheckedChange={setPreview}
+              />
+              <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor={previewId}>Show a short preview before sign-in</label>
+                <p id={`${previewId}-about`} className="text-xs leading-5 text-muted-foreground">
+                  {preview
+                    ? "Anyone with the link can read your first messages without signing in: up to 3, about 1,500 characters. The agent’s answers are never shown. The preview stays empty where a session doesn’t clearly record who wrote what: for now, with every agent except Claude Code."
+                    : "Nobody can read any of the session without signing in."}
+                </p>
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <ToggleGroup
               aria-label="Link works for"
@@ -251,6 +283,7 @@ function SharePanel({
               <LinkRow
                 key={link.id}
                 link={link}
+                showsPreview={offersPreview || link.preview}
                 revoke={() => sessionShareApi.revoke(workspaceId, link.id)}
                 stillWorks={async () => {
                   writes.current += 1;
@@ -298,12 +331,15 @@ function usage({ openCount, savedBy }: ShareLink) {
 
 function LinkRow({
   link,
+  showsPreview,
   revoke,
   stillWorks,
   onRevoked,
   onSignedOut,
 }: {
   link: ShareLink;
+  /** Say whether this link has a preview. */
+  showsPreview: boolean;
   revoke: () => Promise<void>;
   /** Reads the links again, for a revoke whose answer was an error. */
   stillWorks: () => Promise<boolean>;
@@ -334,7 +370,10 @@ function LinkRow({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p>Works until {shortDate(link.expiresAt)}</p>
-          <p className="break-words text-xs text-muted-foreground">{usage(link)}</p>
+          <p className="break-words text-xs text-muted-foreground">
+            {usage(link)}
+            {showsPreview && (link.preview ? " · Preview before sign-in" : " · No preview")}
+          </p>
         </div>
         {step === "idle" && (
           <Button
