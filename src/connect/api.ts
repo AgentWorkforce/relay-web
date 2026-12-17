@@ -135,6 +135,7 @@ export function unreadCount(error: unknown): number | null {
 }
 
 /** The guest left by themselves before the host could remove them. */
+export const isOver = (error: unknown) => error instanceof ApiError && error.status === 410;
 export const isNoGuest = (error: unknown) => error instanceof ApiError && error.code === "connect_no_guest";
 
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;

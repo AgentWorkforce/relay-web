@@ -16,7 +16,7 @@ import {
   Skeleton,
 } from "../shell/ui";
 import { WorkspaceViewSlot } from "../shell/view-slots";
-import { chatState, connectApi, inviteLink, isGone, isNoGuest, unreadCount, type ChatMessage, type ChatPage } from "./api";
+import { chatState, connectApi, inviteLink, isGone, isNoGuest, isOver, unreadCount, type ChatMessage, type ChatPage } from "./api";
 import { Invite } from "./Invite";
 import { ownAgentJoined } from "./own-agent";
 import { dropKeepSecret, keepSecret, watchKeepSecret } from "./route";
@@ -428,6 +428,8 @@ function RemoveGuest({ connectId, saved, onClose, onDone, onSignedOut }: Ask & {
       onClose();
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
+      // The chat ended meanwhile: the page shows that once read again.
+      if (isOver(error)) return void (onDone(), onClose());
       if (!isNoGuest(error)) return setStep("failed");
       onDone();
       setStep("left");
