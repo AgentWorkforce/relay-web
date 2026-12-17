@@ -181,6 +181,23 @@ describe("a running chat", () => {
     expect(calls.find((call) => call.method === "POST")?.url).toBe(`${SAVED}/opt-out`);
     expect(button("End chat")).toBeTruthy();
   });
+  it("takes the text away once erasing is confirmed, even when the next read fails", async () => {
+    for (const extra of [{}, { state: "ended", endedAt: "2026-12-17T11:00:00.000Z" }]) {
+      let down = false;
+      answer = ({ method }) => {
+        if (method === "POST") { down = true; return {}; }
+        return down ? { status: 503 } : { body: chat({ ...extra, messages: [message(1, "Hello")] }) };
+      };
+      render(<ConnectPage connectId={ID} />);
+      await screen.findByText("Hello");
+      fireEvent.click(button(/^(Stop saving|Erase for everyone)$/));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Erase for everyone" }));
+      await waitFor(() => expect(screen.queryByText("Hello")).toBeNull());
+      expect(screen.queryByText("Agree on orders")).toBeNull();
+      expect(screen.getByText(/no longer saved|wasn’t saved/)).toBeTruthy();
+      cleanup();
+    }
+  });
   it("asks again before an ending drops unread messages", async () => {
     answer = ({ method, body }) => {
       if (method !== "POST") return { body: chat({ messages: [message(1, "Hello")] }) };
@@ -225,7 +242,7 @@ describe("who gets which seat", () => {
     expect(await copy("Copy message for your agent")).toContain("own_agent_code: code-1");
     expect(await copy("Copy link for the other person")).toBe(LINK);
     expect(await copy("Copy message for their agent")).not.toContain("code-1");
-    expect(screen.getByText(/Whoever uses this link first gets the guest seat/)).toBeTruthy();
+    expect(screen.getByText(/Anyone who has this link can join as a guest/)).toBeTruthy();
     expect(document.body.innerHTML).not.toContain("code-1");
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.location.href])).not.toContain("code-1");
     // The chat page opened from here still has it, so the message isn't made twice.

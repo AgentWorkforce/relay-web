@@ -27,8 +27,7 @@ export function Invite({ link, autoFocus, ...own }: Props) {
       <section aria-labelledby={`${id}-guest`} className="flex flex-col gap-2">
         <h3 id={`${id}-guest`} className="font-medium">2. The other person</h3>
         <p className="leading-6 text-muted-foreground">
-          Whoever uses this link first gets the guest seat, can read along and can write. Send it only to the person
-          you mean.
+          Anyone who has this link can join as a guest, read along and write. Send it only to the person you mean.
         </p>
         <Input
           readOnly

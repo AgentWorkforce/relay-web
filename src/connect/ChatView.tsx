@@ -36,6 +36,12 @@ function useChat(connectId: string, onSignedOut: () => void) {
   const [round, setRound] = useState(0);
   const reload = useCallback(() => setRound((value) => value + 1), []);
   const messages = useRef<ChatMessage[]>([]);
+  /** Control has confirmed it: the text goes now, whatever the next read brings. */
+  const erased = useCallback(() => {
+    messages.current = [];
+    setLoaded((value) => value && { chat: { ...value.chat, task: "", saved: false }, messages: [] });
+    reload();
+  }, [reload]);
   const over = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -81,7 +87,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
       clearTimeout(timer);
     };
   }, [connectId, round, onSignedOut]);
-  return { loaded, problem, reload };
+  return { loaded, problem, reload, erased };
 }
 
 export function ChatView({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
@@ -178,7 +184,7 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
-  const { loaded, problem, reload } = useChat(connectId, onSignedOut);
+  const { loaded, problem, reload, erased } = useChat(connectId, onSignedOut);
   const now = useNow(10_000);
   const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -320,7 +326,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
           connectId={connectId}
           running={running}
           onClose={() => setAsking(null)}
-          onDone={reload}
+          onDone={erased}
           onSignedOut={onSignedOut}
         />
       )}
