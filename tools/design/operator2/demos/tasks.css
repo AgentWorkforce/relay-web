@@ -1,0 +1,224 @@
+/* Demo 3 – Tasks grouped by state. Built on Round 3's table (v2-table, v2-tasks); only what grouping and
+   assigning add lives here. */
+
+.v2-tasks.dt .v2-table__head,
+.v2-tasks.dt .v2-table__row {
+  grid-template-columns: minmax(0, 1fr) 148px 148px 120px 72px;
+}
+
+/* A header per state, Linear-style: the state's mark, its name and how many – a quiet band across the table */
+.dt-group__head {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  margin-top: 16px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--v2-fill);
+  font-size: 13px;
+  font-weight: 500;
+}
+.dt-group:first-of-type .dt-group__head {
+  margin-top: 8px;
+}
+.dt-group__head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dt-state {
+  flex: none;
+  color: var(--ar-faint);
+}
+.dt-state[data-state="progress"] {
+  color: var(--ar-blue);
+}
+.dt-state[data-state="done"] {
+  color: #3fb950;
+}
+
+/* Owner and agent: a face or a logo, then the name */
+.dt-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+.dt-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dt-face {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.dt-status {
+  display: flex;
+  align-items: center;
+}
+.dt-agent {
+  position: relative;
+}
+/* A to-do's agent cell: "No agent", and on pointing (or keyboard focus) the button that assigns one */
+.dt-agent .dt-assign {
+  display: none;
+  margin-left: -10px;
+}
+.v2-table__row:is(:hover, :focus-within) .dt-agent .dt-assign,
+.dt-agent .dt-assign[aria-expanded="true"] {
+  display: inline-block;
+}
+.v2-table__row:is(:hover, :focus-within) .dt-noagent,
+.dt-agent:has([aria-expanded="true"]) .dt-noagent {
+  display: none;
+}
+
+/* "Assign agent": a quiet button that says what it does */
+.dt-assign {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+.dt-assign:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--v2-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+}
+
+/* The new agent, a moment before it's up: the chip breathes */
+.dt-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: v2-pulse 1.6s ease-in-out infinite;
+}
+.v2-table__row[data-new] {
+  animation: dt-arrive 600ms ease;
+}
+@keyframes dt-arrive {
+  from {
+    background: color-mix(in srgb, var(--ar-blue) 12%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-pulse,
+  .v2-table__row[data-new] {
+    animation: none;
+  }
+}
+
+/* The picker: three choices and Start, under its button – no title, the fields say it */
+.dt-pick {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -10px;
+  z-index: 30;
+  display: grid;
+  gap: 12px;
+  width: 280px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--aui-surface, #182231);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 16px 48px rgb(0 0 0 / 0.28);
+  letter-spacing: -0.15px;
+  animation: ac2-pop 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dt-field {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.dt-field__label {
+  color: var(--ar-muted);
+}
+.dt-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.dt-select select {
+  width: 100%;
+  height: 32px;
+  padding: 0 28px 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font: inherit;
+  appearance: none;
+  cursor: pointer;
+}
+.dt-select select:is(:hover, :focus-visible) {
+  background: var(--v2-hover);
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+}
+.dt-select[data-logo] select {
+  padding-left: 34px;
+}
+.dt-select > .o-logo {
+  position: absolute;
+  left: 8px;
+  pointer-events: none;
+}
+.dt-select__chevron {
+  position: absolute;
+  right: 8px;
+  color: var(--ar-faint);
+  pointer-events: none;
+}
+.dt-pick__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.dt-pick__foot .gp-join {
+  min-width: 72px;
+}
+
+/* The toast: one line at the bottom centre, above the review bar */
+.dt-toast {
+  position: fixed;
+  bottom: 64px;
+  left: 50%;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--ar-ink);
+  color: var(--panel, #0f1b29);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.15px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.3);
+  transform: translateX(-50%);
+  animation: dt-toast 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dt-toast {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}

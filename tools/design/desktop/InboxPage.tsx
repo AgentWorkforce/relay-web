@@ -2,13 +2,20 @@
 // The mobile prototype's Inbox for mouse and keyboard: no swiping, instead Deny and Approve with A and D,
 // ↑/↓ to move, ⌘Z to undo. A decision waits a few seconds with Undo before it's sent, then the next request
 // is selected, so a list goes in one sitting. The requested actions read as words, the raw request is a
-// click away.
+// click away. Each request leads with the agent's short summary; "Explain more" opens its longer account,
+// and the session is a click away with a way back (Khaliq, 16.12.). Several requests from one session sit
+// next to each other as plain rows: on desktop the list and the request are side by side, so there's nothing
+// to fold (stacking is for the phone, where one request fills the screen – Florian, 16.12.).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronDown, ListFilter, Search, TriangleAlert, X } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { HarnessLogo } from "../operator/WeekPanel";
+import { desktopDemo } from "../demo";
 import type { DesktopSession } from "./model";
 import { DECIDED_EARLIER, decide, type Decision, type InboxRequest, isOpen, REQUESTS, resetInbox, undo, UNDO_MS, useInbox } from "./inbox";
+
+// Demo 1 (?demo=1): the spec's copy and the "decided elsewhere" state; Current stays as it was
+const DEMO = desktopDemo();
 
 type Filter = "all" | "question" | "approval";
 const FILTERS: { key: Filter; label: string }[] = [
@@ -33,7 +40,8 @@ export function InboxPage({
   sessions: DesktopSession[];
   selected?: string;
   select: (id: string | undefined) => void;
-  openSession: (id: string) => void;
+  /** from: the request it's opened from, so the session can lead back to it */
+  openSession: (id: string, from?: string) => void;
 }) {
   const s = useInbox();
   const [filter, setFilter] = useState<Filter>("all");
@@ -45,10 +53,11 @@ export function InboxPage({
   // Search reads the agent and the title, so "broker" and "deploy" both find a request
   const matches = (x: { agent: string; title: string }) => !q || x.agent.toLowerCase().includes(q) || x.title.toLowerCase().includes(q);
   const bySession = useMemo(() => new Map(sessions.map((x) => [x.agentName, x])), [sessions]);
-  // Urgent first, otherwise as they came in
-  const waiting = REQUESTS.filter((r) => isOpen(s, r.id) && (filter === "all" || r.kind === filter) && matches(r)).sort(
+  // Urgent first, otherwise as they came in; a session's requests stay together, behind its first one
+  const sorted = REQUESTS.filter((r) => isOpen(s, r.id) && (filter === "all" || r.kind === filter) && matches(r)).sort(
     (a, b) => Number(!!b.urgent) - Number(!!a.urgent),
   );
+  const waiting = [...new Set(sorted.map((r) => r.agent))].flatMap((agent) => sorted.filter((r) => r.agent === agent));
   const done = [
     ...REQUESTS.filter((r) => s.decisions[r.id])
       .reverse()
@@ -70,6 +79,8 @@ export function InboxPage({
     })),
   ].filter((x) => (filter === "all" || x.kind === filter) && matches(x));
   const current = waiting.find((r) => r.id === selected) ?? waiting[0];
+  // Demo: the request you have open was decided on another device – it stays, with "Already decided."
+  const elsewhere = DEMO && view === "waiting" && selected && s.decisions[selected] ? REQUESTS.find((r) => r.id === selected) : undefined;
   // Done rows open too: the request as it was, with what you decided in place of the buttons
   const doneCurrent = done.find((x) => x.id === selected) ?? done[0];
 
@@ -139,7 +150,7 @@ export function InboxPage({
           </label>
           <DropdownMenu
             align="end"
-            title="Show"
+            aria-label="Show"
             menuClassName="dk-ib-filtermenu"
             items={[
               // What state: still waiting for you, or already handled
@@ -185,10 +196,7 @@ export function InboxPage({
         <div className="dk-ib-scroll">
           {view === "done" ? (
             done.length === 0 ? (
-              <div className="dk-ib-empty">
-                <strong>{q ? "No matches" : "Nothing handled yet"}</strong>
-                <span>Requests you approve, deny or answer show up here.</span>
-              </div>
+              <p className="dk-ib-empty dk-ib-empty--list">{q ? `No matches for “${query.trim()}”` : "Nothing decided yet"}</p>
             ) : (
               done.map((x) => {
                 const sess = bySession.get(x.agent);
@@ -208,44 +216,20 @@ export function InboxPage({
               })
             )
           ) : waiting.length === 0 && q ? (
-            <div className="dk-ib-empty">
-              <strong>No matches</strong>
-              <span>Nothing waiting matches “{query.trim()}”.</span>
-            </div>
+            <p className="dk-ib-empty dk-ib-empty--list">No matches for “{query.trim()}”</p>
           ) : waiting.length === 0 ? (
-            <div className="dk-ib-empty">
-              <strong>All caught up</strong>
-              <span>When an agent asks a question or wants approval, it shows up here.</span>
-              {/* Prototype only: brings every request back */}
-              <button type="button" className="dk-ib-reset" onClick={() => (resetInbox(), select(undefined))}>
-                Reset demo
-              </button>
+            // One quiet line, no explanation (Florian, 17.12.): the column says only that nothing waits
+            <div className="dk-ib-empty dk-ib-empty--list">
+              <p>Nothing waiting on you</p>
+              {/* Prototype only: brings every request back (the demo restarts from its own bar) */}
+              {!DEMO && (
+                <button type="button" className="dk-ib-reset" onClick={() => (resetInbox(), select(undefined))}>
+                  Reset demo
+                </button>
+              )}
             </div>
           ) : (
-            waiting.map((r) => {
-              const sess = bySession.get(r.agent);
-              return (
-                <button key={r.id} type="button" className="dk-ib-row" aria-current={r === current ? "true" : undefined} onClick={() => select(r.id)}>
-                  <span className="dk-ib-row__top">
-                    {sess && <HarnessLogo source={sess.harness} />}
-                    <span className="dk-ib-row__agent">{r.agent}</span>
-                    {/* Urgent: the time turns amber with a warning sign, the same as on mobile */}
-                    <span
-                      className={`dk-ib-row__when${r.urgent ? " is-urgent" : ""}`}
-                      aria-label={r.urgent ? `Urgent, ${r.kind === "approval" ? `${r.expiresInMin} min left` : r.ago}` : undefined}
-                    >
-                      {r.urgent && <TriangleAlert size={12} strokeWidth={2.25} aria-hidden="true" />}
-                      {r.urgent && r.kind === "approval" ? `${r.expiresInMin} min left` : r.ago}
-                    </span>
-                  </span>
-                  {/* One line, cut with …, so every row has the same height */}
-                  <span className="dk-ib-row__title" title={r.title}>
-                    {r.title}
-                  </span>
-                  <span className={`dk-ib-tag is-${r.kind}`}>{r.kind === "approval" ? "Approval" : "Question"}</span>
-                </button>
-              );
-            })
+            waiting.map((r) => <WaitingRow key={r.id} r={r} sess={bySession.get(r.agent)} current={r === current && !elsewhere} select={select} />)
           )}
         </div>
       </div>
@@ -255,18 +239,22 @@ export function InboxPage({
           doneCurrent ? (
             <Detail key={doneCurrent.id} r={doneCurrent.r} decided={doneCurrent.d} session={bySession.get(doneCurrent.agent)} act={act} openSession={openSession} />
           ) : (
-            <div className="dk-ib-empty dk-ib-empty--detail">
-              <strong>Nothing handled yet</strong>
-              <span>Requests you approve, deny or answer show up here.</span>
-            </div>
+            // The list already says nothing is decided: nothing to repeat here
+            <div className="dk-ib-empty dk-ib-empty--detail" />
           )
+        ) : elsewhere ? (
+          <Detail key={`${elsewhere.id}-elsewhere`} r={elsewhere} decided={s.decisions[elsewhere.id]} elsewhere session={bySession.get(elsewhere.agent)} act={act} openSession={openSession} />
         ) : current ? (
-          <Detail key={current.id} r={current} session={bySession.get(current.agent)} act={act} openSession={openSession} />
+          <Detail
+            key={current.id}
+            r={current}
+            session={bySession.get(current.agent)}
+            act={act}
+            openSession={openSession}
+          />
         ) : (
-          <div className="dk-ib-empty dk-ib-empty--detail">
-            <strong>All caught up</strong>
-            <span>To see what you decided, pick Done in the filter.</span>
-          </div>
+          // The list says nothing waits; here only where the decisions went, in the same quiet line
+          <p className="dk-ib-empty dk-ib-empty--detail">{q ? "" : "To see what you decided, pick Done in the filter."}</p>
         )}
       </div>
 
@@ -286,21 +274,55 @@ export function InboxPage({
   );
 }
 
+/** When it came in; urgent: the time left, amber with a warning sign, the same as on mobile */
+function When({ r }: { r: InboxRequest }) {
+  return (
+    <span
+      className={`dk-ib-row__when${r.urgent ? " is-urgent" : ""}`}
+      aria-label={r.urgent ? `Urgent, ${r.kind === "approval" ? `${r.expiresInMin} min left` : r.ago}` : undefined}
+    >
+      {r.urgent && <TriangleAlert size={12} strokeWidth={2.25} aria-hidden="true" />}
+      {r.urgent && r.kind === "approval" ? `${r.expiresInMin} min left` : r.ago}
+    </span>
+  );
+}
+
+function WaitingRow({ r, sess, current, select }: { r: InboxRequest; sess?: DesktopSession; current: boolean; select: (id: string) => void }) {
+  return (
+    <button type="button" className="dk-ib-row" aria-current={current ? "true" : undefined} data-id={DEMO ? r.id : undefined} onClick={() => select(r.id)}>
+      <span className="dk-ib-row__top">
+        {sess && <HarnessLogo source={sess.harness} />}
+        <span className="dk-ib-row__agent">{r.agent}</span>
+        <When r={r} />
+      </span>
+      {/* One line, cut with …, so every row has the same height */}
+      <span className="dk-ib-row__title" title={r.title}>
+        {r.title}
+      </span>
+      <span className={`dk-ib-tag is-${r.kind}`}>{r.kind === "approval" ? "Approval" : "Question"}</span>
+    </button>
+  );
+}
+
 function Detail({
   r,
   decided,
+  elsewhere,
   session,
   act,
   openSession,
 }: {
   r: InboxRequest;
+  /** Demo: decided on another device while it was open here; the bar says so, neutrally */
+  elsewhere?: boolean;
   /** Set for a request already handled: no buttons, the outcome instead */
   decided?: Decision;
   session?: DesktopSession;
   act: (r: InboxRequest, outcome: "approved" | "denied" | "answered", answer?: string) => void;
-  openSession: (id: string) => void;
+  openSession: (id: string, from?: string) => void;
 }) {
   const [raw, setRaw] = useState(false);
+  const [more, setMore] = useState(false);
   const [details, setDetails] = useState(false);
   const [answer, setAnswer] = useState("");
   const approval = r.kind === "approval" ? r : undefined;
@@ -319,12 +341,6 @@ function Detail({
                 <span className="dk-ib-card__session">{session?.title ?? r.agent}</span>
                 {session && <span className="dk-ib-card__agent">{r.agent}</span>}
               </span>
-              {session && (
-                <button type="button" className="dk-link dk-ib-card__open" onClick={() => openSession(session.id)}>
-                  {/* The arrow says this leaves the Inbox for the session's page */}
-                  Open session <ArrowUpRight size={14} aria-hidden="true" />
-                </button>
-              )}
             </div>
             <h2 className="dk-ib-card__title">{r.kind === "approval" ? r.title : r.question}</h2>
             <div className="dk-ib-card__tags">
@@ -347,9 +363,47 @@ function Detail({
           {/* After Option A: no section labels. The lead says what happens, the agent's note follows
               as a quote, then the exact actions. The rest folds away under Details. */}
           <div className="dk-ib-card__body">
-            {approval && <p className="dk-ib-card__effect">{approval.effect}</p>}
+            {approval &&
+              (approval.denyEffect ? (
+                /* Demo 1 says what each answer does, Approve first: the effect you're asked for, then what no means */
+                <dl className="dk-ib-outcomes">
+                  <div>
+                    <dt>Approve</dt>
+                    <dd>{approval.effect}</dd>
+                  </div>
+                  <div>
+                    <dt>Deny</dt>
+                    <dd>{approval.denyEffect}</dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="dk-ib-card__effect">{approval.effect}</p>
+              ))}
 
-            {r.note && <blockquote className="dk-ib-note">“{r.note}”</blockquote>}
+            {/* The agent's short summary; "Explain more" opens its longer account and the way into the session */}
+            <div className="dk-ib-why">
+              {r.note && <blockquote className="dk-ib-note">“{r.note}”</blockquote>}
+              {more && r.explain && (
+                <div className="dk-ib-why__more">
+                  {r.explain.map((p, i) => (
+                    <p key={i}>{p}</p>
+                  ))}
+                </div>
+              )}
+              <div className="dk-ib-why__links">
+                {r.explain && (
+                  <button type="button" className="dk-ib-why__toggle" aria-expanded={more} onClick={() => setMore((o) => !o)}>
+                    {more ? "Explain less" : "Explain more"} <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                )}
+                {/* Into the session where it asked; the session leads back here */}
+                {session && (
+                  <button type="button" className="dk-link" onClick={() => openSession(session.id, decided ? undefined : r.id)}>
+                    See it in the session <ArrowUpRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
 
             {approval && (
               <ul className="dk-ib-actions" aria-label="Wants to">
@@ -412,6 +466,13 @@ function Detail({
           </section>
         </article>
         {/* The decision, right under the request; it sticks to the bottom when the request is long. A handled request has none */}
+        {elsewhere && (
+          <footer className="dk-ib-bar">
+            <div className="dk-ib-bar__inner dk-ib-elsewhere" role="status">
+              <Check size={14} aria-hidden="true" /> Already decided.
+            </div>
+          </footer>
+        )}
         {!decided && (
           <footer className="dk-ib-bar">
             {approval ? (

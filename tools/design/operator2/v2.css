@@ -3671,3 +3671,17 @@ a.v2-session__head {
   width: 22px;
   height: 22px;
 }
+
+/* Harness and model logos in dark mode: the round tile is a slightly raised dark surface instead of hard
+   white (the same tone as the desktop prototype), and the one-colour marks are drawn light on it */
+:root[data-theme="dark"] .v2-frame .o-logo {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ar-ink) 10%, var(--aui-surface));
+}
+:root[data-theme="dark"] .v2-frame .o-logo img:is([src$="/chatgpt.svg"], [src$="/cursor.svg"], [src$="/grok.svg"], [src$="/opencode.svg"], [src$="/devin.svg"], [src$="/mcp.svg"], [src$="/muse.svg"]) {
+  filter: brightness(0) invert(0.93);
+}
+/* Codex draws its own white tile; on the dark round tile it shows just its mark */
+:root[data-theme="dark"] .v2-frame .o-logo img[src$="/codex.svg"] {
+  content: url("./icons/codex-dark.svg");
+}

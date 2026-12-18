@@ -1,0 +1,213 @@
+/* Demo 2 – What the agents cost. Builds on the Cost page's classes (v2-spend, v2-models, rp-stat, o2-seg);
+   only the rows' columns and the one highlighted outlier are its own. */
+.dc {
+  --dc-hot: #e8a200;
+}
+.dc-sub {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+/* More spend is neither good nor bad by itself: amber, never red */
+.dc-change {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dc-hot) 14%, transparent);
+  color: var(--dc-hot);
+  font-size: 12px;
+  font-weight: 500;
+}
+.dc .v2-spend__ticks span[data-today] {
+  color: var(--ar-ink);
+}
+
+/* Column labels over the rows */
+.dc-cols,
+.dc-row {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+}
+.dc-cols {
+  padding: 0 12px;
+  color: var(--ar-faint);
+  font-size: 12px;
+}
+.dc-cols--ws,
+.dc-row--ws {
+  grid-template-columns: 200px minmax(0, 1fr) 160px 64px 104px 16px;
+}
+.dc-cols--share,
+.dc-row--share {
+  grid-template-columns: 200px minmax(0, 1fr) 64px 104px;
+}
+.dc-cols--s,
+.dc-row--s {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 112px 104px 16px;
+}
+.dc-row--step {
+  grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1fr) 104px;
+}
+.dc-num {
+  text-align: right;
+}
+.dc-rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-row {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+button.dc-row {
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+button.dc-row:is(:hover, :focus-visible) {
+  background: var(--v2-hover);
+}
+.dc-go {
+  color: var(--ar-faint);
+  transition: color 120ms ease;
+}
+button.dc-row:hover .dc-go {
+  color: var(--ar-ink);
+}
+.dc-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-result {
+  color: var(--ar-muted);
+}
+.dc-note {
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.dc-flag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dc-hot);
+  font-size: 12px;
+}
+/* Values side by side: space instead of a dot between them */
+.dc-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 4px;
+  color: var(--ar-muted);
+}
+.dc-meta__item {
+  display: inline-flex;
+  align-items: center;
+}
+/* A thin line between groups, centred on the text, the same space on both sides */
+.dc-meta__item + .dc-meta__item::before {
+  content: "";
+  width: 1px;
+  height: 12px;
+  margin: 0 10px;
+  background: color-mix(in srgb, var(--ar-ink) 20%, transparent);
+}
+.dc-face--sm {
+  width: 16px;
+  height: 16px;
+}
+.dc-repo {
+  margin-right: 8px;
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+.dc-face {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.dc-face--more {
+  display: inline-grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ar-ink) 10%, transparent);
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.dc-session {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.dc-session .dc-face {
+  width: 24px;
+  height: 24px;
+}
+.dc-session__text {
+  display: grid;
+  min-width: 0;
+}
+
+/* The outlier: a calm amber fill and its bar in amber – no edge, it stands out without shouting */
+.dc-row[data-hot] {
+  background: color-mix(in srgb, var(--dc-hot) 12%, transparent);
+}
+button.dc-row[data-hot]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--dc-hot) 18%, transparent);
+}
+
+/* A session's steps */
+.dc-step__n {
+  color: var(--ar-faint);
+}
+.dc-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dc-tip {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.dc-tip > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dc-hot);
+}
+
+/* Demo 3, beat 3: the suggestion's one action, at its end */
+.dc-tip__add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: -4px -4px -4px auto;
+}
+.dc-tip__add:disabled {
+  color: var(--ar-muted);
+  cursor: default;
+  background: transparent;
+  box-shadow: none;
+}

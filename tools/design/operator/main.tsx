@@ -71,7 +71,7 @@ const stopBridge = installPreviewBridge(window, () => {}, setThemePreference);
 import.meta.hot?.dispose(stopBridge);
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {gen === "1" ? <V1 /> : <OperatorApp2 scenario={scenario} round={gen === "3" ? 3 : 2} />}
+    {gen === "1" ? <V1 /> : <OperatorApp2 scenario={scenario} round={gen === "2" ? 2 : 3} demo={gen === "demo"} />}
     <GenSwitch gen={gen} />
   </React.StrictMode>,
 );

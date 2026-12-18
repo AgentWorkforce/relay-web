@@ -3,13 +3,17 @@
 // saved views, sorting, and acting on many at once. "Messages" (on the relay) and "Upload" (in Cloud) are
 // asked as two plain questions in the row: can agents reach it, can the team see it.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Cloud, EyeOff, Laptop, Radio, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Cloud, EyeOff, Laptop, ListFilter, Monitor, Radio, Search, SlidersHorizontal, TriangleAlert, Waypoints, X } from "lucide-react";
+import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { HarnessLogo, HARNESS_LABELS } from "../operator/WeekPanel";
 import { ago } from "../operator/model";
 import { fixtureClock } from "../scenarios";
 import { faceOf } from "../operator2/brands";
 import { MACHINES, machineName, ME, STATUS_LABEL, TASK_NAMES, UPLOAD_LABEL, type DesktopSession } from "./model";
 import { Confirm, DialogKeys, Select, Switch, UploadIcon, inWindow } from "./parts";
+import { desktopDemo } from "../demo";
+import { COST_AGENT, COST_FLAG, YOUR_WEEK } from "./demos/cost-data";
+import { TodoGroup } from "./demos/TodoGroup";
 
 export type Group = "none" | "harness" | "project" | "status" | "machine" | "week";
 export type SortKey = "updated" | "title" | "status" | "project" | "created" | "harness" | "model" | "directory" | "machine" | "messages" | "upload";
@@ -32,6 +36,8 @@ const FILTERS: { group: string; token: string; label: string }[] = [
   { group: "Status", token: "is:active", label: "Active" },
   { group: "Status", token: "is:idle", label: "Idle" },
   { group: "Status", token: "is:finished", label: "Finished" },
+  // Its own kind, so "Active" and "Unread" narrow together instead of adding up
+  { group: "Read", token: "is:unread", label: "Unread" },
   { group: "Messages", token: "is:on-relay", label: "On the relay" },
   { group: "Messages", token: "is:off-relay", label: "Not on the relay" },
   { group: "Upload", token: "upload:uploaded", label: "Uploaded" },
@@ -44,7 +50,7 @@ const FILTERS: { group: string; token: string; label: string }[] = [
   { group: "Updated", token: "updated:7d", label: "Last 7 days" },
   { group: "Updated", token: "updated:30d", label: "Last 30 days" },
 ];
-const FILTER_KEY = /^-?(is|upload|project|harness|machine|updated|task):.+/;
+const FILTER_KEY = /^-?(is|upload|project|harness|machine|updated|task|by):.+/;
 /** Splits a query into its filters (shown as tags) and the free text (shown in the field) */
 function splitQuery(query: string) {
   const tokens = query.match(/-?"[^"]+"|\S+/g) ?? [];
@@ -63,7 +69,13 @@ const filterLabel = (t: string) => {
   const bare = neg ? t.slice(1) : t;
   const known = FILTERS.find((f) => f.token === bare);
   const [key, value] = [bare.slice(0, bare.indexOf(":")), bare.slice(bare.indexOf(":") + 1)];
-  const label = known ? known.label : key === "task" ? `Task: ${TASK_NAMES[value] ?? value}` : `${key.charAt(0).toUpperCase()}${key.slice(1)}: ${value}`;
+  const label = known
+    ? known.label
+    : key === "task"
+      ? `Task: ${TASK_NAMES[value] ?? value}`
+      : key === "by"
+        ? `By ${value.charAt(0).toUpperCase()}${value.slice(1)}`
+        : `${key.charAt(0).toUpperCase()}${key.slice(1)}: ${value}`;
   return neg ? `Not ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label;
 };
 
@@ -71,7 +83,8 @@ const filterLabel = (t: string) => {
 export function listed(sessions: DesktopSession[], view: ViewState) {
   return sessions
     // Teammates' agents show when you look for what's on the relay, or for an agent by name
-    .filter((s) => s.owner === ME || /is:on-relay|@/.test(view.query))
+    // …and for a task, so a line of work shows everyone in it
+    .filter((s) => s.owner === ME || /is:on-relay|@|by:|task:/.test(view.query))
     .filter((s) => view.showHidden || !s.hidden)
     .filter((s) => matches(s, view.query));
 }
@@ -96,9 +109,12 @@ export function matches(s: DesktopSession, query: string) {
     const t = raw.replace(/"/g, "").toLowerCase();
     const [key, value = ""] = t.includes(":") ? [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)] : ["", t];
     if (t.startsWith("@")) return s.agentName.toLowerCase().includes(t.slice(1));
+    if (key === "is" && value === "unread") return !!s.unread;
     if (key === "is") return value === "on-relay" ? s.messages : value === "off-relay" ? !s.messages : s.status === value;
     if (key === "upload") return s.upload === value;
     if (key === "task") return s.task === value;
+    // A teammate's work, by first name (the Orchestrator's "Running now" links to it)
+    if (key === "by") return s.owner.toLowerCase().split(" ")[0] === value;
     if (key === "project") return s.project.toLowerCase().includes(value);
     if (key === "harness") return s.harness.includes(value);
     if (key === "machine") return String(s.machine).toLowerCase().includes(value);
@@ -187,6 +203,19 @@ export function SessionsPage({
   const [focus, setFocus] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<ViewState>) => setView({ ...view, ...patch });
+  // The Orchestrator: its button or ⌘J open the ask line under the toolbar, Escape on an empty field closes it
+  const [asking, setAsking] = useState(false);
+  const askBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") (e.preventDefault(), setAsking((a) => !a));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (asking) document.querySelector<HTMLInputElement>(".dk-list-ask .dk-inask__field")?.focus();
+  }, [asking]);
 
   // "/" or ⌘F jumps to the search, as in the app
   useEffect(() => {
@@ -356,12 +385,34 @@ export function SessionsPage({
           )}
         </div>
 
+        <FilterMenu sessions={sessions} filters={filters} toggle={(t) => (filters.includes(t) ? setParts(filters.filter((x) => x !== t), text) : setParts([...filters, t], text))} setMachine={(t) => setParts([...filters.filter((x) => !x.startsWith("machine:")), ...(t ? [t] : [])], text)} />
         <SaveView view={view} setView={setView} saved={saved} setSaved={setSaved} />
+        {/* Demo 2, beat 6: what her own sessions cost this week – only hers, visible without scrolling */}
+        {desktopDemo() && <span className="dk-week o2-num">{YOUR_WEEK}</span>}
+        {ask && (
+          <button
+            type="button"
+            className="dk-tool dk-tool--icon dk-ask-toggle"
+            aria-label="Ask the Orchestrator about these sessions"
+            title="Ask the Orchestrator ⌘J"
+            aria-pressed={asking}
+            onClick={() => setAsking((a) => !a)}
+          >
+            <Waypoints size={16} />
+          </button>
+        )}
         <DisplayMenu view={view} set={set} />
         </div>
       </header>
-      {ask}
+      {/* The Orchestrator's ask line only when asked for (its button or ⌘J), as in the session view */}
+      {asking && (
+        <div className="dk-list-ask" ref={askBox} onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLInputElement).value && setAsking(false)}>
+          {ask}
+        </div>
+      )}
 
+      {/* Demo 3, beat 5: Ana's to-dos, above her sessions */}
+      {desktopDemo() && <TodoGroup update={update} open={open} />}
       <section className="v2-section" aria-label="Sessions">
         <div className="v2-table dk-table" role="table" data-selecting={selected.length > 0 || undefined} style={{ ["--dk-cols-wide" as string]: template, ["--dk-cols-narrow" as string]: narrowTemplate }}>
           {rows.length > 0 && (
@@ -446,18 +497,28 @@ export function SessionsPage({
                     <input type="checkbox" className="dk-check" aria-label={`Select ${s.title}`} checked={selected.includes(s.id)} onChange={() => toggleSel(s.id)} />
                   </span>
                   <span className="v2-task" role="cell">
+                    {/* Whose session it is (their photo, also Ana's own), and the harness as a small badge on it */}
                     <span className="dk-who">
+                      {/* Her own: only the harness. Someone else's: their photo, the harness as a badge */}
+                      {s.owner !== ME && <img className="dk-who__face" src={faceOf(s.owner)} alt={s.owner} title={s.owner} />}
                       <HarnessLogo source={s.harness} />
-                      {s.owner !== ME && <img src={faceOf(s.owner)} alt={s.owner} title={s.owner} />}
                     </span>
                     <span className="v2-task__text">
-                      <span className="v2-task__name dk-line" dir="auto" title={s.title}>
+                      <span className="v2-task__name dk-line" dir="auto" title={s.title} data-unread={s.unread || undefined}>
+                        {s.unread && <span className="dk-unread" aria-label="Unread" />}
                         {s.title}
                       </span>
                       <span className="v2-task__line dk-line dk-parts" dir="auto" title={subline(s).join(", ")}>
                         {subline(s).map((p) => (
                           <span key={p}>{p}</span>
                         ))}
+                        {/* Demo 2: the one session of hers that cost far more than the rest, and why */}
+                        {desktopDemo() && s.agentName === COST_AGENT && (
+                          <span className="dk-cost-flag">
+                            <TriangleAlert size={12} aria-hidden="true" />
+                            <b>{COST_FLAG.cost}</b> {COST_FLAG.why}
+                          </span>
+                        )}
                       </span>
                     </span>
                   </span>
@@ -566,6 +627,57 @@ export function SessionsPage({
 const LABEL: Record<Group, string> = { none: "No grouping", harness: "Agent tool", project: "Project", status: "Status", machine: "Machine", week: "Week" };
 const same = (a: ViewState, b: ViewState) =>
   a.query.trim() === b.query.trim() && a.group === b.group && a.sort === b.sort && a.desc === b.desc && a.showHidden === b.showHidden && a.columns.join() === b.columns.join();
+
+/**
+ * The two filters people reach for (Khaliq, 16.12.): Active and Unread, one click each, plus your machines –
+ * they left the sidebar and live here as a filter. Each is the same query token as in the search, so it shows
+ * as a tag there and a saved view keeps it.
+ */
+/** "Filter" (Linear's pattern, Florian 17.12.): status, unread and machine behind one button. What is on shows as
+ *  chips in the search field, each with × – no headings in the menu, the dividers already part the groups */
+function FilterMenu({
+  sessions,
+  filters,
+  toggle,
+  setMachine,
+}: {
+  sessions: DesktopSession[];
+  filters: string[];
+  toggle: (token: string) => void;
+  setMachine: (token: string | null) => void;
+}) {
+  const mine = sessions.filter((s) => s.owner === ME && !s.hidden);
+  const count = (token: string) => mine.filter((s) => matches(s, token)).length;
+  const machine = MACHINES.find((m) => filters.includes(`machine:${m.id}`));
+  const on = ["is:active", "is:unread"].filter((t) => filters.includes(t)).length + (machine ? 1 : 0);
+  return (
+    <DropdownMenu
+      align="start"
+      aria-label="Filter"
+      items={[
+        { label: "Active", type: "checkbox" as const, keepOpen: true, icon: <span className="dk-quick__live" />, shortcut: String(count("is:active")), checked: filters.includes("is:active"), onSelect: () => toggle("is:active") },
+        { label: "Unread", type: "checkbox" as const, keepOpen: true, icon: <span className="dk-unread" />, shortcut: String(count("is:unread")), checked: filters.includes("is:unread"), onSelect: () => toggle("is:unread") },
+        ...MACHINES.map((m, i) => ({
+          label: m.name,
+          divider: i === 0,
+          type: "checkbox" as const,
+          keepOpen: true,
+          icon: m.kind === "cloud" ? <Cloud size={14} /> : m.kind === "desktop" ? <Monitor size={14} /> : <Laptop size={14} />,
+          shortcut: m.here ? "This Mac" : String(count(`machine:${m.id}`)),
+          checked: machine?.id === m.id,
+          onSelect: () => setMachine(machine?.id === m.id ? null : `machine:${m.id}`),
+        })),
+      ]}
+      trigger={({ open, triggerProps }) => (
+        <button type="button" className="dk-quick__btn dk-filter" data-open={open || undefined} aria-pressed={on > 0} {...triggerProps}>
+          <ListFilter size={14} aria-hidden="true" />
+          Filter
+          {on > 0 && <span className="dk-filter__n">{on}</span>}
+        </button>
+      )}
+    />
+  );
+}
 
 /** One "Display" popover for how the list looks – grouping, hidden sessions, columns (Linear's pattern). Sorting lives in the column headers */
 function DisplayMenu({ view, set }: { view: ViewState; set: (patch: Partial<ViewState>) => void }) {

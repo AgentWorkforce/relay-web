@@ -520,15 +520,31 @@ body {
   flex: none;
   margin-top: var(--dk-space-0-5);
 }
-.dk-who img {
-  position: absolute;
-  right: -5px;
-  bottom: -5px;
-  width: 14px;
-  height: 14px;
+/* The person's photo, with the harness's logo as a badge at its lower right (17.12.: the photo was missing
+   on her own sessions, so only a white logo circle showed) */
+.dk-who {
+  width: 20px;
+  height: 20px;
+}
+.dk-who__face {
+  display: block;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   object-fit: cover;
+}
+.dk-who .o-logo {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 12px;
+  height: 12px;
+  border: 0;
   box-shadow: 0 0 0 2px var(--aui-surface, #fff);
+}
+.dk-who .o-logo__img {
+  width: 8px;
+  height: 8px;
 }
 .dk-tag {
   padding: 0 var(--dk-space-1-5);
@@ -735,7 +751,8 @@ body {
 .dk-props dl {
   display: grid;
   grid-template-columns: 80px minmax(0, 1fr);
-  align-items: center;
+  /* A value starts on its label's line, also when it runs over two (Florian, 17.12.) */
+  align-items: start;
   gap: 0 var(--dk-space-3);
   margin: 0;
   font-size: var(--dk-text-sm);
@@ -3972,4 +3989,777 @@ body {
 .dk-parts > span + span {
   margin-left: var(--dk-space-2-5);
   color: var(--ar-faint);
+}
+
+/* ---------- Call 16.12.: Sessions quick filters (Active, Unread, machine) ---------- */
+.dk-quick {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  flex-shrink: 0;
+}
+.dk-quick__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-control-gap);
+  height: var(--dk-control-h);
+  padding: var(--dk-control-pad);
+  border: 0;
+  border-radius: var(--dk-control-radius);
+  background: transparent;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-control-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-quick__btn:hover,
+.dk-quick__btn[data-open] {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-quick__btn[aria-pressed="true"] {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dk-quick__btn svg {
+  flex-shrink: 0;
+  color: var(--ar-muted);
+}
+.dk-quick__n {
+  color: var(--ar-faint);
+  font-variant-numeric: tabular-nums;
+}
+.dk-quick__label {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Active: a green dot, the same as a running session */
+.dk-quick__live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--v2-green, #3fb950);
+}
+/* Unread: a blue dot before the title, as in Mail */
+.dk-unread {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--dk-space-1-5);
+  border-radius: 50%;
+  background: var(--ar-blue);
+  vertical-align: 1px;
+}
+.dk-quick__btn .dk-unread {
+  margin-right: 0;
+}
+.v2-task__name[data-unread] {
+  font-weight: 500;
+  color: var(--ar-ink);
+}
+@media (max-width: 1100px) {
+  .dk-quick__n,
+  .dk-quick__label {
+    display: none;
+  }
+}
+
+/* ---------- Call 16.12.: Inbox – the agent's summary, Explain more, stacks ---------- */
+.dk-ib-why {
+  display: grid;
+  gap: var(--dk-space-2-5);
+}
+.dk-ib-why__more {
+  display: grid;
+  gap: var(--dk-space-2);
+  padding-left: var(--dk-space-3-5);
+  border-left: 2px solid var(--v2-line);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-md);
+  line-height: 20px;
+}
+.dk-ib-why__more p {
+  margin: 0;
+}
+.dk-ib-why__links {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-4);
+  padding-left: var(--dk-space-3-5);
+  font-size: var(--dk-text-sm);
+}
+.dk-ib-why__links .dk-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+}
+.dk-ib-why__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  height: 24px;
+  margin-left: calc(-1 * var(--dk-space-1-5));
+  padding: 0 var(--dk-space-1-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: var(--ar-ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ib-why__toggle:hover {
+  background: var(--v2-hover);
+}
+.dk-ib-why__toggle svg {
+  color: var(--ar-muted);
+  transition: transform 150ms ease;
+}
+.dk-ib-why__toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.dk-ib-row__tags {
+  display: flex;
+  gap: var(--dk-space-1-5);
+}
+
+
+/* The session's banner, opened from the Inbox: the way back to the approval */
+.dk-sreq__back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--dk-space-1);
+  height: 24px;
+  margin: calc(-1 * var(--dk-space-1)) 0 var(--dk-space-1) calc(-1 * var(--dk-space-1-5));
+  padding: 0 var(--dk-space-1-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: var(--ar-blue);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-sreq__back:hover {
+  background: var(--v2-hover);
+}
+.dk-sreq__more {
+  margin-left: auto;
+  color: var(--ar-faint);
+}
+
+/* ---------- New session (16.12.): the task, then where it runs ---------- */
+.dk-new .dk-new__task {
+  min-height: 160px;
+  border-top: 1px solid var(--v2-line);
+}
+.dk-new__foot {
+  padding-left: var(--dk-space-3);
+}
+.dk-new__where {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1);
+  min-width: 0;
+}
+
+/* ---------- "Running now" in the shell's panel, dressed like the left sidebar ----------
+   Same fill (the window's glass, no sheet), a hairline on its inner edge from top to bottom, the sidebar's
+   labels and rows. The shell gives the panel its drag handle and the fold icon. */
+.dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-panel[data-ws] {
+  background: transparent;
+  border-left: 1px solid var(--line);
+  padding: 0;
+}
+.dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-panel[data-ws] > .ui-as-panel__body {
+  padding: var(--dk-space-1) var(--dk-space-2-5) var(--dk-space-6);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* The main area's own line stops where the panel's begins: one hairline, not two */
+.dk-window[data-page="orchestrator"] .ui-as-app[data-panel="open"] > :is(.ui-as-main, .ui-as-bar--main) {
+  border-right: 0;
+}
+/* The tab row: one plain title, no tab pill */
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] > .ui-as-panel__head {
+  padding: 0 var(--dk-space-2-5) 0 var(--dk-space-4);
+}
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] .ui-asw-ptabs :is(button, [role="tab"]) {
+  background: transparent !important;
+  box-shadow: none !important;
+  padding-left: 0;
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+/* The panel sits outside the page's .v2 scope: give it the page's colours */
+.dk-window .ui-as-app > .ui-as-panel {
+  --v2-amber: #e8a200;
+  --v2-green: #63d18b;
+  --v2-hover: color-mix(in srgb, #edf4fb 5%, transparent);
+  --v2-fill: color-mix(in srgb, #edf4fb 3.5%, transparent);
+  --v2-line: color-mix(in srgb, #edf4fb 8%, transparent);
+}
+/* One fixed panel, not a set of tabs: no close × on the tab, no "+", no tab icon */
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] :is(.ui-asw-ptab__close, .ui-asw-ptab-new),
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] .ui-asw-ptab > svg {
+  display: none !important;
+}
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] .ui-asw-ptab {
+  cursor: default;
+}
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] :is(.ui-asw-ptab-wrap, .ui-asw-ptab, .ui-asw-ptabs) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.dk-window[data-page="orchestrator"] .ui-as-panel[data-ws] .ui-asw-ptab {
+  padding-left: 0;
+}
+
+/* Its content: one line for what waits on you, then one row per line of work – sidebar rows, nothing taller */
+.dk-np {
+  display: grid;
+  gap: var(--dk-space-3);
+}
+.dk-np__lines {
+  display: grid;
+  gap: 2px;
+}
+.dk-np :is(.dk-np__waiting, .dk-np__line) {
+  width: 100%;
+  min-width: 0;
+}
+.dk-np__dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--v2-green);
+}
+.dk-np__dot.is-waiting {
+  background: var(--v2-amber);
+}
+.dk-np__waiting {
+  background: color-mix(in srgb, var(--v2-amber) 10%, transparent) !important;
+  color: var(--v2-amber) !important;
+  font-weight: 500;
+}
+.dk-np__waiting:hover {
+  background: color-mix(in srgb, var(--v2-amber) 16%, transparent) !important;
+}
+.dk-np__go {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.dk-np__name {
+  flex: 1;
+}
+/* Who is in it: small overlapping faces */
+.dk-np__faces {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.dk-np__faces img {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 1.5px var(--panel, #0f1b29);
+}
+.dk-np__faces img + img {
+  margin-left: -5px;
+}
+.dk-np__n {
+  flex-shrink: 0;
+  min-width: 12px;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.dk-np__empty {
+  margin: var(--dk-space-2);
+  color: var(--ar-muted);
+  line-height: 20px;
+}
+.dk-np,
+.dk-np__lines {
+  align-content: start;
+  align-self: start;
+}
+.dk-np__label {
+  padding: 0 6px;
+  margin-bottom: var(--dk-space-1);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+
+/* Running now (16.12., round 3): the head line as in the left sidebar, a second line per row, the badge */
+.dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-panel[data-ws] > .ui-as-panel__head {
+  box-shadow: inset 0 -1px 0 0 var(--line);
+}
+.dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-panel[data-ws] > .ui-as-panel__body {
+  padding-top: var(--dk-space-3);
+}
+.dk-np__line {
+  height: auto !important;
+  min-height: 44px;
+  align-items: flex-start !important;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+.dk-np__line > .dk-np__dot {
+  margin-top: 7px;
+}
+.dk-np__line > :is(.dk-np__faces, .dk-np__n) {
+  margin-top: 2px;
+}
+.dk-np__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.dk-np__name,
+.dk-np__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-np__name {
+  color: var(--ar-ink);
+  line-height: 20px;
+}
+.dk-np__sub {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 16px;
+}
+/* The folded panel's icon with its count, like an inbox badge */
+.dk-window .ui-as-app > .ui-as-panel-open[data-count] {
+  overflow: visible;
+}
+.dk-window .ui-as-app > .ui-as-panel-open[data-count]::after {
+  content: attr(data-count);
+  position: absolute;
+  top: 0;
+  right: -2px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: #74b8e2;
+  box-shadow: 0 0 0 2px var(--panel, #0f1b29);
+  color: #0b1825;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Status icons (16.12., round 4): the ring fills as the task gets done; "!" when it waits on you */
+.dk-np {
+  --dk-np-cut: #0f1b29;
+}
+.dk-np__icon {
+  flex-shrink: 0;
+  margin: 0 2px;
+  color: var(--v2-green, #63d18b);
+}
+.dk-np__icon.is-waiting {
+  color: var(--v2-amber);
+}
+.dk-np__line > .dk-np__icon {
+  margin-top: 3px;
+}
+/* The sidebar rows tint their icons muted; the status icons keep their colour */
+.dk-np .ui-as-side__item > svg.dk-np__icon {
+  color: var(--v2-green, #63d18b);
+}
+.dk-np .ui-as-side__item > svg.dk-np__icon.is-waiting {
+  color: var(--v2-amber, #e8a200);
+}
+
+/* Desktop Orchestrator: no cost question among the suggestions – that's the web's manager view (call, 16.12.).
+   The shared list's 4th row is "What did the agents cost this week?"; OwnSuggestion in App.tsx adds ours */
+.dk-ask .ask-suggest > .ask-suggest__row:nth-of-type(4):not(.dk-own-suggest) {
+  display: none;
+}
+
+/* ---------- Demo 1 (?demo=1): Approvals from anywhere – beats 5–6 ---------- */
+/* What each answer does, label and sentence side by side */
+.dk-ib-outcomes {
+  display: grid;
+  gap: var(--dk-space-1-5);
+  margin: 0;
+}
+.dk-ib-outcomes > div {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: var(--dk-space-3);
+}
+.dk-ib-outcomes dt {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  line-height: 22px;
+}
+.dk-ib-outcomes dd {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+  line-height: 22px;
+}
+.dk-ib-outcomes > div + div dd {
+  color: var(--ar-muted);
+}
+/* Decided on another device: a quiet bar where the buttons were, saying only that */
+.dk-ib-elsewhere {
+  justify-content: center;
+  gap: var(--dk-space-1-5);
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+/* A request that just came in: a short glow on its row */
+.dk-ib-row[data-id="demo-dns-again"] {
+  animation: dk-ib-arrive 1600ms ease-out;
+}
+@keyframes dk-ib-arrive {
+  0%,
+  30% {
+    background: color-mix(in srgb, #74b8e2 16%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-ib-row[data-id="demo-dns-again"] {
+    animation: none;
+  }
+}
+/* The beats in the dev bar */
+.dk-demo1__label {
+  align-self: center;
+  padding: 0 var(--dk-space-2);
+  color: #777;
+}
+.dk-demo1 button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dk-demo1 button[aria-pressed="true"] {
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}
+/* Beat 6: the new request announced like a Mac notification, top right over the window */
+.dk-demo1-notice {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dk-space-2-5);
+  width: 340px;
+  padding: var(--dk-space-3);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(19 34 52 / 0.92);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: dk-demo1-in 240ms ease-out;
+}
+.dk-demo1-notice:hover {
+  background: rgb(24 41 61 / 0.95);
+}
+.dk-demo1-notice > svg,
+.dk-demo1-notice > img {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.dk-demo1-notice__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.dk-demo1-notice__head {
+  display: flex;
+  gap: var(--dk-space-2);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-demo1-notice__when {
+  margin-left: auto;
+  color: var(--ar-faint);
+  font-weight: 400;
+}
+.dk-demo1-notice__body {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  line-height: 18px;
+}
+@keyframes dk-demo1-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-demo1-notice {
+    animation: none;
+  }
+}
+
+/* Inbox empty states (17.12.): one quiet line, centred in its column – no heading, no explanation */
+.dk-ib-empty--list {
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+  margin: 0;
+  text-align: center;
+  line-height: 20px;
+}
+.dk-ib-empty--list p,
+p.dk-ib-empty {
+  margin: 0;
+}
+p.dk-ib-empty--detail {
+  display: grid;
+  margin: 0;
+  line-height: 20px;
+}
+/* The list's scroll area lets an empty state take its whole height, so the line sits in the middle */
+.dk-ib-scroll:has(> .dk-ib-empty--list) {
+  align-content: stretch;
+  padding-bottom: 0;
+}
+
+/* Demo 2, beat 6: her week's cost at the start of the Sessions footer, the page controls stay right */
+/* Demo 2 */
+.dk-props dd.dk-props__num {
+  text-align: left;
+}
+
+/* Session view, 17.12. (Florian): the waiting request is filled in a light amber instead of an amber outline */
+.dk-sreq:not(.dk-sreq--sent) {
+  background: color-mix(in srgb, var(--v2-amber) 12%, var(--v2-fill));
+  box-shadow: none;
+}
+/* The last message keeps a clear gap to the chat's field */
+.dk-session__chat .gp-talk__box {
+  margin-top: var(--dk-space-6);
+}
+/* The Orchestrator's ask line, opened by its button or ⌘J: at the top of the chat, above the request */
+.dk-session__ask {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto var(--dk-space-6);
+}
+.dk-session__ask > .dk-inask {
+  margin: 0;
+}
+.dk-tool--icon[aria-pressed="true"] {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+}
+
+/* Sessions list, 17.12.: the Orchestrator's ask line opens under the toolbar (button or ⌘J) */
+.dk-list-ask {
+  margin-top: var(--dk-space-4);
+  padding-inline: var(--dk-space-5);
+}
+.dk-list-ask > .dk-inask {
+  margin: 0;
+}
+/* Demo 2, beat 6: her week, quiet, at the end of the filter bar */
+.dk-week {
+  margin-left: auto;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  white-space: nowrap;
+}
+.dk-week ~ .dk-ask-toggle {
+  margin-left: 0;
+}
+/* Demo 2: the one session that cost far more – amber, no line, no dots */
+.dk-parts > span.dk-cost-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  color: var(--v2-amber);
+}
+.dk-cost-flag b {
+  font-weight: 500;
+}
+
+/* Logo circles (17.12., all platforms): white in light mode, a slightly raised dark surface in dark mode –
+   the same value as the web prototype */
+[data-theme="dark"] .dk-window .o-logo {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ar-ink) 10%, var(--aui-surface));
+  color: var(--ar-ink);
+}
+/* Same as the web (operator2/v2.css): one-colour marks drawn light, Codex without its white tile */
+[data-theme="dark"] .dk-window .o-logo img:is([src$="/chatgpt.svg"], [src$="/cursor.svg"], [src$="/grok.svg"], [src$="/opencode.svg"], [src$="/devin.svg"], [src$="/mcp.svg"], [src$="/muse.svg"]) {
+  filter: brightness(0) invert(0.93);
+}
+[data-theme="dark"] .dk-window .o-logo img[src$="/codex.svg"] {
+  content: url("../operator2/icons/codex-dark.svg");
+}
+
+/* Sessions list, 17.12.: her own sessions show only the harness, full size; someone else's their photo with the
+   harness as a badge – the row lines up the same either way */
+.dk-who:not(:has(.dk-who__face)) .o-logo {
+  position: static;
+  width: 20px;
+  height: 20px;
+  box-shadow: none;
+}
+.dk-who:not(:has(.dk-who__face)) .o-logo__img {
+  width: 14px;
+  height: 14px;
+}
+/* "Filter": how many filters are on, as a small count on the button */
+.dk-filter[aria-pressed="true"] {
+  color: var(--ar-ink);
+}
+.dk-filter__n {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--ar-blue);
+  color: #fff;
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Demo 3, beat 5: Ana's to-dos – a "To do" group above the table, rows as tall as the sessions' */
+.dk-todos {
+  display: grid;
+  margin: var(--dk-space-2) var(--dk-space-5) 0;
+}
+.dk-todos__head {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  margin-top: 0;
+  padding: 0 var(--dk-space-3);
+}
+.dk-todo {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dk-space-3);
+  min-height: 52px;
+  padding: 0 var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+}
+.dk-todo:hover {
+  background: var(--v2-hover);
+}
+/* No agent yet: an empty dashed circle where a session shows its agent */
+.dk-todo__mark {
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  border: 1.5px dashed var(--ar-faint);
+  border-radius: 50%;
+}
+.dk-todo__text {
+  display: grid;
+  min-width: 0;
+}
+.dk-todo__title {
+  overflow: hidden;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-todo__none {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-sm);
+}
+/* The picker: a popover under "Start with agent", as on the web – 280px, no heading */
+.dk-todo__act {
+  position: relative;
+}
+.dk-todo[data-open] .dk-todo__start {
+  opacity: 1;
+}
+.dk-pick {
+  position: absolute;
+  top: calc(100% + var(--dk-space-1));
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: var(--dk-space-4);
+  width: 280px;
+  padding: var(--dk-space-4);
+  border-radius: var(--dk-radius-lg);
+  background: var(--aui-surface);
+  box-shadow:
+    0 0 0 1px var(--v2-line),
+    0 12px 32px rgb(0 0 0 / 0.28);
+}
+.dk-pick__rows {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--dk-space-2) var(--dk-space-3);
+  margin: 0;
+  font-size: var(--dk-text-sm);
+}
+.dk-pick__rows dt {
+  color: var(--ar-muted);
+}
+.dk-pick__rows dd {
+  margin: 0;
+}
+.dk-pick__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dk-space-2);
+}
+.dk-todos__head > span {
+  display: inline;
+}
+/* The action appears on the row you point at (Linear), so two to-dos don't carry two buttons */
+.dk-todo__start {
+  opacity: 0;
+}
+.dk-todo:is(:hover, :focus-within) .dk-todo__start {
+  opacity: 1;
+}
+
+/* The picker's Agent field shows the harness logo before its name, as on the web */
+.dk-pick .dk-select .o-logo {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.dk-pick .dk-select .o-logo__img {
+  width: 11px;
+  height: 11px;
 }

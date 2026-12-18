@@ -1,15 +1,27 @@
 // A session whose agent waits on you shows that request at the top of its chat: the same request as in the
 // Inbox, decided from either place. Approvals can be decided here; a question opens the Inbox to answer it.
-import { Check, X, TriangleAlert } from "lucide-react";
+// Opened from a request in the Inbox ("See it in the session"), it leads back to that request.
+import { useEffect, useRef } from "react";
+import { ArrowLeft, Check, X, TriangleAlert } from "lucide-react";
 import type { DesktopSession } from "./model";
 import { decide, isOpen, REQUESTS, undo, useInbox } from "./inbox";
 
 const OUTCOME = { approved: "Approved", denied: "Denied", answered: "Answered" } as const;
 
-export function SessionRequest({ s, openInbox }: { s: DesktopSession; openInbox: (id: string) => void }) {
+export function SessionRequest({ s, from, openInbox }: { s: DesktopSession; from?: string; openInbox: (id: string) => void }) {
   const state = useInbox();
   const mine = REQUESTS.filter((r) => r.agent === s.agentName);
-  const r = mine.find((x) => isOpen(state, x.id));
+  const waiting = mine.filter((x) => isOpen(state, x.id));
+  // The request you came from first, if it's still waiting
+  const r = waiting.find((x) => x.id === from) ?? waiting[0];
+  const back = from && r?.id === from;
+  // Come from the Inbox: the chat opens at its end, so bring the request into view once it has (and mark it)
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!back) return;
+    const t = setTimeout(() => box.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+    return () => clearTimeout(t);
+  }, [back]);
   // Just decided from here: say so, with Undo, until it's sent
   const sending = mine.find((x) => state.sending[x.id]);
   if (!r && sending) {
@@ -28,7 +40,12 @@ export function SessionRequest({ s, openInbox }: { s: DesktopSession; openInbox:
   }
   if (!r) return null;
   return (
-    <div className="dk-sreq" role="region" aria-label={`@${s.agentName} needs you`}>
+    <div ref={box} className="dk-sreq" role="region" aria-label={`@${s.agentName} needs you`} data-from={back || undefined}>
+      {back && (
+        <button type="button" className="dk-sreq__back" onClick={() => openInbox(r.id)}>
+          <ArrowLeft size={14} aria-hidden="true" /> Back to the approval in Inbox
+        </button>
+      )}
       <span className="dk-sreq__head">
         <span className="dk-sreq__dot" aria-hidden="true" />
         {r.kind === "approval" ? "Waiting for your approval" : "Waiting for your answer"}
@@ -37,13 +54,16 @@ export function SessionRequest({ s, openInbox }: { s: DesktopSession; openInbox:
             <TriangleAlert size={12} strokeWidth={2.25} aria-hidden="true" /> Urgent
           </span>
         )}
+        {waiting.length > 1 && <span className="dk-sreq__more">+{waiting.length - 1} more in Inbox</span>}
       </span>
       <strong className="dk-sreq__title">{r.title}</strong>
       {r.kind === "approval" && <span className="dk-sreq__effect">{r.effect}</span>}
       <span className="dk-sreq__actions">
-        <button type="button" className="dk-link" onClick={() => openInbox(r.id)}>
-          {r.kind === "approval" ? "Details" : "Answer in Inbox"}
-        </button>
+        {!back && (
+          <button type="button" className="dk-link" onClick={() => openInbox(r.id)}>
+            {r.kind === "approval" ? "Details" : "Answer in Inbox"}
+          </button>
+        )}
         {r.kind === "approval" && (
           <>
             <button type="button" className="dk-tool dk-ib-split__deny" onClick={() => decide(r.id, "denied")}>

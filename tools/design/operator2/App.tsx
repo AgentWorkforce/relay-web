@@ -16,6 +16,8 @@ import { ReportV2 } from "./ReportV2";
 import { TimelinePage } from "./TimelinePage";
 import { AskPage } from "./AskPage";
 import { CostPage } from "./CostPage";
+import { CostDemo, costCrumbs } from "./demos/CostDemo";
+import { TasksDemo } from "./demos/TasksDemo";
 import { AccessPage } from "./AccessPage";
 import { AccessV2 } from "./AccessV2";
 import { GroupPage, GroupsNav, GroupsPage } from "./GroupPage";
@@ -38,7 +40,7 @@ import { TaskSplit } from "./TaskSplit";
 import { SessionPage } from "./SessionPage";
 import { SessionChat } from "./SessionChat";
 
-export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask" } | { page: "cost" } | { page: "access" };
+export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask" } | { page: "cost"; /** Demo only: a workstream, or "workstream:session" */ id?: string } | { page: "access" };
 export type Go = (to: Route) => void;
 
 function routeFrom(search: string): Route {
@@ -64,7 +66,7 @@ function routeFrom(search: string): Route {
     case "ask":
       return { page: "ask" };
     case "cost":
-      return { page: "cost" };
+      return id ? { page: "cost", id } : { page: "cost" };
     case "access":
       return { page: "access" };
     case "overlap":
@@ -77,7 +79,7 @@ function urlOf(to: Route) {
   const url = new URL(location.href);
   url.searchParams.set("page", to.page);
   url.searchParams.delete("team");
-  if ("id" in to) url.searchParams.set("id", to.id);
+  if ("id" in to && to.id) url.searchParams.set("id", to.id);
   else url.searchParams.delete("id");
   url.searchParams.delete("v");
   // A page's view state (tab, open artifact, picked day …) belongs to that page only
@@ -108,7 +110,8 @@ function Freshness({ at, onRefresh }: { at: number; onRefresh: () => void }) {
 }
 
 /** round 3 adds the prospect report on top of round 2; everything else is shared */
-export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; round?: 2 | 3 }) {
+/** demo: the demo week's round (round 3 plus the demos, ../demo.ts); nothing of it shows outside Demo */
+export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: ScenarioId; round?: 2 | 3; demo?: boolean }) {
   const [route, setRoute] = useState<Route>(() => {
     const r = routeFrom(location.search);
     // Round 3 opens on the chat
@@ -299,7 +302,9 @@ export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; ro
     else url.searchParams.delete("tags");
     history.replaceState(null, "", url);
   };
-  const filtered = groupsOn && (route.page === "tasks" || route.page === "overlaps" || route.page === "cost" || route.page === "access" || route.page === "group");
+  // Demo 2's cost page and Demo 3's tasks hold fixed data of their own – no filters or period that wouldn't change it
+  const costDemo = demo && (route.page === "cost" || route.page === "tasks");
+  const filtered = groupsOn && !costDemo && (route.page === "tasks" || route.page === "overlaps" || route.page === "cost" || route.page === "access" || route.page === "group");
   const scopeIds = groupsOn ? filterIds(groupFilter, groupStore.joined) : null;
   const tagIds = groupsOn && tagFilter.length ? tagFilter : null;
   // On a group's page only the tags apply – the page is the group
@@ -342,7 +347,11 @@ export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; ro
   } else if (route.page === "ask") crumbs.push({ label: "Orchestrator" });
   else if (route.page === "report") crumbs.push({ label: "Report" });
   else if (route.page === "timeline") crumbs.push({ label: "Timeline" });
-  else if (route.page === "cost") crumbs.push({ label: "Cost" });
+  else if (route.page === "cost") {
+    crumbs.push({ label: "Cost", to: { page: "cost" } });
+    // Demo 2: the workstream and the session you drilled into
+    if (demo) for (const c of costCrumbs(route.id)) crumbs.push({ label: c.label, to: c.id ? { page: "cost", id: c.id } : undefined });
+  }
   else if (route.page === "access") crumbs.push({ label: "Access" });
   else if (route.page === "overlaps" || route.page === "overlap") {
     crumbs.push({ label: "Overlaps", to: { page: "overlaps" } });
@@ -367,7 +376,7 @@ export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; ro
   // The report reads its own export, not the scenario – only the period picker applies to it
   if (route.page === "ask") page = <AskPage data={data} go={go} />;
   else if (route.page === "report") page = <ReportV2 period={period} go={go} />;
-  else if (route.page === "cost") page = <CostPage period={period} groups={scopeIds} tags={tagIds} />;
+  else if (route.page === "cost") page = demo ? <CostDemo id={route.id} go={go} /> : <CostPage period={period} groups={scopeIds} tags={tagIds} />;
   else if (route.page === "timeline") page = timelineLayout === 2 ? <TimelineV2 day={timelineDay} /> : <TimelinePage period={period} />;
   else if (data.analysis === "empty")
     page = (
@@ -391,6 +400,7 @@ export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; ro
       : detailLayout === 3 ? <OverlapDetailV3 data={data} id={route.id} go={go} />
       : detailLayout === 4 ? <OverlapDetailV4 data={data} id={route.id} go={go} />
       : <OverlapPage data={data} id={route.id} go={go} />;
+  else if (demo && route.page === "tasks") page = <TasksDemo />;
   else page = <TasksPage data={view} go={go} scoped={!!(scopeIds || tagIds) && (data.initiatives.length > 0 || data.projects.length > 0)} />;
 
   return (
@@ -460,7 +470,7 @@ export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; ro
                   <TagFilterMenu tags={tagFilter} onTags={setTagFilter} counts={tagCounts} />
                 </>
               )}
-              {route.page === "ask" ? null : route.page === "timeline" && timelineLayout === 2 && timelineDay ? (
+              {route.page === "ask" || costDemo ? null : route.page === "timeline" && timelineLayout === 2 && timelineDay ? (
                 <DayPicker day={timelineDay} onChange={setTimelineDay} />
               ) : (
               <DropdownMenu
@@ -479,7 +489,7 @@ export function OperatorApp2({ scenario, round = 2 }: { scenario: ScenarioId; ro
           ),
         }}
       >
-        <main className={`o2 v2 flat-shell__content${route.page === "task" || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`}>{page}</main>
+        <main className={`o2 v2 flat-shell__content${route.page === "task" || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`} data-demo={demo || undefined}>{page}</main>
       </AppShellFlat>
       {(
       <DataSwitch

@@ -150,6 +150,7 @@ export function Select<T extends string | number>({
   align = "end",
   side,
   className,
+  icon,
 }: {
   value: T;
   options: readonly (T | { value: T; label: string })[];
@@ -158,6 +159,8 @@ export function Select<T extends string | number>({
   align?: "start" | "end";
   side?: "top" | "bottom";
   className?: string;
+  /** Shown before the chosen value, e.g. the harness logo for "Agent" */
+  icon?: (value: T) => ReactNode;
 }) {
   const list = options.map((o) => (typeof o === "object" ? o : { value: o, label: String(o) }));
   const current = list.find((o) => o.value === value);
@@ -166,9 +169,10 @@ export function Select<T extends string | number>({
       align={align}
       side={side}
       aria-label={label}
-      items={list.map((o) => ({ label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))}
+      items={list.map((o) => ({ label: o.label, icon: icon?.(o.value), checked: o.value === value, onSelect: () => onChange(o.value) }))}
       trigger={({ open, triggerProps }) => (
         <button type="button" className={["dk-select", className].filter(Boolean).join(" ")} data-open={open || undefined} aria-label={label} {...triggerProps}>
+          {icon?.(value)}
           <span>{current?.label ?? ""}</span>
           <ChevronDown size={12} aria-hidden="true" />
         </button>

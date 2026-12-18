@@ -4,6 +4,8 @@
 // receives messages (on the relay), its upload state, whether it's hidden, and – for agents started
 // without a terminal – who started it. All made up.
 import { overview, PERIODS, type Overview, type SessionItem } from "../operator/model";
+import { desktopDemo } from "../demo";
+import { demoSessions } from "./demos/approvals-sessions";
 
 // Dev-only data switch for stress tests (break-ui): ?data=worst | empty | one | many. Demo data otherwise.
 export type DataMode = "demo" | "worst" | "empty" | "one" | "many";
@@ -56,6 +58,8 @@ export type DesktopSession = {
   agentName: string;
   upload: Upload;
   hidden: boolean;
+  /** New activity you haven't opened yet (Khaliq, 16.12.: the Sessions filter "Unread"); opening it reads it */
+  unread?: boolean;
   /** Started by another agent or a teammate, without a terminal – it can be messaged, taken over or ended */
   spawnedBy?: string;
   /** The task (initiative) it belongs to, for the Orchestrator's "show this task's sessions" */
@@ -134,6 +138,7 @@ export function desktopData() {
       agentName: s.agent,
       upload: UPLOADS[mine % UPLOADS.length]!,
       hidden: mine === 8,
+      unread: mine === 1 || mine === 2 || mine === 5,
       spawnedBy: spawned ? (mine === 4 ? "@release-lead" : "Leo Martin") : undefined,
       runningIn: (status === "active" || status === "idle") && !spawned ? (mine % 2 ? "Claude app" : `Terminal on ttys00${mine + 1}`) : undefined,
       created: s.firstTs,
@@ -153,11 +158,13 @@ export function desktopData() {
       machine: s.machine ?? "Unknown machine",
       project: PROJECTS[i % PROJECTS.length]!,
       directory: "",
-      status: s.status === "active" ? "active" : "idle",
+      // Every other teammate's agent is at work right now, so the Orchestrator's "Running now" has people in it
+      status: s.status === "active" || i % 2 === 0 ? "active" : "idle",
       messages: true,
       agentName: s.agent,
       upload: "uploaded",
       hidden: false,
+      unread: i % 4 === 1,
       created: s.firstTs,
       updated: s.lastTs,
     });
@@ -166,6 +173,8 @@ export function desktopData() {
   for (const t of data.initiatives) TASK_NAMES[t.id] = t.name;
   for (const x of sessions) x.task = taskOf.get(x.id);
   if (DATA_MODE !== "demo") stress(sessions);
+  // Demo 1 (?demo=1): infra-staging and fix-tests, the agents of the demo's story
+  if (desktopDemo()) demoSessions(sessions);
   // A spawned agent is running headless – make one of them busy so take-over has something to wait for
   // The transcript and the Orchestrator read the browser app's data: give them the desktop's sessions
   const byId = new Map(sessions.map((x) => [x.id, x.item]));

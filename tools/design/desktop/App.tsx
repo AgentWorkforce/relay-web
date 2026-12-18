@@ -1,20 +1,20 @@
 // The desktop app prototype, v2: the desktop app's functions in the browser app's design. Same shell
 // (AppShellFlat), same type, colours, tables, chat and Orchestrator as the operator prototype (round 3) –
-// inside a Mac window. Pages: Orchestrator, Sessions (with your machines and saved views in the sidebar),
-// one session, Settings. "Message an agent" sits in the header.
+// inside a Mac window. Pages: Orchestrator, Inbox, Sessions (saved views in the sidebar; your machines are a
+// filter on the list since the call on 16.12.), one session, Settings. "New session" sits in the header (the
+// same as iOS), except on the Orchestrator, where you ask in the chat instead.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowRight as SuggestGo, CircleCheck } from "lucide-react";
 import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
   ChevronRight,
-  Cloud,
   Inbox,
-  Laptop,
   ListTree,
-  Monitor,
   MoreHorizontal,
-  PenSquare,
+  Plus,
   Settings,
   Waypoints,
 } from "lucide-react";
@@ -27,7 +27,10 @@ import { AskPage } from "../operator2/AskPage";
 import { faceOf } from "../operator2/brands";
 import { HarnessLogo } from "../operator/WeekPanel";
 import type { Route as OperatorRoute } from "../operator2/App";
-import { DATA_MODE, DATA_MODES, desktopData, MACHINES, ME, ME_EMAIL, type DesktopSession } from "./model";
+import { desktopDemo, setDesktopDemo } from "../demo";
+import { ApprovalsDemo } from "./demos/ApprovalsDemo";
+import { DATA_MODE, DATA_MODES, desktopData, ME, ME_EMAIL, type DesktopSession } from "./model";
+import { NowPanel, useRunningCount } from "./RunningNow";
 import { DEFAULT_VIEW, listed, queryLabel, SessionsPage, type SavedView, type ViewState } from "./SessionsPage";
 import { OrchestratorInline, type OrchActions, type OrchScope } from "./OrchestratorInline";
 import { SessionView, TitleEditor } from "./SessionView";
@@ -44,11 +47,17 @@ import {
   type SettingsTab,
 } from "./SettingsPage";
 import { MessageDialog } from "./MessageDialog";
+import { NewSessionDialog } from "./NewSessionDialog";
 import { InboxPage } from "./InboxPage";
 import { SessionRequest } from "./SessionRequest";
 
 type Route =
-  { page: "orchestrator" } | { page: "inbox"; id?: string } | { page: "sessions" } | { page: "session"; id: string } | ({ page: "settings" } & SettingsRoute);
+  | { page: "orchestrator" }
+  | { page: "inbox"; id?: string }
+  | { page: "sessions" }
+  /** from: the Inbox request it was opened from, so the session offers the way back to it */
+  | { page: "session"; id: string; from?: string }
+  | ({ page: "settings" } & SettingsRoute);
 
 const routeFrom = (): Route => {
   const q = new URLSearchParams(location.search);
@@ -117,6 +126,7 @@ export function DesktopApp() {
     return q !== null ? { ...(startView ?? DEFAULT_VIEW), query: q } : (startView ?? DEFAULT_VIEW);
   });
   const [messaging, setMessaging] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [agents, setAgents] = useState<Agent[]>(AGENTS);
   const [askSeen, setAskSeen] = useState(false);
   // The sidebar: shown, or hidden entirely (not the shell's icon rail). The shell's own toggle drives it.
@@ -151,6 +161,16 @@ export function DesktopApp() {
     return () => el.removeEventListener("click", click, true);
   }, [sideHidden]);
   const [toast, setToast] = useState<string | null>(null);
+  // The folded "Running now" icon shows how many lines of work run, like an inbox badge. The icon is the
+  // shell's own button, so the number goes on as an attribute that desktop.css draws
+  const runningCount = useRunningCount(sessions);
+  useEffect(() => {
+    const btn = win.current?.querySelector<HTMLElement>(".ui-as-panel-open");
+    if (!btn) return;
+    if (runningCount) btn.dataset.count = runningCount > 99 ? "99+" : String(runningCount);
+    else delete btn.dataset.count;
+    btn.setAttribute("aria-label", runningCount ? `Open running now, ${runningCount} tasks running` : "Open running now");
+  });
   const [, setTheme] = useState(themePreference);
 
   const setSaved = (next: SavedView[]) => {
@@ -166,6 +186,8 @@ export function DesktopApp() {
   const [past, setPast] = useState<Step[]>([]);
   const [future, setFuture] = useState<Step[]>([]);
   const show = (to: Route) => {
+    // Opening a session reads it: it drops out of "Unread"
+    if (to.page === "session") setSessions((all) => all.map((s) => (s.id === to.id && s.unread ? { ...s, unread: false } : s)));
     setRoute(to);
     document.querySelector(".flat-shell__content")?.scrollTo({ top: 0 });
   };
@@ -354,7 +376,7 @@ export function DesktopApp() {
         selected={route.id}
         // Picking a request isn't a step back/forward should retrace; it just updates the address
         select={(id) => setRoute({ page: "inbox", id })}
-        openSession={(id) => go({ page: "session", id })}
+        openSession={(id, from) => go({ page: "session", id, from })}
       />
     );
   else if (route.page === "session" && open)
@@ -366,7 +388,7 @@ export function DesktopApp() {
         update={update}
         notify={setToast}
         ask={inlineAsk}
-        request={<SessionRequest s={open} openInbox={(id) => go({ page: "inbox", id })} />}
+        request={<SessionRequest s={open} from={route.page === "session" ? route.from : undefined} openInbox={(id) => go({ page: "inbox", id })} />}
       />
     );
   else
@@ -435,6 +457,14 @@ export function DesktopApp() {
                 go({ page: "sessions" });
               }
             }}
+            // "Running now": the shell's panel right of the Orchestrator – full height, resizable, folds away
+            panel={
+              route.page === "orchestrator" ? (
+                <NowPanel sessions={sessions} filter={showQuery} openInbox={(id) => go({ page: "inbox", id })} />
+              ) : undefined
+            }
+            panelTitle="Running now"
+            panelWidth={{ default: 288, min: 240, max: 440 }}
             workspace="Acme"
             workspaceMeta="Connected"
             user={{ name: ME, email: ME_EMAIL, avatar: faceOf(ME) }}
@@ -443,13 +473,11 @@ export function DesktopApp() {
             sidebarContent={
               inSettings ? undefined : (
                 <Sidebar
-                  sessions={sessions}
                   saved={saved}
                   view={view}
                   route={route}
                   openView={openView}
                   showView={(v) => (setOpenView(v.name), setView(v), go({ page: "sessions" }))}
-                  showQuery={showQuery}
                   setSaved={setSaved}
                 />
               )
@@ -509,10 +537,11 @@ export function DesktopApp() {
                   ))}
                 </nav>
               ),
-              actions: (
+              // The Orchestrator is itself where you talk to agents: no Message button there (Khaliq, 16.12.)
+              actions: route.page === "orchestrator" ? undefined : (
                 <span className="o-head-actions">
-                  <button type="button" className="dk-tool" onClick={() => (setMsgDraft(""), setMessaging(open?.messages ? open.id : ""))}>
-                    <PenSquare size={14} aria-hidden="true" /> Message
+                  <button type="button" className="dk-tool" onClick={() => setStarting(true)}>
+                    <Plus size={14} aria-hidden="true" /> New session
                   </button>
                 </span>
               ),
@@ -524,6 +553,7 @@ export function DesktopApp() {
               {askSeen && (
                 <div className="dk-ask" hidden={route.page !== "orchestrator"}>
                   <AskPage data={data} go={askGo} carry={carry} />
+                  <OwnSuggestion ask={(question) => setCarry({ id: Date.now(), question })} />
                 </div>
               )}
               {page}
@@ -543,8 +573,19 @@ export function DesktopApp() {
           }}
         />
       )}
+      {starting && (
+        <NewSessionDialog
+          onClose={() => setStarting(false)}
+          onStart={(text) => {
+            setStarting(false);
+            setToast(text);
+          }}
+        />
+      )}
       <div className="dk-devbar">
-        <DataToggle />
+        <DemoToggle />
+        {/* Demo mode: Demo 1's beats in place of the data switch (the demo has its own data) */}
+        {desktopDemo() ? <ApprovalsDemo openInbox={(id) => go({ page: "inbox", id })} /> : <DataToggle />}
       </div>
       {toast && (
         <div className="dk-toast" role="status">
@@ -555,57 +596,26 @@ export function DesktopApp() {
   );
 }
 
-/** Below the pages: your machines (each a filter) and your saved views – both open the session list */
+/** Below the pages: your saved views, which open the session list. Your machines are a filter there now */
 function Sidebar({
-  sessions,
   saved,
   view,
   route,
   showView,
   openView,
-  showQuery,
   setSaved,
 }: {
-  sessions: DesktopSession[];
   saved: SavedView[];
   view: ViewState;
   route: Route;
   showView: (v: SavedView) => void;
   openView: string | null;
-  showQuery: (q: string) => void;
   setSaved: (v: SavedView[]) => void;
 }) {
-  const [openMachines, setOpenMachines] = useState(true);
   const [openViews, setOpenViews] = useState(true);
   const here = route.page === "sessions";
   return (
     <>
-      <div className="ui-as-side__group tm-nav">
-        <button type="button" className="ui-as-side__label tm-nav__label" aria-expanded={openMachines} onClick={() => setOpenMachines((o) => !o)}>
-          Your machines
-          {openMachines ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-        </button>
-        {openMachines &&
-          MACHINES.map((m) => {
-            const Icon = m.kind === "cloud" ? Cloud : m.kind === "desktop" ? Monitor : Laptop;
-            const q = `machine:${m.id}`;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                className="ui-as-side__item"
-                aria-current={here && view.query.trim() === q ? "page" : undefined}
-                onClick={() => showQuery(q)}
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span className="ui-as-side__text" title={m.name}>
-                  {m.name}
-                </span>
-                {m.here && <span className="dk-here">This Mac</span>}
-              </button>
-            );
-          })}
-      </div>
       <div className="ui-as-side__group tm-nav">
         <button type="button" className="ui-as-side__label tm-nav__label" aria-expanded={openViews} onClick={() => setOpenViews((o) => !o)}>
           Saved views
@@ -630,7 +640,7 @@ function Sidebar({
                 </button>
                 <DropdownMenu
                   align="start"
-                  title={v.name}
+                  aria-label={`${v.name} options`}
                   items={[
                     {
                       label: v.isDefault ? "Opens at start" : "Open at start",
@@ -668,9 +678,23 @@ function Sidebar({
 }
 
 /** Dev-only (stress tests): switch the whole prototype between demo and worst-case data; kept in the URL */
+/** Current = the prototype as reviewed; Demo = the same plus the demo week's demos (../demo.ts) */
+function DemoToggle() {
+  const on = desktopDemo();
+  return (
+    <div className="dk-datatoggle" role="radiogroup" aria-label="Prototype">
+      {([false, true] as const).map((d) => (
+        <button key={String(d)} type="button" role="radio" aria-checked={on === d} onClick={() => on !== d && setDesktopDemo(d)}>
+          {d ? "Demo" : "Current"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function DataToggle() {
   const LABEL = {
-    demo: "Demo data",
+    demo: "Sample data",
     worst: "Worst case",
     empty: "Empty",
     one: "One",
@@ -695,5 +719,41 @@ function DataToggle() {
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * Charts and KPIs are the web's manager view; the desktop is for people doing the work (call, 16.12.). So the
+ * Orchestrator's start page swaps the shared "What did the agents cost this week?" (desktop.css hides it) for a
+ * question about your own work, put in the same list. AskPage is shared with the web prototype and has no
+ * prop for its suggestions, so this row is portalled into its list and asks through `carry`, like the inline ask.
+ */
+function OwnSuggestion({ ask }: { ask: (question: string) => void }) {
+  const [list, setList] = useState<Element | null>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const root = anchor.current?.closest(".dk-ask");
+    if (!root) return;
+    const find = () => setList(root.querySelector(".ask-suggest"));
+    find();
+    // The list comes and goes with the conversation: watch for it
+    const watch = new MutationObserver(find);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, []);
+  const text = "What did my agents finish today?";
+  return (
+    <>
+      <span ref={anchor} hidden />
+      {list &&
+        createPortal(
+          <button type="button" className="ask-suggest__row dk-own-suggest" onClick={() => ask(text)}>
+            <CircleCheck size={16} aria-hidden="true" />
+            <span>{text}</span>
+            <SuggestGo size={14} aria-hidden="true" className="ask-suggest__go" />
+          </button>,
+          list,
+        )}
+    </>
   );
 }

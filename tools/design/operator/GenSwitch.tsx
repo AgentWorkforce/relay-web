@@ -1,14 +1,17 @@
 // The workbench's generation switch, bottom left: v1 is the prototype as Khaliq reviewed it on
 // 25 Nov 2026 and stays frozen; v2 is the iteration on his feedback; v3 adds the prospect report (1 Dec).
 // `?gen=1|2|3` in a link picks one and is remembered; without any, v2 opens.
+// Demo (?gen=demo, 17 Dec) is round 3 plus the five demos for the demo week, see ../demo.ts.
 import { useLayoutEffect, useState } from "react";
 
 const KEY = "agent-relay.workbench.gen";
-export type Gen = "1" | "2" | "3";
+export type Gen = "1" | "2" | "3" | "demo";
+const GENS: readonly Gen[] = ["1", "2", "3", "demo"];
+const isGen = (g: string | null): g is Gen => GENS.includes(g as Gen);
 
 export function currentGen(): Gen {
   const fromUrl = new URLSearchParams(location.search).get("gen");
-  if (fromUrl === "1" || fromUrl === "2" || fromUrl === "3") {
+  if (isGen(fromUrl)) {
     try {
       localStorage.setItem(KEY, fromUrl);
     } catch {
@@ -18,7 +21,7 @@ export function currentGen(): Gen {
   }
   try {
     const kept = localStorage.getItem(KEY);
-    if (kept === "1" || kept === "2" || kept === "3") return kept;
+    if (isGen(kept)) return kept;
   } catch {
     // Storage blocked – fall back to the newest
   }
@@ -36,6 +39,13 @@ function switchTo(gen: Gen) {
   if (gen !== "1") url.pathname = url.pathname.replace(/^\/dashboard\//, "/operator/");
   location.href = url.href;
 }
+
+const TITLE: Record<Gen, string> = {
+  "1": "Round 1: the whole design as reviewed on 25 Nov",
+  "2": "Round 2: the whole design as of 30 Nov",
+  "3": "Round 3: round 2 plus the prospect report – the current prototype",
+  demo: "Round 3 plus the five demos for the demo week",
+};
 
 /**
  * Sits at the bottom of the wide sidebar, in both generations – never over the page's content.
@@ -58,9 +68,9 @@ export function GenSwitch({ gen }: { gen: Gen }) {
   }, []);
   return (
     <nav className="gen-switch" aria-label="Design round" style={{ left, bottom: gen !== "1" ? 60 : 16 }}>
-      {(["1", "2", "3"] as const).map((g) => (
-        <button key={g} type="button" data-slot="gen-switch" aria-pressed={gen === g} title={g === "1" ? "The whole design as reviewed on 25 Nov" : g === "2" ? "The whole design as of 30 Nov" : "Round 2 plus the prospect report"} onClick={() => gen !== g && switchTo(g)}>
-          Round {g}
+      {GENS.map((g) => (
+        <button key={g} type="button" data-slot="gen-switch" aria-pressed={gen === g} title={TITLE[g]} onClick={() => gen !== g && switchTo(g)}>
+          {g === "demo" ? "Demo" : `R${g}`}
         </button>
       ))}
     </nav>

@@ -2,7 +2,7 @@
 // it – open it where it runs, take over or end an agent that was started for you, who can reach it
 // (messages, agent name) and who can see it (upload). A started agent gets a composer under its chat.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUp, Check, Copy, Globe, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, X } from "lucide-react";
+import { ArrowUp, Check, Copy, Globe, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Waypoints, X } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import type { Overview } from "../operator/model";
 import { HARNESS_LABELS } from "../operator/WeekPanel";
@@ -11,6 +11,8 @@ import { machineName, ME, STATUS_LABEL, UPLOAD_LABEL, type DesktopSession } from
 import { Confirm, Switch, UploadIcon } from "./parts";
 import { PanelResizer } from "../operator2/PanelResizer";
 import { SidebarLeftIcon } from "../../../src/shell/shell-icons";
+import { desktopDemo } from "../demo";
+import { COST_AGENT, SESSION_COST } from "./demos/cost-data";
 
 type Sent = { text: string; at: number };
 
@@ -39,6 +41,19 @@ export function SessionView({
   const [name, setName] = useState(s.agentName);
   const [sent, setSent] = useState<Sent[]>([]);
   const end = useRef<HTMLDivElement>(null);
+  // The Orchestrator: one button and ⌘J open its ask line at the top of the chat – the chat keeps one field, its own
+  const [asking, setAsking] = useState(false);
+  const chat = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") (e.preventDefault(), setAsking((a) => !a));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (asking) chat.current?.querySelector<HTMLInputElement>(".dk-inask__field")?.focus();
+  }, [asking]);
   useEffect(() => { setName(s.agentName); }, [s.agentName]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [sent.length]);
 
@@ -90,9 +105,21 @@ export function SessionView({
               <Globe size={14} aria-hidden="true" /> View on web
             </button>
           )}
+          {ask && (
+            <button
+              type="button"
+              className="dk-tool dk-tool--icon"
+              aria-label="Ask the Orchestrator about this session"
+              title="Ask the Orchestrator ⌘J"
+              aria-pressed={asking}
+              onClick={() => setAsking((a) => !a)}
+            >
+              <Waypoints size={16} />
+            </button>
+          )}
           <DropdownMenu
             align="end"
-            title="More"
+            aria-label="More actions"
             items={[
               ...(mine ? [{ label: "View on web", icon: <Globe size={14} />, onSelect: () => notify("Opened in Agent Relay on the web") }] : []),
               { label: "Refresh transcript", icon: <RefreshCw size={14} />, onSelect: () => notify("Transcript refreshed") },
@@ -125,6 +152,17 @@ export function SessionView({
             {/* Where it runs is the button above; the model only on hover */}
             <dt>Agent</dt>
             <dd title={s.model}>{HARNESS_LABELS[s.harness] ?? s.harness}</dd>
+            {/* Demo 2, beat 6: what this session cost – one quiet line, the model named here */}
+            {desktopDemo() && s.agentName === COST_AGENT && (
+              <>
+                <dt>Cost</dt>
+                <dd className="o2-num dk-props__num">{SESSION_COST.cost}</dd>
+                <dt>Tokens</dt>
+                <dd className="o2-num dk-props__num">{SESSION_COST.tokens}</dd>
+                <dt>Model</dt>
+                <dd>{SESSION_COST.model}</dd>
+              </>
+            )}
             <dt>{mine ? "Machine" : "Person"}</dt>
             <dd title={mine ? machineName(String(s.machine)) : s.owner}>{mine ? machineName(String(s.machine)) : s.owner}</dd>
             {/* The folder names the project already; without one (a teammate's session) the project stands in */}
@@ -199,7 +237,15 @@ export function SessionView({
       </aside>
       {panel.open && <PanelResizer value={panel.width} min={DETAILS.min} max={DETAILS.max} initial={DETAILS.default} onChange={panel.setWidth} label="Resize session details" />}
 
-      <div className="dk-session__chat">
+      <div className="dk-session__chat" ref={chat}>
+        {asking && (
+          <div
+            className="dk-session__ask"
+            onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLInputElement).value && setAsking(false)}
+          >
+            {ask}
+          </div>
+        )}
         {request}
         <button
           type="button"
@@ -212,7 +258,6 @@ export function SessionView({
         >
           <SidebarLeftIcon size={16} aria-hidden="true" />
         </button>
-        {ask}
         <SessionChat data={data} id={s.id} />
         {sent.length > 0 && (
           <ol className="v2c-thread dk-sent">
