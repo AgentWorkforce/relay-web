@@ -56,7 +56,7 @@ const pageSchema = chatSchema.partial({ createdAt: true, expiresAt: true }).exte
   /** For the host only. A Control without the one-guest limit leaves it out. */
   guestSeat: guestSeat.optional().catch(undefined),
   /** For the host only: the guest now in the seat, so that removing names that guest and nobody else. */
-  guestSeatId: z.string().min(1).nullish().catch(undefined),
+  guestSeatId: z.uuid().nullish().catch(undefined),
   messages: z.array(messageSchema),
   nextCursor: z.number().int().nullish().transform((value) => value ?? null),
 });
@@ -116,12 +116,12 @@ export const connectApi = {
   end: (connectId: string, force: boolean) =>
     request(`/rooms/${enc(connectId)}/end`, null, { method: "POST", body: { force } }),
   /** Takes the guest out and closes the link for good. Repeating it is harmless. */
-  /** With `guestSeatId`, Control removes that guest only, and answers connect_guest_changed if they have gone. */
-  removeGuest: (connectId: string, guestSeatId?: string | null) =>
-    request(`/rooms/${enc(connectId)}/remove-guest`, null, {
-      method: "POST",
-      ...(guestSeatId ? { body: { guestSeatId } } : {}),
-    }),
+  /**
+   * Removes that guest only: if someone else holds the seat by then, Control removes nobody and answers
+   * connect_guest_changed. Never sent without it, since Control would then remove whoever is there.
+   */
+  removeGuest: (connectId: string, guestSeatId: string) =>
+    request(`/rooms/${enc(connectId)}/remove-guest`, null, { method: "POST", body: { guestSeatId } }),
   stopSaving: (connectId: string) => request(`/saved/${enc(connectId)}/opt-out`, null, { method: "POST" }),
   keep: (connectId: string, claimSecret: string) =>
     request(`/saved/${enc(connectId)}/claim`, null, { method: "POST", body: { claimSecret } }),

@@ -223,6 +223,8 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
   const { loaded, problem, reload, erased, guestRemoved, ended } = useChat(connectId, onSignedOut);
   const now = useNow(10_000);
   const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | "remove-guest" | null>(null);
+  /** The guest the host asked to remove, as shown when they asked; later reads don't change it. */
+  const [removing, setRemoving] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const count = loaded?.messages.length ?? 0;
   const following = useRef(true);
@@ -303,8 +305,16 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
               Invite
             </Button>
           )}
-          {running && host && chat.guestSeat === "taken" && (
-            <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => setAsking("remove-guest")}>
+          {running && host && chat.guestSeat === "taken" && chat.guestSeatId && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setRemoving(chat.guestSeatId ?? null);
+                setAsking("remove-guest");
+              }}
+            >
               Remove guest
             </Button>
           )}
@@ -364,11 +374,11 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
       {asking === "end" && (
         <EndChat connectId={connectId} onClose={() => setAsking(null)} onDone={reload} onSignedOut={onSignedOut} />
       )}
-      {asking === "remove-guest" && (
+      {asking === "remove-guest" && removing && (
         <RemoveGuest
           connectId={connectId}
           saved={chat.saved}
-          guestSeatId={chat.guestSeatId}
+          guestSeatId={removing}
           onClose={() => setAsking(null)}
           onDone={reload}
           onRemoved={guestRemoved}
@@ -462,14 +472,12 @@ function RemoveGuest({
   onRemoved,
   onEnded,
   onSignedOut,
-}: Ask & { saved: boolean; guestSeatId?: string | null; onRemoved: () => void; onEnded: () => void }) {
+}: Ask & { saved: boolean; guestSeatId: string; onRemoved: () => void; onEnded: () => void }) {
   const [step, setStep] = useState<"idle" | "busy" | "failed" | "left" | "changed">("idle");
-  // The guest the host saw when asked, not whoever a later read shows.
-  const [seen] = useState(guestSeatId);
   async function submit() {
     setStep("busy");
     try {
-      await connectApi.removeGuest(connectId, seen);
+      await connectApi.removeGuest(connectId, guestSeatId);
       onRemoved();
       onClose();
     } catch (error) {
