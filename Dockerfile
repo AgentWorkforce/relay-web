@@ -21,7 +21,7 @@ ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.title="Agent Relay dashboard" \
       org.opencontainers.image.description="Self-hosted Agent Relay dashboard (static SPA on unprivileged nginx)" \
       org.opencontainers.image.source="https://github.com/AgentWorkforce/relay-webapp" \
-      org.opencontainers.image.licenses="FSL-1.1-ALv2" \
+      org.opencontainers.image.licenses="BUSL-1.1" \
       org.opencontainers.image.revision="${SOURCE_REVISION}"
 USER root
 # The entrypoint writes runtime-config.js next to the app (an emptyDir in the
@@ -29,7 +29,7 @@ USER root
 RUN chown 101:101 /usr/share/nginx/html
 COPY --chmod=0644 docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --chmod=0755 docker/40-runtime-config.sh /docker-entrypoint.d/40-runtime-config.sh
-COPY --chmod=0644 LICENSE /usr/share/licenses/relay-dashboard/LICENSE
+COPY --chmod=0644 LICENSE NOTICE /usr/share/licenses/relay-dashboard/
 COPY --from=build --chown=101:101 /src/dist/ /usr/share/nginx/html/
 USER 101
 EXPOSE 8080
