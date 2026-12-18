@@ -1199,9 +1199,11 @@ function SessionList({
                       // A search or filter found nothing; it is not a first run.
                       <div className="flex flex-col items-center gap-3">
                         <p>
-                          {!rows.length && filters.agent && parseSessionQuery(liveQuery).filters.every((filter) => filter.field === "agent")
+                          {!cursor && !rows.length && filters.agent && parseSessionQuery(liveQuery).filters.every((filter) => filter.field === "agent")
                             ? `No sessions found for @${filters.agent}.`
-                            : "No sessions match this search."}
+                            : cursor
+                              ? "No matching sessions in the loaded results. Load older sessions to keep searching."
+                              : "No sessions match this search."}
                         </p>
                         {liveQuery.trim() && (
                           <Button variant="outline" size="sm" onClick={() => onQuery("")}>
@@ -1211,10 +1213,9 @@ function SessionList({
                       </div>
                     ) : (
                       <div className="flex flex-col items-center gap-4">
-                        <p>
-                          No sessions yet. Connect your computer to start
-                          syncing.
-                        </p>
+                        <p>{cursor
+                          ? "No sessions in this page. Load older sessions to continue."
+                          : "No sessions yet. Connect your computer to start syncing."}</p>
                       </div>
                     )}
                   </td>

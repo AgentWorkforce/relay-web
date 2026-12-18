@@ -139,6 +139,16 @@ it("shortens project paths and remotes, keeping the full value for tooltips", ()
   });
 });
 
+it.each([
+  "ssh://git@github.com/AgentWorkforce/cloud.git",
+  "ssh://git@github.com:2222/AgentWorkforce/cloud.git",
+  "ssh://github.com/AgentWorkforce/cloud.git",
+])("labels an SSH repository as owner/repo: %s", repoUrl => {
+  const row = sessionRow({ sessionId: "s", source: "codex", catalog: { repoUrl } });
+  expect(projectLabel(row)).toEqual({ name: "AgentWorkforce/cloud", detail: repoUrl });
+  expect(sessionTitle(row)).toBe("AgentWorkforce/cloud · s");
+});
+
 it("colors harnesses with brand.css tokens", async () => {
   const { toolColor } = await import("./data");
   expect(toolColor("claude-terminal")).toBe("var(--harness-claude)");
