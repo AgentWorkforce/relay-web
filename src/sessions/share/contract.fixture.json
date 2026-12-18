@@ -35,11 +35,13 @@
     "properties": {
      "sessionId": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 512
      },
      "source": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 64
      },
      "expiresInDays": {
       "type": "integer",
@@ -49,7 +51,7 @@
      },
      "preview": {
       "type": "boolean",
-      "default": true
+      "default": false
      }
     }
    },
@@ -170,6 +172,7 @@
     "expiresAt",
     "revokedAt",
     "status",
+    "preview",
     "openCount",
     "lastOpenedAt",
     "savedBy"
@@ -244,7 +247,8 @@
         "format": "date-time"
        }
       }
-     }
+     },
+     "maxItems": 100
     },
     "preview": {
      "type": "boolean"
