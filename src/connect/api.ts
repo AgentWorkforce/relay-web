@@ -55,6 +55,8 @@ const pageSchema = chatSchema.partial({ createdAt: true, expiresAt: true }).exte
   participants: z.array(participantSchema).optional(),
   /** For the host only. A Control without the one-guest limit leaves it out. */
   guestSeat: guestSeat.optional().catch(undefined),
+  /** For the host only: the guest now in the seat, so that removing names that guest and nobody else. */
+  guestSeatId: z.string().min(1).nullish().catch(undefined),
   messages: z.array(messageSchema),
   nextCursor: z.number().int().nullish().transform((value) => value ?? null),
 });
@@ -114,7 +116,12 @@ export const connectApi = {
   end: (connectId: string, force: boolean) =>
     request(`/rooms/${enc(connectId)}/end`, null, { method: "POST", body: { force } }),
   /** Takes the guest out and closes the link for good. Repeating it is harmless. */
-  removeGuest: (connectId: string) => request(`/rooms/${enc(connectId)}/remove-guest`, null, { method: "POST" }),
+  /** With `guestSeatId`, Control removes that guest only, and answers connect_guest_changed if they have gone. */
+  removeGuest: (connectId: string, guestSeatId?: string | null) =>
+    request(`/rooms/${enc(connectId)}/remove-guest`, null, {
+      method: "POST",
+      ...(guestSeatId ? { body: { guestSeatId } } : {}),
+    }),
   stopSaving: (connectId: string) => request(`/saved/${enc(connectId)}/opt-out`, null, { method: "POST" }),
   keep: (connectId: string, claimSecret: string) =>
     request(`/saved/${enc(connectId)}/claim`, null, { method: "POST", body: { claimSecret } }),
@@ -136,6 +143,7 @@ export function unreadCount(error: unknown): number | null {
 
 /** The guest left by themselves before the host could remove them. */
 export const isOver = (error: unknown) => error instanceof ApiError && error.status === 410;
+export const isGuestChanged = (error: unknown) => error instanceof ApiError && error.code === "connect_guest_changed";
 export const isNoGuest = (error: unknown) => error instanceof ApiError && error.code === "connect_no_guest";
 
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;

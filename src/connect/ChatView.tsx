@@ -16,7 +16,7 @@ import {
   Skeleton,
 } from "../shell/ui";
 import { WorkspaceViewSlot } from "../shell/view-slots";
-import { chatState, connectApi, inviteLink, isGone, isNoGuest, isOver, unreadCount, type ChatMessage, type ChatPage } from "./api";
+import { chatState, connectApi, inviteLink, isGone, isGuestChanged, isNoGuest, isOver, unreadCount, type ChatMessage, type ChatPage } from "./api";
 import { Invite } from "./Invite";
 import { ownAgentJoined } from "./own-agent";
 import { dropKeepSecret, keepSecret, watchKeepSecret } from "./route";
@@ -56,6 +56,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
           chat: {
             ...value.chat,
             guestSeat: "closed",
+            guestSeatId: null,
             participants: value.chat.participants?.map((person) =>
               person.side === "guest" && !person.leftAt ? { ...person, leftAt: now } : person,
             ),
@@ -367,6 +368,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
         <RemoveGuest
           connectId={connectId}
           saved={chat.saved}
+          guestSeatId={chat.guestSeatId}
           onClose={() => setAsking(null)}
           onDone={reload}
           onRemoved={guestRemoved}
@@ -454,28 +456,48 @@ function EndChat({ connectId, onClose, onDone, onSignedOut }: Ask) {
 function RemoveGuest({
   connectId,
   saved,
+  guestSeatId,
   onClose,
   onDone,
   onRemoved,
   onEnded,
   onSignedOut,
-}: Ask & { saved: boolean; onRemoved: () => void; onEnded: () => void }) {
-  const [step, setStep] = useState<"idle" | "busy" | "failed" | "left">("idle");
+}: Ask & { saved: boolean; guestSeatId?: string | null; onRemoved: () => void; onEnded: () => void }) {
+  const [step, setStep] = useState<"idle" | "busy" | "failed" | "left" | "changed">("idle");
+  // The guest the host saw when asked, not whoever a later read shows.
+  const [seen] = useState(guestSeatId);
   async function submit() {
     setStep("busy");
     try {
-      await connectApi.removeGuest(connectId);
+      await connectApi.removeGuest(connectId, seen);
       onRemoved();
       onClose();
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
       // The chat ended meanwhile: the page shows that once read again.
       if (isOver(error)) return void (onEnded(), onClose());
+      if (isGuestChanged(error)) return void (onDone(), setStep("changed"));
       if (!isNoGuest(error)) return setStep("failed");
       onDone();
       setStep("left");
     }
   }
+  if (step === "changed")
+    return (
+      <Dialog title="Someone else is the guest now" onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <p className="leading-6">
+            The guest you meant left, and another one joined with the link. Nobody was removed, and the link still
+            works. Check who is in the chat now, then remove the guest again if you mean them.
+          </p>
+          <div className="flex justify-end">
+            <Button autoFocus size="sm" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    );
   if (step === "left")
     return (
       <Dialog title="The guest has already left" onClose={onClose}>

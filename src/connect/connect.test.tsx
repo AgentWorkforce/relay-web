@@ -463,6 +463,31 @@ describe("removing the guest", () => {
     expect(screen.queryByLabelText("Link for the other person")).toBeNull();
     expect(screen.queryByRole("button", { name: /Copy (link|message for their)/ })).toBeNull();
   });
+  it("names the guest the host saw, even when another one joins while the dialog is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let seatId = "seat-1";
+    answer = ({ method, body }) => {
+      if (method === "POST") {
+        return (body as { guestSeatId?: string }).guestSeatId === seatId
+          ? { body: { guestSeat: "closed" } }
+          : { status: 409, body: { error: "connect_guest_changed" } };
+      }
+      return { body: chat({ guestSeat: "taken", guestSeatId: seatId, participants: [guest], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    const dialog = await ask();
+    seatId = "seat-2";
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    fireEvent.click(dialog.getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText(/another one joined with the link. Nobody was removed/)).toBeTruthy();
+    expect(posts().map((call) => call.body)).toEqual([{ guestSeatId: "seat-1" }]);
+    expect(screen.queryByText("Guest removed, link closed")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText("Guest removed, link closed")).toBeTruthy();
+    expect(posts().map((call) => call.body)).toEqual([{ guestSeatId: "seat-1" }, { guestSeatId: "seat-2" }]);
+  });
   it("says that the link still works when the guest had left already", async () => {
     let seat = "taken";
     answer = ({ method }) => {
