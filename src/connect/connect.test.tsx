@@ -486,6 +486,19 @@ describe("removing the guest", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Remove guest" })).toBeNull());
     expect(screen.queryByText("Guest removed, link closed")).toBeNull();
   });
+  it("shows the end at once when the chat ended before the guest was removed, even when the next reads fail", async () => {
+    let over = false;
+    answer = ({ method }) => {
+      if (method === "POST") { over = true; return { status: 410, body: { error: "connect_room_ended" } }; }
+      return over ? { status: 503 } : { body: chat({ guestSeat: "taken", participants: [guest], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("Running")).toBeNull();
+    for (const name of ["Remove guest", "Invite", "End chat"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.getByText("Hello")).toBeTruthy();
+  });
   it("claims nothing when the answer is lost, and can be tried again", async () => {
     answer = ({ method }) => (method === "POST" ? { status: 503 } : { body: chat({ guestSeat: "taken" }) });
     render(<ConnectPage connectId={ID} />);

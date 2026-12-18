@@ -64,6 +64,18 @@ function useChat(connectId: string, onSignedOut: () => void) {
     );
     reload();
   }, [reload]);
+  /** Control has said the chat is over: it shows as ended now, whatever the next read brings. */
+  const ended = useCallback(() => {
+    reading.current?.abort();
+    setLoaded(
+      (value) =>
+        value && {
+          ...value,
+          chat: { ...value.chat, state: "ended", endedAt: value.chat.endedAt ?? new Date().toISOString() },
+        },
+    );
+    reload();
+  }, [reload]);
   const over = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -110,7 +122,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
       clearTimeout(timer);
     };
   }, [connectId, round, onSignedOut]);
-  return { loaded, problem, reload, erased, guestRemoved };
+  return { loaded, problem, reload, erased, guestRemoved, ended };
 }
 
 export function ChatView({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
@@ -207,7 +219,7 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
-  const { loaded, problem, reload, erased, guestRemoved } = useChat(connectId, onSignedOut);
+  const { loaded, problem, reload, erased, guestRemoved, ended } = useChat(connectId, onSignedOut);
   const now = useNow(10_000);
   const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | "remove-guest" | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -358,6 +370,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
           onClose={() => setAsking(null)}
           onDone={reload}
           onRemoved={guestRemoved}
+          onEnded={ended}
           onSignedOut={onSignedOut}
         />
       )}
@@ -444,8 +457,9 @@ function RemoveGuest({
   onClose,
   onDone,
   onRemoved,
+  onEnded,
   onSignedOut,
-}: Ask & { saved: boolean; onRemoved: () => void }) {
+}: Ask & { saved: boolean; onRemoved: () => void; onEnded: () => void }) {
   const [step, setStep] = useState<"idle" | "busy" | "failed" | "left">("idle");
   async function submit() {
     setStep("busy");
@@ -456,7 +470,7 @@ function RemoveGuest({
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
       // The chat ended meanwhile: the page shows that once read again.
-      if (isOver(error)) return void (onDone(), onClose());
+      if (isOver(error)) return void (onEnded(), onClose());
       if (!isNoGuest(error)) return setStep("failed");
       onDone();
       setStep("left");
