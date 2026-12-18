@@ -416,6 +416,161 @@ describe("who gets which seat", () => {
   });
 });
 
+describe("removing the guest", () => {
+  const REMOVE = `/cloud/api/v1/connect/rooms/${ID}/remove-guest`;
+  const SEAT = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const OTHER = "ffffffff-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const guest = { name: "bo-agent", role: "guest", side: "guest", joinedAt: "2026-12-17T10:00:00.000Z" };
+  const posts = () => calls.filter((call) => call.method === "POST");
+  const ask = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Remove guest" }));
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("says what it does first, then removes the guest and takes the link away", async () => {
+    let seat = "taken";
+    answer = ({ method }) => {
+      if (method === "POST") { seat = "closed"; return { body: { guestSeat: seat } }; }
+      return { body: chat({ guestSeat: seat, guestSeatId: seat === "taken" ? SEAT : null, participants: seat === "taken" ? [guest] : [], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    const dialog = await ask();
+    expect(screen.getByRole("dialog").textContent).toContain("The link is closed for good");
+    expect(screen.getByRole("dialog").textContent).toContain("can erase it for everyone");
+    expect(posts()).toEqual([]);
+    fireEvent.click(dialog.getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText("Guest removed, link closed")).toBeTruthy();
+    expect(posts().map((call) => [call.url, call.body])).toEqual([[REMOVE, { guestSeatId: SEAT }]]);
+    expect(screen.queryByRole("button", { name: "Remove guest" })).toBeNull();
+    expect(screen.getByText("Hello")).toBeTruthy();
+    fireEvent.click(button("Invite"));
+    expect(screen.getByText(/link is closed for good. To invite someone else/)).toBeTruthy();
+    expect(screen.queryByLabelText("Link for the other person")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Copy (link|message for their)/ })).toBeNull();
+    expect(button("Create a new message")).toBeTruthy();
+  });
+  it("takes the link away once removing is confirmed, even when the next reads fail", async () => {
+    let removed = false;
+    answer = ({ method }) => {
+      if (method === "POST") { removed = true; return { body: { guestSeat: "closed" } }; }
+      return removed ? { status: 503 } : { body: chat({ guestSeat: "taken", guestSeatId: SEAT, participants: [guest], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText("Guest removed, link closed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove guest" })).toBeNull();
+    expect(screen.queryByText(/bo-agent/)).toBeNull();
+    expect(screen.getByText("Hello")).toBeTruthy();
+    fireEvent.click(button("Invite"));
+    expect(screen.queryByLabelText("Link for the other person")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Copy (link|message for their)/ })).toBeNull();
+  });
+  it("names the guest the host saw, even when another one joins while the dialog is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let seatId = SEAT;
+    answer = ({ method, body }) => {
+      if (method === "POST") {
+        return (body as { guestSeatId?: string }).guestSeatId === seatId
+          ? { body: { guestSeat: "closed" } }
+          : { status: 409, body: { error: "connect_guest_changed" } };
+      }
+      return { body: chat({ guestSeat: "taken", guestSeatId: seatId, participants: [guest], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    const dialog = await ask();
+    seatId = OTHER;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    fireEvent.click(dialog.getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText(/another one joined with the link. Nobody was removed/)).toBeTruthy();
+    expect(posts().map((call) => call.body)).toEqual([{ guestSeatId: SEAT }]);
+    expect(screen.queryByText("Guest removed, link closed")).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText("Guest removed, link closed")).toBeTruthy();
+    expect(posts().map((call) => call.body)).toEqual([{ guestSeatId: SEAT }, { guestSeatId: OTHER }]);
+  });
+  it("says that the link still works when the guest had left already", async () => {
+    let seat = "taken";
+    answer = ({ method }) => {
+      if (method === "POST") { seat = "open"; return { status: 409, body: { error: "connect_no_guest" } }; }
+      return { body: chat({ guestSeat: seat, guestSeatId: seat === "taken" ? SEAT : null }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    expect(await screen.findByText(/Nobody was removed, and the link still works/)).toBeTruthy();
+    expect(screen.queryByText("Guest removed, link closed")).toBeNull();
+  });
+  it("shows the end when the chat ended before the guest was removed", async () => {
+    let over = false;
+    answer = ({ method }) => {
+      if (method === "POST") { over = true; return { status: 410, body: { error: "connect_room_ended" } }; }
+      return { body: chat(over ? { state: "ended", endedAt: "2026-12-17T11:00:00.000Z", guestSeat: "taken", guestSeatId: SEAT } : { guestSeat: "taken", guestSeatId: SEAT }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove guest" })).toBeNull());
+    expect(screen.queryByText("Guest removed, link closed")).toBeNull();
+  });
+  it("shows the end at once when the chat ended before the guest was removed, even when the next reads fail", async () => {
+    let over = false;
+    answer = ({ method }) => {
+      if (method === "POST") { over = true; return { status: 410, body: { error: "connect_room_ended" } }; }
+      return over ? { status: 503 } : { body: chat({ guestSeat: "taken", guestSeatId: SEAT, participants: [guest], messages: [message(1, "Hello")] }) };
+    };
+    render(<ConnectPage connectId={ID} />);
+    fireEvent.click((await ask()).getByRole("button", { name: "Remove guest" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("Running")).toBeNull();
+    for (const name of ["Remove guest", "Invite", "End chat"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.getByText("Hello")).toBeTruthy();
+  });
+  it("claims nothing when the answer is lost, and can be tried again", async () => {
+    answer = ({ method }) => (method === "POST" ? { status: 503 } : { body: chat({ guestSeat: "taken", guestSeatId: SEAT }) });
+    render(<ConnectPage connectId={ID} />);
+    const dialog = await ask();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove guest" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("Couldn’t confirm");
+    fireEvent.click(dialog.getByRole("button", { name: "Remove guest" }));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+  });
+  it("is not offered to a guest, without a guest, after the end, or by an older Control", async () => {
+    for (const extra of [
+      { guestSeat: "taken", guestSeatId: SEAT, role: "guest" },
+      { guestSeat: "open" },
+      { guestSeat: "closed" },
+      { guestSeat: "taken", guestSeatId: SEAT, state: "ended", endedAt: "2026-12-17T11:00:00.000Z" },
+      { guestSeat: "something-new" },
+      {},
+      // Without the guest's seat a removal can't name them, so none is offered.
+      { guestSeat: "taken" },
+      { guestSeat: "taken", guestSeatId: null },
+      { guestSeat: "taken", guestSeatId: "not-a-seat" },
+    ]) {
+      answer = () => ({ body: chat({ ...extra, messages: [message(1, "Hello")] }) });
+      render(<ConnectPage connectId={ID} />);
+      await screen.findByText("Hello");
+      expect(screen.queryByRole("button", { name: "Remove guest" })).toBeNull();
+      cleanup();
+    }
+    expect(posts()).toEqual([]);
+  });
+  it("says in the invitation whether the seat is taken", async () => {
+    answer = () => ({ body: chat({ guestSeat: "taken", guestSeatId: SEAT, messages: [message(1, "Hello")] }) });
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Hello");
+    fireEvent.click(button("Invite"));
+    expect(screen.getByText(/lets nobody else in now. If the guest leaves, it works again/)).toBeTruthy();
+    cleanup();
+    answer = () => ({ body: chat({ guestSeat: "open", messages: [message(1, "Hello")] }) });
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Hello");
+    fireEvent.click(button("Invite"));
+    expect(screen.getByText(/Whoever uses this link first gets the guest seat/)).toBeTruthy();
+  });
+});
+
 describe("the list and a new link", () => {
   const ended = (n: number) => ({ ...chat({ state: "ended", endedAt: "2026-12-17T11:00:00.000Z", task: `Task ${n}` }), connectId: ID.replace("1", String(n)) });
   it("takes a chat the other side erased off every page shown", async () => {

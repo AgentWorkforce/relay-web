@@ -16,7 +16,7 @@ import {
   Skeleton,
 } from "../shell/ui";
 import { WorkspaceViewSlot } from "../shell/view-slots";
-import { chatState, connectApi, inviteLink, isGone, unreadCount, type ChatMessage, type ChatPage } from "./api";
+import { chatState, connectApi, inviteLink, isGone, isGuestChanged, isNoGuest, isOver, unreadCount, type ChatMessage, type ChatPage } from "./api";
 import { Invite } from "./Invite";
 import { ownAgentJoined } from "./own-agent";
 import { dropKeepSecret, keepSecret, watchKeepSecret } from "./route";
@@ -43,6 +43,38 @@ function useChat(connectId: string, onSignedOut: () => void) {
     reading.current?.abort();
     messages.current = [];
     setLoaded((value) => value && { chat: { ...value.chat, task: "", saved: false }, messages: [] });
+    reload();
+  }, [reload]);
+  /** Control has confirmed it: the link is closed now, whatever the next read brings. */
+  const guestRemoved = useCallback(() => {
+    reading.current?.abort();
+    const now = new Date().toISOString();
+    setLoaded(
+      (value) =>
+        value && {
+          ...value,
+          chat: {
+            ...value.chat,
+            guestSeat: "closed",
+            guestSeatId: null,
+            participants: value.chat.participants?.map((person) =>
+              person.side === "guest" && !person.leftAt ? { ...person, leftAt: now } : person,
+            ),
+          },
+        },
+    );
+    reload();
+  }, [reload]);
+  /** Control has said the chat is over: it shows as ended now, whatever the next read brings. */
+  const ended = useCallback(() => {
+    reading.current?.abort();
+    setLoaded(
+      (value) =>
+        value && {
+          ...value,
+          chat: { ...value.chat, state: "ended", endedAt: value.chat.endedAt ?? new Date().toISOString() },
+        },
+    );
     reload();
   }, [reload]);
   const over = useRef(false);
@@ -91,7 +123,7 @@ function useChat(connectId: string, onSignedOut: () => void) {
       clearTimeout(timer);
     };
   }, [connectId, round, onSignedOut]);
-  return { loaded, problem, reload, erased };
+  return { loaded, problem, reload, erased, guestRemoved, ended };
 }
 
 export function ChatView({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
@@ -188,9 +220,11 @@ function Notice({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () => void }) {
-  const { loaded, problem, reload, erased } = useChat(connectId, onSignedOut);
+  const { loaded, problem, reload, erased, guestRemoved, ended } = useChat(connectId, onSignedOut);
   const now = useNow(10_000);
-  const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | null>(null);
+  const [asking, setAsking] = useState<"end" | "stop-saving" | "invite" | "remove-guest" | null>(null);
+  /** The guest the host asked to remove, as shown when they asked; later reads don't change it. */
+  const [removing, setRemoving] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const count = loaded?.messages.length ?? 0;
   const following = useRef(true);
@@ -243,6 +277,7 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
     <Invite
       connectId={connectId}
       link={chat.link ?? inviteLink(connectId)}
+      guestSeat={chat.guestSeat}
       ownAgentPresent={agents.some((person) => person.side === "host")}
       autoFocus={focus}
       onSignedOut={onSignedOut}
@@ -261,12 +296,26 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
             </span>
             {running && chat.expiresAt && <span>{timeLeft(chat.expiresAt, now)}</span>}
             {agents.length > 0 && <span>In the chat: {agents.map(({ name, side }) => (side ? `${name} (${whose(side)})` : name)).join(", ")}</span>}
+            {running && host && chat.guestSeat === "closed" && <span>Guest removed, link closed</span>}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
           {running && host && (
             <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={() => setAsking("invite")}>
               Invite
+            </Button>
+          )}
+          {running && host && chat.guestSeat === "taken" && chat.guestSeatId && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setRemoving(chat.guestSeatId ?? null);
+                setAsking("remove-guest");
+              }}
+            >
+              Remove guest
             </Button>
           )}
           {chat.saved && (
@@ -324,6 +373,18 @@ function Chat({ connectId, onSignedOut }: { connectId: string; onSignedOut: () =
       )}
       {asking === "end" && (
         <EndChat connectId={connectId} onClose={() => setAsking(null)} onDone={reload} onSignedOut={onSignedOut} />
+      )}
+      {asking === "remove-guest" && removing && (
+        <RemoveGuest
+          connectId={connectId}
+          saved={chat.saved}
+          guestSeatId={removing}
+          onClose={() => setAsking(null)}
+          onDone={reload}
+          onRemoved={guestRemoved}
+          onEnded={ended}
+          onSignedOut={onSignedOut}
+        />
       )}
       {asking === "stop-saving" && (
         <StopSaving
@@ -395,6 +456,92 @@ function EndChat({ connectId, onClose, onDone, onSignedOut }: Ask) {
           </Button>
           <Button autoFocus size="sm" disabled={step === "busy"} onClick={() => void submit()}>
             {step === "busy" ? "Ending…" : unread === null ? "End chat" : "End anyway"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function RemoveGuest({
+  connectId,
+  saved,
+  guestSeatId,
+  onClose,
+  onDone,
+  onRemoved,
+  onEnded,
+  onSignedOut,
+}: Ask & { saved: boolean; guestSeatId: string; onRemoved: () => void; onEnded: () => void }) {
+  const [step, setStep] = useState<"idle" | "busy" | "failed" | "left" | "changed">("idle");
+  async function submit() {
+    setStep("busy");
+    try {
+      await connectApi.removeGuest(connectId, guestSeatId);
+      onRemoved();
+      onClose();
+    } catch (error) {
+      if (error instanceof SignedOut) return onSignedOut();
+      // The chat ended meanwhile: the page shows that once read again.
+      if (isOver(error)) return void (onEnded(), onClose());
+      if (isGuestChanged(error)) return void (onDone(), setStep("changed"));
+      if (!isNoGuest(error)) return setStep("failed");
+      onDone();
+      setStep("left");
+    }
+  }
+  if (step === "changed")
+    return (
+      <Dialog title="Someone else is the guest now" onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <p className="leading-6">
+            The guest you meant left, and another one joined with the link. Nobody was removed, and the link still
+            works. Check who is in the chat now, then remove the guest again if you mean them.
+          </p>
+          <div className="flex justify-end">
+            <Button autoFocus size="sm" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  if (step === "left")
+    return (
+      <Dialog title="The guest has already left" onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <p className="leading-6">
+            Nobody was removed, and the link still works: whoever uses it next gets the guest seat. To keep everyone
+            out, end the chat.
+          </p>
+          <div className="flex justify-end">
+            <Button autoFocus size="sm" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  return (
+    <Dialog title="Remove the guest?" busy={step === "busy"} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <p className="leading-6">
+          The guest’s agent can’t read or write here any more. <strong>The link is closed for good</strong>, so the
+          guest can’t come back and nobody else can join with it. This can’t be undone.
+        </p>
+        {saved && (
+          <p className="leading-6 text-muted-foreground">
+            What was written so far stays. A guest who kept the chat can still read that part, and can erase it for
+            everyone.
+          </p>
+        )}
+        {step === "failed" && <p role="alert">Couldn’t confirm that the guest was removed. Please try again.</p>}
+        <div className="flex justify-end gap-2">
+          <Button autoFocus variant="ghost" size="sm" disabled={step === "busy"} onClick={onClose}>
+            Keep the guest
+          </Button>
+          <Button variant="destructive" size="sm" disabled={step === "busy"} onClick={() => void submit()}>
+            {step === "busy" ? "Removing…" : "Remove guest"}
           </Button>
         </div>
       </div>
