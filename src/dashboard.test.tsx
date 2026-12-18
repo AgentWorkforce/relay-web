@@ -851,6 +851,64 @@ it("progressively loads both trace streams and stops completed cursors", async (
   expect(calls.filter((url) => url.pathname.endsWith("/turns")).map((url) => url.searchParams.get("cursor"))).toEqual([null, "turn-next"]);
 });
 
+it("pages all 1,147 Claude events when turns are oversized and retries only turns", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionVisualizations: true };
+  window.history.replaceState(null, "", "/?session=s2&source=claude");
+  const events = Array.from({ length: 1147 }, (_, index) => ({
+    eventId: `event-${index}`,
+    ts: new Date(Date.parse(now) + index * 1000).toISOString(),
+    kind: index === 1146 ? "assistant" : "session_event",
+    source: "claude",
+    content: `Recorded event ${index}`,
+  }));
+  const offsets: number[] = [];
+  respond(/\/sessions\/s2\/events$/, (url) => {
+    const offset = Number(url.searchParams.get("cursor"));
+    offsets.push(offset);
+    const end = offset + Number(url.searchParams.get("limit"));
+    return { events: events.slice(offset, end), members, nextCursor: end < events.length ? String(end) : null };
+  });
+  let turnsReads = 0;
+  respond(/\/sessions\/s2\/turns$/, () => ++turnsReads === 1
+    ? new Response(JSON.stringify({ error: "scope_too_large" }), { status: 501 })
+    : { turns: [], nextCursor: null });
+  render(<Dashboard />);
+  await waitFor(() => expect(offsets).toEqual([0, 500, 1000]), { timeout: 5000 });
+  fireEvent.click(screen.getByRole("button", { name: "Conversation", pressed: false }));
+  expect(await screen.findByText("Recorded event 1146")).toBeInTheDocument();
+  expect(turnsReads).toBe(1);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(turnsReads).toBe(2));
+  expect(screen.getByText("Recorded event 1146")).toBeInTheDocument();
+  expect(offsets).toEqual([0, 500, 1000]);
+  expect(calls.filter((url) => url.pathname.endsWith("/events")).every((url) => url.searchParams.get("source") === "claude")).toBe(true);
+});
+
+it("keeps a failed later turn page retryable without reporting stalled pagination", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionVisualizations: true };
+  window.history.replaceState(null, "", "/?session=s%2F1&source=codex");
+  const eventCursors: (string | null)[] = [];
+  respond(/\/sessions\/s%2F1\/events$/, (url) => {
+    const cursor = url.searchParams.get("cursor");
+    eventCursors.push(cursor);
+    return { events: transcript, members, nextCursor: cursor === null ? "second" : cursor === "second" ? "third" : null };
+  });
+  let failed = true;
+  respond(/\/sessions\/s%2F1\/turns$/, (url) =>
+    url.searchParams.get("cursor") === "turn-next" && failed
+      ? new Response("scope_too_large", { status: 501 })
+      : { turns: [{ id: "turn-first", ts: now, role: "user", content: "Another request" }], nextCursor: url.searchParams.get("cursor") ? null : "turn-next" });
+  render(<Dashboard />);
+  await waitFor(() => expect(eventCursors).toEqual([null, "second", "third"]));
+  const retry = await screen.findByRole("button", { name: "Retry loading history" });
+  expect(calls.filter((url) => url.pathname.endsWith("/turns")).map((url) => url.searchParams.get("cursor"))).toEqual([null, "turn-next"]);
+  expect(screen.queryByText("History pagination did not advance.")).not.toBeInTheDocument();
+  failed = false;
+  fireEvent.click(retry);
+  await waitFor(() => expect(calls.filter((url) => url.pathname.endsWith("/turns")).map((url) => url.searchParams.get("cursor"))).toEqual([null, "turn-next", "turn-next"]));
+  expect(screen.queryByRole("button", { name: "Retry loading history" })).not.toBeInTheDocument();
+});
+
 it("pauses trace loading on failure and resumes from the failed cursor after retry", async () => {
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionVisualizations: true };
   window.history.replaceState(null, "", "/?session=s%2F1&source=codex");
@@ -962,6 +1020,18 @@ describe("session links without a source", () => {
     render(<Dashboard />);
     expect((await screen.findAllByText("Please fix the loader")).length).toBeGreaterThan(0);
     expect(window.location.search).toBe("?session=s%2F1&source=codex");
+  });
+
+  it("opens a confirmed source without probing a transcript that is too large", async () => {
+    respond(/\/sessions\/s%2F1\/events$/, (url) =>
+      url.searchParams.get("source") === "codex" && url.searchParams.get("limit") === "1"
+        ? new Response("scope_too_large", { status: 501 })
+        : { events: url.searchParams.get("source") === "codex" ? transcript : [], members, nextCursor: null, error: false });
+    window.history.replaceState(null, "", "/?session=s%2F1");
+    render(<Dashboard />);
+    expect((await screen.findAllByText("Please fix the loader")).length).toBeGreaterThan(0);
+    expect(window.location.search).toBe("?session=s%2F1&source=codex");
+    expect(probes().some((url) => url.searchParams.get("source") === "codex")).toBe(false);
   });
 
   it("finds an unlisted session's source with one event read per known or active source", async () => {
