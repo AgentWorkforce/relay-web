@@ -181,6 +181,54 @@ describe("a running chat", () => {
     expect(calls.find((call) => call.method === "POST")?.url).toBe(`${SAVED}/opt-out`);
     expect(button("End chat")).toBeTruthy();
   });
+  it("takes the text away once erasing is confirmed, even when the next read fails", async () => {
+    for (const extra of [{}, { state: "ended", endedAt: "2026-12-17T11:00:00.000Z" }]) {
+      let down = false;
+      answer = ({ method }) => {
+        if (method === "POST") { down = true; return {}; }
+        return down ? { status: 503 } : { body: chat({ ...extra, messages: [message(1, "Hello")] }) };
+      };
+      render(<ConnectPage connectId={ID} />);
+      await screen.findByText("Hello");
+      fireEvent.click(button(/^(Stop saving|Erase for everyone)$/));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Erase for everyone" }));
+      await waitFor(() => expect(screen.queryByText("Hello")).toBeNull());
+      expect(screen.queryByText("Agree on orders")).toBeNull();
+      expect(screen.getByText(/no longer saved|wasn’t saved/)).toBeTruthy();
+      cleanup();
+    }
+  });
+  it("keeps erased text away when a read from before the erasing answers late", async () => {
+    const realTimeout = setTimeout;
+    const settle = () => new Promise<void>((resolve) => void realTimeout(resolve, 20));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answerRead = () => {};
+    let confirm = () => {};
+    const lateRead = new Promise<void>((resolve) => { answerRead = resolve; });
+    const confirmed = new Promise<void>((resolve) => { confirm = resolve; });
+    answer = ({ method }) => {
+      if (method === "POST") return { after: confirmed };
+      const reads = calls.filter((call) => call.method === "GET").length;
+      if (reads > 2) return { status: 503 };
+      return { body: chat({ messages: [message(1, "Hello")] }), after: reads === 2 ? lateRead : null };
+    };
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Hello");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+    expect(calls).toHaveLength(2);
+    fireEvent.click(button("Stop saving"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Erase for everyone" }));
+    // Both answers arrive before React draws again.
+    await act(async () => {
+      confirm();
+      await settle();
+      answerRead();
+      await settle();
+    });
+    expect(screen.getByText("This chat is no longer saved")).toBeTruthy();
+    expect(screen.queryByText("Hello")).toBeNull();
+    expect(screen.queryByText("Agree on orders")).toBeNull();
+  });
   it("asks again before an ending drops unread messages", async () => {
     answer = ({ method, body }) => {
       if (method !== "POST") return { body: chat({ messages: [message(1, "Hello")] }) };
@@ -225,7 +273,7 @@ describe("who gets which seat", () => {
     expect(await copy("Copy message for your agent")).toContain("own_agent_code: code-1");
     expect(await copy("Copy link for the other person")).toBe(LINK);
     expect(await copy("Copy message for their agent")).not.toContain("code-1");
-    expect(screen.getByText(/Whoever uses this link first gets the guest seat/)).toBeTruthy();
+    expect(screen.getByText(/Anyone who has this link can join as a guest/)).toBeTruthy();
     expect(document.body.innerHTML).not.toContain("code-1");
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.location.href])).not.toContain("code-1");
     // The chat page opened from here still has it, so the message isn't made twice.
@@ -301,6 +349,44 @@ describe("who gets which seat", () => {
     await screen.findByRole("button", { name: "Copy message for your agent" });
     await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
     expect(await copy("Copy message for your agent")).toContain("code-2");
+  });
+  it("replaces the code once when a second dialog asks before the first answer", async () => {
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    answer = ({ method }) => method === "POST"
+      ? { body: { ownAgentCode: `code-${calls.filter((call) => call.method === "POST").length}` }, after: slow }
+      : { body: chat({ participants: [] }) };
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Waiting for the agents");
+    fireEvent.click(button("Invite"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create a new message" }));
+    fireEvent.click(button("Close"));
+    fireEvent.click(button("Create a new message"));
+    await act(async () => release());
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(await copy("Copy message for your agent")).toContain("code-1");
+  });
+  it("shows a code replaced in the dialog on the page behind it too", async () => {
+    answer = ({ method }) => method === "POST"
+      ? { body: { ownAgentCode: `code-${calls.filter((call) => call.method === "POST").length}` } }
+      : { body: chat({ participants: [] }) };
+    render(<ConnectPage connectId={ID} />);
+    await screen.findByText("Waiting for the agents");
+    fireEvent.click(button("Create a new message"));
+    await screen.findByRole("button", { name: "Copy message for your agent" });
+    expect(await copy("Copy message for your agent")).toContain("code-1");
+    fireEvent.click(button("Invite"));
+    const dialog = within(screen.getByRole("dialog"));
+    await act(async () => void fireEvent.click(dialog.getByRole("button", { name: "Create a new message" })));
+    await dialog.findByRole("button", { name: "Copy message for your agent" });
+    // Without closing by hand: nothing else may redraw the page.
+    const shown = screen.getAllByRole("button", { name: "Copy message for your agent", hidden: true });
+    expect(shown).toHaveLength(2);
+    for (const each of shown) {
+      await act(async () => void fireEvent.click(each));
+      expect(copied.splice(0).join()).toContain("code-2");
+    }
   });
   it("offers the own agent's message as text only when copying fails", async () => {
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: undefined }));

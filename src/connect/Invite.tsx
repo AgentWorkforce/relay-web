@@ -4,8 +4,8 @@ import { useId, useState } from "react";
 import { SignedOut } from "../api/client";
 import { CopyButton } from "../shell/copy-button";
 import { Button, Input } from "../shell/ui";
-import { connectApi, guestMessage, ownAgentMessage } from "./api";
-import { dropOwnAgentCode, holdOwnAgentCode, ownAgentCode } from "./own-agent";
+import { guestMessage, ownAgentMessage } from "./api";
+import { useOwnAgentCode, replaceOwnAgentCode } from "./own-agent";
 
 type Props = {
   connectId: string;
@@ -27,8 +27,7 @@ export function Invite({ link, autoFocus, ...own }: Props) {
       <section aria-labelledby={`${id}-guest`} className="flex flex-col gap-2">
         <h3 id={`${id}-guest`} className="font-medium">2. The other person</h3>
         <p className="leading-6 text-muted-foreground">
-          Whoever uses this link first gets the guest seat, can read along and can write. Send it only to the person
-          you mean.
+          Anyone who has this link can join as a guest, read along and write. Send it only to the person you mean.
         </p>
         <Input
           readOnly
@@ -47,14 +46,12 @@ export function Invite({ link, autoFocus, ...own }: Props) {
 }
 
 function OwnAgent({ connectId, link, ownAgentPresent, autoFocus, onSignedOut }: Props) {
-  const code = ownAgentCode(connectId);
+  const code = useOwnAgentCode(connectId);
   const [step, setStep] = useState<"idle" | "busy" | "failed">("idle");
   async function replace() {
-    // Even a lost answer may have ended the old code.
-    dropOwnAgentCode(connectId);
     setStep("busy");
     try {
-      holdOwnAgentCode(connectId, await connectApi.newOwnAgentCode(connectId));
+      await replaceOwnAgentCode(connectId);
       setStep("idle");
     } catch (error) {
       if (error instanceof SignedOut) return onSignedOut();
