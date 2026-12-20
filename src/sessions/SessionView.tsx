@@ -9,7 +9,7 @@ import {
   PanelRight,
   Play,
 } from "lucide-react";
-import { Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
+import { Badge, Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
@@ -19,6 +19,7 @@ import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
 import { useLoad } from "./use-load";
 import { isSessionInaccessible, missingTurnPointers, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
 import { PanelNotice } from "./PanelNotice";
+import { useLiveSession, withLive } from "./live";
 import {
   sessionCatalog,
   sessionEvents,
@@ -256,8 +257,9 @@ export function SessionView({
   const timingLoad = useLoad(panelKey("timing"), (signal) => sessionTiming(workspaceId, session, signal));
   const catalogLoad = useLoad(panelKey("catalog"), (signal) => sessionCatalog(workspaceId, session, signal));
   const loads = [eventsLoad, turnsLoad, timingLoad, catalogLoad];
+  const live = useLiveSession(workspaceId, sessionId, source);
   const failures = {
-    events: eventsLoad.error ? panelFailure(eventsLoad.error) : null,
+    events: eventsLoad.error && !(live.complete && live.events.size > 0) ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
     // Timing and catalog are enrichments: a Control without them stays quiet.
     timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
@@ -290,7 +292,7 @@ export function SessionView({
   } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
   const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
   const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
-  const data = useMemo<Loaded | null>(() => {
+  const history = useMemo<Loaded | null>(() => {
     if (!loaded) return null;
     if (!extraEvents && !extraTurns) return loaded;
     const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
@@ -308,6 +310,13 @@ export function SessionView({
       ...(incomplete ? { incomplete } : {}),
     };
   }, [loaded, extraEvents, extraTurns]);
+  // The live stream can stand in for a transcript the index hasn't caught up with, when it holds all of it.
+  const eventsReady = !!eventsLoad.data || (!!eventsLoad.error && live.complete);
+  const { data, liveGap } = useMemo<{ data: Loaded | null; liveGap: boolean }>(() => {
+    if (!history || !eventsReady) return { data: history, liveGap: false };
+    const merged = withLive(history.events, live, history.nextCursor === null);
+    return { data: merged.events === history.events ? history : { ...history, events: merged.events }, liveGap: merged.gap };
+  }, [history, live, eventsReady]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
@@ -363,7 +372,7 @@ export function SessionView({
     ) : null;
   };
   // A first page served while the index is still partial renders, with a note.
-  const eventsIncomplete = !!data?.incomplete;
+  const eventsIncomplete = !!data?.incomplete || liveGap;
   const historyIncomplete = !!(failures.events || failures.turns || eventsIncomplete);
   const historyNotices = (
     <>
@@ -634,6 +643,7 @@ export function SessionView({
       <WorkspaceViewSlot name="heading">
         <div className={styles.heading}>
           <h1>Session</h1>
+          {live.connected && <Badge title="New activity appears here as it happens">Live</Badge>}
         </div>
       </WorkspaceViewSlot>
       <WorkspaceViewSlot name="toolbar">
