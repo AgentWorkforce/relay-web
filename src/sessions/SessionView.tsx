@@ -197,10 +197,12 @@ export function SessionView({
   } | null>(null);
   const key = JSON.stringify([workspaceId, sessionId, source, event, attempt]);
   const panelKey = (panel: Panel) => `${key}:${panel}:${retries[panel]}`;
-  const eventsKey = panelKey("events");
+  const live = useLiveSession(workspaceId, sessionId, source);
+  // A stream that had to start over means stored events changed under it: read the history again.
+  const eventsKey = `${panelKey("events")}:${live.resyncs}`;
   const turnsKey = panelKey("turns");
   // Later pages continue the transcript that the current events and turns reads started.
-  const historyKey = `${key}:${retries.events}:${retries.turns}`;
+  const historyKey = `${key}:${retries.events}:${retries.turns}:${live.resyncs}`;
   const visitedPairs = useMemo(() => ({ key: historyKey, values: new Set<string>() }), [historyKey]);
 
   // Optional summaries must not hold the transcript or existing overview back.
@@ -257,7 +259,6 @@ export function SessionView({
   const timingLoad = useLoad(panelKey("timing"), (signal) => sessionTiming(workspaceId, session, signal));
   const catalogLoad = useLoad(panelKey("catalog"), (signal) => sessionCatalog(workspaceId, session, signal));
   const loads = [eventsLoad, turnsLoad, timingLoad, catalogLoad];
-  const live = useLiveSession(workspaceId, sessionId, source);
   const failures = {
     events: eventsLoad.error && !(live.complete && live.events.size > 0) ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,

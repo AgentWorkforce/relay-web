@@ -30,8 +30,10 @@ export type LiveState = {
   complete: boolean;
   events: ReadonlyMap<string, Row>;
   removed: ReadonlySet<string>;
+  /** How often the stream had to start over: each time, the loaded history may be out of date too. */
+  resyncs: number;
 };
-const EMPTY: LiveState = { connected: false, complete: false, events: new Map(), removed: new Set() };
+const EMPTY: LiveState = { connected: false, complete: false, events: new Map(), removed: new Set(), resyncs: 0 };
 
 /** Splits a byte stream into server-sent events; comments and unknown names are skipped by the caller. */
 export async function* serverSentEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: string }> {
@@ -87,6 +89,10 @@ export async function followSession(
   position: LivePosition = {},
 ): Promise<void> {
   let retryMs = FIRST_RETRY_MS;
+  const restart = () => {
+    position.cursor = undefined;
+    update((state) => ({ ...state, resyncs: state.resyncs + 1 }));
+  };
   while (!signal.aborted) {
     let wait: number | null = null;
     const openedAt = Date.now();
@@ -97,7 +103,7 @@ export async function followSession(
         for await (const frame of serverSentEvents(response.body)) {
           if (frame.event === "ready") {
             const { complete } = framesSchema.ready.parse(JSON.parse(frame.data));
-            update((state) => resumed ? { ...state, connected: true } : { ...EMPTY, connected: true, complete });
+            update((state) => resumed ? { ...state, connected: true } : { ...EMPTY, resyncs: state.resyncs, connected: true, complete });
           } else if (frame.event === "events") {
             const { events, removed, cursor: next } = framesSchema.events.parse(JSON.parse(frame.data));
             if (events.length || removed.length)
@@ -112,11 +118,11 @@ export async function followSession(
             const end = framesSchema.end.parse(JSON.parse(frame.data));
             if (end.cursor) position.cursor = end.cursor;
             if (end.reason === "renew" && Date.now() - openedAt > FIRST_RETRY_MS) wait = 0;
-          } else if (frame.event === "resync") position.cursor = undefined;
+          } else if (frame.event === "resync") restart();
         }
       } else {
         void response.body?.cancel().catch(() => {});
-        if (response.status === 409) position.cursor = undefined;
+        if (response.status === 409) restart();
         else if (![404, 429, 502, 503, 504].includes(response.status)) break;
         wait = retryAfterMs(response.headers.get("Retry-After"));
       }

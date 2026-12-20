@@ -52,7 +52,7 @@ describe("serverSentEvents", () => {
 });
 
 describe("withLive", () => {
-  const live = (over: Partial<LiveState>): LiveState => ({ connected: true, complete: false, events: new Map(), removed: new Set(), ...over });
+  const live = (over: Partial<LiveState>): LiveState => ({ connected: true, complete: false, events: new Map(), removed: new Set(), resyncs: 0, ...over });
   const rows = (...events: ReturnType<typeof event>[]) => new Map(events.map((e) => [liveKey(e), e]));
   it("replaces, removes and appends in time order", () => {
     const { events, gap } = withLive([event("a", 1), event("b", 2)], live({ events: rows(event("c", 3), event("b", 2, "edited")), removed: new Set([liveKey(event("a", 1))]) }), true);
@@ -71,7 +71,7 @@ describe("followSession", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 50 });
     const first = stream(), second = stream(), third = stream();
     serve([first.response, second.response, third.response, () => new Response("{}", { status: 501 })]);
-    let state: LiveState = { connected: false, complete: false, events: new Map(), removed: new Set() };
+    let state: LiveState = { connected: false, complete: false, events: new Map(), removed: new Set(), resyncs: 0 };
     const done = followSession("w", { sessionId: "s", source: "codex" }, new AbortController().signal, (change) => { state = change(state); });
     first.send(frame("ready", { complete: true }) + frame("events", { events: [event("a", 1)], removed: [], cursor: "c1", storedAt: null }));
     await vi.waitFor(() => expect(state.events.size).toBe(1));
@@ -93,6 +93,7 @@ describe("followSession", () => {
     await done;
     expect(opened).toHaveLength(4);
     expect(state.connected).toBe(false);
+    expect(state.resyncs).toBe(1);
   });
 });
 
@@ -121,6 +122,18 @@ describe("the session page", () => {
     await act(async () => live.send(frame("ready", { complete: true }) + frame("events", { events: [event("a", 1, "Brand new session")], removed: [], cursor: "c", storedAt: null })));
     expect(await screen.findByText("Brand new session")).toBeInTheDocument();
     expect(screen.queryByText("This session is still uploading")).toBeNull();
+  });
+
+  it("reads the history again when the stream has to start over", async () => {
+    const live = stream();
+    let text = "Before";
+    serve([live.response], { events: () => history([event("a", 1, text)])(), turns });
+    view();
+    await screen.findByText("Before");
+    text = "After";
+    await act(async () => live.send(frame("ready", { complete: false }) + frame("resync", { reason: "source_replaced" })));
+    expect(await screen.findByText("After")).toBeInTheDocument();
+    expect(screen.queryByText("Before")).toBeNull();
   });
 
   it("says so when live activity does not reach back to the loaded history", async () => {
