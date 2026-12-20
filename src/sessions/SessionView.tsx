@@ -200,7 +200,7 @@ export function SessionView({
   const live = useLiveSession(workspaceId, sessionId, source);
   // A stream that had to start over means stored events changed under it: read the history again.
   const eventsKey = `${panelKey("events")}:${live.resyncs}`;
-  const turnsKey = panelKey("turns");
+  const turnsKey = `${panelKey("turns")}:${live.resyncs}`;
   // Later pages continue the transcript that the current events and turns reads started.
   const historyKey = `${key}:${retries.events}:${retries.turns}:${live.resyncs}`;
   const visitedPairs = useMemo(() => ({ key: historyKey, values: new Set<string>() }), [historyKey]);
@@ -259,8 +259,10 @@ export function SessionView({
   const timingLoad = useLoad(panelKey("timing"), (signal) => sessionTiming(workspaceId, session, signal));
   const catalogLoad = useLoad(panelKey("catalog"), (signal) => sessionCatalog(workspaceId, session, signal));
   const loads = [eventsLoad, turnsLoad, timingLoad, catalogLoad];
+  // A live stream that holds the whole session is a transcript, whatever the other reads answered.
+  const liveTranscript = live.complete && live.events.size > 0;
   const failures = {
-    events: eventsLoad.error && !(live.complete && live.events.size > 0) ? panelFailure(eventsLoad.error) : null,
+    events: eventsLoad.error && !liveTranscript ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
     // Timing and catalog are enrichments: a Control without them stays quiet.
     timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
@@ -275,7 +277,7 @@ export function SessionView({
     ) ??
     null;
   const summaryLoaded = modelSummary.data !== undefined && modelSummary.data.status !== "unsupported";
-  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded;
+  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded && !liveTranscript;
   const pageError = inaccessible ?? (everyPanelFailed ? eventsLoad.error : null);
   // Show the page as soon as any read settles; the rest fill in as they land.
   const shown = !pageError && (summaryLoaded || loads.some((load) => !load.loading));

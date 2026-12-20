@@ -35,6 +35,8 @@ export type LiveState = {
 };
 const EMPTY: LiveState = { connected: false, complete: false, events: new Map(), removed: new Set(), resyncs: 0 };
 
+const BLANK_LINE = /\r\n\r\n|\n\n|\r\r/;
+
 /** Splits a byte stream into server-sent events; comments and unknown names are skipped by the caller. */
 export async function* serverSentEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: string }> {
   const reader = body.getReader();
@@ -45,11 +47,12 @@ export async function* serverSentEvents(body: ReadableStream<Uint8Array>): Async
       const { done, value } = await reader.read();
       if (done) return;
       held += decoder.decode(value, { stream: true });
-      for (let end = held.indexOf("\n\n"); end >= 0; end = held.indexOf("\n\n")) {
-        const lines = held.slice(0, end).split("\n");
-        held = held.slice(end + 2);
-        const field = (name: string) => lines.filter((l) => l.startsWith(`${name}: `)).map((l) => l.slice(name.length + 2)).join("\n");
-        if (lines.some((l) => l.startsWith("data: "))) yield { event: field("event"), data: field("data") };
+      // A proxy may rewrite line endings, and the space after a field's colon is optional.
+      for (let end = BLANK_LINE.exec(held); end; end = BLANK_LINE.exec(held)) {
+        const lines = held.slice(0, end.index).split(/\r\n|\n|\r/);
+        held = held.slice(end.index + end[0].length);
+        const field = (name: string) => lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, "")).join("\n");
+        if (lines.some((l) => l.startsWith("data:"))) yield { event: field("event"), data: field("data") };
       }
     }
   } finally {
@@ -126,9 +129,11 @@ export async function followSession(
         else if (![404, 429, 502, 503, 504].includes(response.status)) break;
         wait = retryAfterMs(response.headers.get("Retry-After"));
       }
-    } catch {
-      // A dropped connection resumes from the last cursor; a frame that does not parse starts over.
+    } catch (error) {
       if (signal.aborted) return;
+      // A dropped connection resumes from the last cursor. A frame that does not parse would come back
+      // from that same cursor, so it starts over.
+      if (error instanceof SyntaxError || error instanceof z.ZodError) restart();
     }
     if (wait === 0) continue;
     update((state) => state.connected ? { ...state, connected: false } : state);

@@ -49,6 +49,16 @@ describe("serverSentEvents", () => {
     for await (const f of serverSentEvents(body)) got.push(f);
     expect(got).toEqual([{ event: "events", data: `{"text":"héllo"}` }, { event: "end", data: "{}" }]);
   });
+
+  it("accepts every line ending and a field without a space after its colon", async () => {
+    for (const eol of ["\r\n", "\n", "\r"]) {
+      const bytes = new TextEncoder().encode(["event:events", "data:{}", "", "event: end", "data: {}", "", ""].join(eol));
+      const body = new ReadableStream<Uint8Array>({ start(c) { for (const b of bytes) c.enqueue(Uint8Array.of(b)); c.close(); } });
+      const got = [];
+      for await (const f of serverSentEvents(body)) got.push(f);
+      expect(got).toEqual([{ event: "events", data: "{}" }, { event: "end", data: "{}" }]);
+    }
+  });
 });
 
 describe("withLive", () => {
@@ -95,6 +105,21 @@ describe("followSession", () => {
     expect(state.connected).toBe(false);
     expect(state.resyncs).toBe(1);
   });
+
+  it("does not ask again from the cursor that produced a frame it cannot read", async () => {
+    for (const bad of ["event: events\ndata: {not json\n\n", frame("events", { events: [{ no: "id" }], removed: [] })]) {
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 50 });
+      const first = stream();
+      serve([first.response, () => new Response("{}", { status: 501 })]);
+      let state: LiveState = { connected: false, complete: false, events: new Map(), removed: new Set(), resyncs: 0 };
+      const done = followSession("w", { sessionId: "s", source: "codex" }, new AbortController().signal, (change) => { state = change(state); }, { cursor: "c1" });
+      first.send(frame("ready", { complete: false }) + bad);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await done;
+      expect(opened.map((u) => u.searchParams.get("cursor"))).toEqual(["c1", null]);
+      expect(state.resyncs).toBe(1);
+    }
+  });
 });
 
 describe("the session page", () => {
@@ -124,16 +149,26 @@ describe("the session page", () => {
     expect(screen.queryByText("This session is still uploading")).toBeNull();
   });
 
-  it("reads the history again when the stream has to start over", async () => {
+  it("shows a complete live transcript even when every other read fails", async () => {
     const live = stream();
-    let text = "Before";
-    serve([live.response], { events: () => history([event("a", 1, text)])(), turns });
+    const partial = () => new Response(JSON.stringify({ reason: "session_partial" }), { status: 503 });
+    serve([live.response], { events: partial, turns: partial, timing: partial, catalog: partial });
+    view();
+    await act(async () => live.send(frame("ready", { complete: true }) + frame("events", { events: [event("a", 1, "Brand new session")], removed: [], cursor: "c", storedAt: null })));
+    expect(await screen.findByText("Brand new session")).toBeInTheDocument();
+  });
+
+  it("reads the history again, events and turns, when the stream has to start over", async () => {
+    const live = stream();
+    let text = "Before", turnReads = 0;
+    serve([live.response], { events: () => history([event("a", 1, text)])(), turns: () => { turnReads++; return turns(); } });
     view();
     await screen.findByText("Before");
     text = "After";
     await act(async () => live.send(frame("ready", { complete: false }) + frame("resync", { reason: "source_replaced" })));
     expect(await screen.findByText("After")).toBeInTheDocument();
     expect(screen.queryByText("Before")).toBeNull();
+    expect(turnReads).toBe(2);
   });
 
   it("says so when live activity does not reach back to the loaded history", async () => {
