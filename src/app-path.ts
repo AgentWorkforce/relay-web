@@ -5,6 +5,7 @@
 // the runtime appPath.
 type RuntimeConfig = {
   appPath?: unknown;
+  apiBasePath?: unknown;
   loginPath?: unknown;
   sessionVisualizations?: unknown;
   sessionReadApi?: unknown;
@@ -55,6 +56,12 @@ export function appPath(): string {
   const configured = sameOriginPath(runtimeConfig().appPath);
   if (configured) return withSlashes(configured);
   return withSlashes(import.meta.env.BASE_URL || "/");
+}
+
+/** Where relaycontrol's API is mounted (no trailing slash): `/cloud/api` unless configured. */
+export function apiBasePath(): string {
+  const configured = sameOriginPath(runtimeConfig().apiBasePath);
+  return configured?.replace(/\/+$/, "") || "/cloud/api";
 }
 
 /**

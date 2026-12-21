@@ -712,23 +712,117 @@ function captureRedirects() {
   return replace;
 }
 
-it("a signed-out visit to /downloads goes to relaycontrol's /login, not the dashboard or its sign-in card", async () => {
-  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", loginPath: "/login" };
-  // Signed out: Control answers 401 to the session read, and the Desktop
-  // feed hides itself (404), which alone would read as "no downloads".
+const PUBLIC_RELEASES = {
+  profiles: [
+    {
+      id: "site",
+      product_name: "Agent Relay Desktop",
+      releases: [
+        {
+          version: "2026.12.20",
+          channel: "stable",
+          published_at: "2026-12-20T10:00:00Z",
+          assets: [
+            ["Agent-Relay-arm64.dmg", "macOS", "arm64"],
+            ["Agent-Relay-x64.dmg", "macOS", "x64"],
+            ["Agent-Relay-Setup-x64.exe", "Windows", "x64"],
+            ["Agent-Relay-Setup-arm64.exe", "Windows", "arm64"],
+            ["agent-relay_amd64.deb", "Linux", "x64"],
+            ["agent-relay-x64.tar.gz", "Linux", "x64"],
+          ].map(([name, platform, arch], index) => ({
+            name,
+            platform,
+            arch,
+            size: 50_000_000 + index,
+            sha256: `${index}`.repeat(64),
+            url: `https://downloads.example.test/${name}`,
+          })),
+        },
+      ],
+    },
+  ],
+};
+
+it("a signed-out visit to /downloads shows the site's installers with checksums and never redirects", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: "/cloud/api", loginPath: "/login" };
   extra = (call) =>
-    call.path.startsWith("/cloud/api/v1/desktop/")
-      ? { status: 404, body: { error: "not_found" } }
+    call.path === "/cloud/api/v1/desktop-feed/public/releases"
+      ? { body: PUBLIC_RELEASES }
       : { status: 401, body: { error: "unauthorized" } };
   window.history.replaceState(null, "", "/downloads");
   const replace = captureRedirects();
   try {
     render(<App />);
+    expect(await screen.findByRole("heading", { name: /^Download /, level: 1 })).toBeInTheDocument();
+    for (const name of PUBLIC_RELEASES.profiles[0]!.releases[0]!.assets.map((asset) => asset.name))
+      expect(await screen.findByText(name)).toBeInTheDocument();
+    expect(screen.getAllByText("SHA-256").length).toBeGreaterThanOrEqual(6);
+    expect(screen.getByText("0".repeat(64))).toBeInTheDocument();
+    // The anonymous list is read without the session cookie.
+    const listCall = calls.find((call) => call.path.endsWith("/desktop-feed/public/releases"))!;
+    expect(listCall.init.credentials).toBe("omit");
+    // Let the signed-out session read settle: still no redirect, no rewrite, no workspace card.
+    await waitFor(() => expect(calls.some((call) => call.path === "/cloud/api/v1/auth/whoami")).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/downloads");
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByText(/no Desktop downloads for this workspace/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Workspace", level: 1 })).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["an error", { status: 500, body: { error: "boom" } }],
+  ["no releases", { status: 200, body: { profiles: [] } }],
+  ["a missing endpoint", { status: 404, body: { error: "not_found" } }],
+])("signed-out /downloads with %s says downloads aren't available yet, without redirecting", async (_label, answer) => {
+  extra = (call) =>
+    call.path.endsWith("/desktop-feed/public/releases") ? answer : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByText(/Desktop downloads aren.t available yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/for this workspace/)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("a signed-in visit to /downloads keeps the workspace downloads card below the site list", async () => {
+  extra = (call) =>
+    call.path.endsWith("/desktop-feed/public/releases") ? { body: PUBLIC_RELEASES } : undefined;
+  window.history.replaceState(null, "", "/downloads");
+  try {
+    render(<App />);
+    expect(await screen.findByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Download /, level: 2 })).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["/", ""],
+  ["/", "#/settings/workspace"],
+  ["/", "#/flows"],
+])("a signed-out visit to %s%s still goes to relaycontrol's /login, never the in-app card", async (path, hash) => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", loginPath: "/login" };
+  extra = () => ({ status: 401, body: { error: "unauthorized" } });
+  window.history.replaceState(null, "", `${path}${hash}`);
+  const replace = captureRedirects();
+  try {
+    render(<App />);
     await waitFor(() =>
-      expect(replace).toHaveBeenCalledWith("/login?next=%2F%23%2Fsettings%2Fworkspace"),
+      expect(replace).toHaveBeenCalledWith(`/login?next=${encodeURIComponent(`${path}${hash}`)}`),
     );
     for (const [href] of replace.mock.calls) expect(String(href)).not.toContain("#/sign-in");
-    expect(screen.queryByText(/no Desktop downloads/)).toBeNull();
   } finally {
     delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
     window.history.replaceState(null, "", "/");

@@ -349,7 +349,7 @@ function navigatorHints(): PlatformHints {
   };
 }
 
-function useDetectedPlatform(override: DetectedPlatform | undefined): DetectedPlatform {
+export function useDetectedPlatform(override: DetectedPlatform | undefined): DetectedPlatform {
   const [detected, setDetected] = useState<DetectedPlatform>(
     () => override ?? detectPlatform(navigatorHints()),
   );
@@ -382,7 +382,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function productName(): string {
+export function productName(): string {
   const name = branding().productName;
   return /desktop$/i.test(name) ? name : `${name} Desktop`;
 }
@@ -749,6 +749,38 @@ function isGithubReleasesPage(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * One release's recommended download and every installer with its checksum,
+ * for the public /downloads page (direct links, no signed-URL request).
+ */
+export function ReleaseDownloads(props: {
+  manifest: FeedManifest;
+  /** The asset's direct https link. */
+  urlFor: (asset: FeedAsset) => string | undefined;
+  badge: string | null;
+  detected: DetectedPlatform;
+  navigate: (url: string) => void;
+}) {
+  const { urlFor } = props;
+  const resolve: Resolve = async (asset) => {
+    const url = urlFor(asset);
+    if (!url) throw new Error("This download is not available.");
+    return url;
+  };
+  return (
+    <div className={s.stack}>
+      <Recommended
+        resolve={resolve}
+        badge={props.badge}
+        manifest={props.manifest}
+        detected={props.detected}
+        navigate={props.navigate}
+      />
+      <AllDownloads resolve={resolve} manifest={props.manifest} navigate={props.navigate} />
+    </div>
+  );
 }
 
 /**

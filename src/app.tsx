@@ -7,6 +7,7 @@ import { USAGE_RANGES, type UsageRange } from "./admin/usage";
 import { isDownloadsPath } from "./admin/downloads";
 import { appPath, approvalsViewEnabled, operatorViewEnabled } from "./app-path";
 import { DevicePage } from "./device/DevicePage";
+import { PublicDownloadsPage } from "./downloads/PublicDownloadsPage";
 import { userCodeFromHash } from "./device/api";
 import { SignInPage } from "./sign-in/SignInPage";
 import { signInRoute } from "./sign-in/api";
@@ -37,9 +38,9 @@ function usageDays(value?: string): UsageRange | undefined {
   return USAGE_RANGES.find((range) => range === days);
 }
 
-/** The retired Downloads page: `#/downloads` or the `/downloads` path. */
+/** The retired in-app Downloads link, `#/downloads` (the `/downloads` path is the public page). */
 function isDownloadsLink(hash: string): boolean {
-  return hash === "#/downloads" || (!hash && isDownloadsPath(window.location.pathname));
+  return hash === "#/downloads";
 }
 
 /** `#/operator` or `#/approvals` (with or without a query) while that view is off. */
@@ -163,6 +164,8 @@ export function App() {
       window.removeEventListener("popstate", update);
     };
   }, []);
+  // The public Desktop downloads page: open signed out, never redirects to sign in.
+  if (!hash && isDownloadsPath(window.location.pathname)) return <PublicDownloadsPage />;
   const signIn = signInRoute(hash);
   if (signIn) return <SignInPage key={signIn.next} {...signIn} />;
   // The approve link relay-control hands out is a path, not a hash route:
