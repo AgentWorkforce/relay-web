@@ -5400,3 +5400,37 @@ p.dk-ib-empty--detail {
     transition: none;
   }
 }
+
+/* ---------- Orchestrator: Recent chats (Florian, 21.12.) ----------
+   Earlier chats right under "Orchestrator": plain rows, their text lined up with the nav labels, no heading.
+   Each chat is its own AskPage; only the open one shows */
+.dk-chat:not([hidden]) {
+  display: contents;
+}
+.dk-chats__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dk-shell .ui-as-side .dk-chats__row {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  /* the nav row's padding, icon (16px) and gap: the titles start under "Orchestrator" */
+  padding-left: 31px;
+  color: var(--ar-muted);
+}
+.dk-shell .ui-as-side .dk-chats__row .ui-as-side__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-shell .ui-as-side .dk-chats__row[aria-current] {
+  color: var(--ar-ink);
+}
+.dk-shell .ui-as-side .dk-chats__more {
+  color: var(--ar-faint);
+}

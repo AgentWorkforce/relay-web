@@ -5,7 +5,7 @@
 // same as iOS), except on the Orchestrator, where you ask in the chat instead.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight as SuggestGo, CircleCheck } from "lucide-react";
+import { ArrowRight as SuggestGo, CircleCheck, SquarePen } from "lucide-react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -36,6 +36,7 @@ import { DATA_MODE, DATA_MODES, desktopData, ME, ME_EMAIL, type DesktopSession }
 import { NowPanel, useRunningCount } from "./RunningNow";
 import { DEFAULT_VIEW, listed, queryLabel, SessionsPage, type SavedView, type ViewState } from "./SessionsPage";
 import { OrchestratorInline, type OrchActions, type OrchScope } from "./OrchestratorInline";
+import { RecentChats, SEEDED, titleOf, type Carry, type Chat } from "./RecentChats";
 import { SessionView, TitleEditor } from "./SessionView";
 import {
   AGENTS,
@@ -55,7 +56,8 @@ import { InboxPage } from "./InboxPage";
 import { SessionRequest } from "./SessionRequest";
 
 type Route =
-  | { page: "orchestrator" }
+  /** chat: an earlier chat from Recent chats; without it, the overview (suggestions, Running now) */
+  | { page: "orchestrator"; chat?: string }
   | { page: "inbox"; id?: string }
   | { page: "sessions" }
   /** from: the Inbox request it was opened from, so the session offers the way back to it */
@@ -65,7 +67,7 @@ type Route =
 const routeFrom = (): Route => {
   const q = new URLSearchParams(location.search);
   const page = q.get("page");
-  if (page === "orchestrator") return { page: "orchestrator" };
+  if (page === "orchestrator") return { page: "orchestrator", chat: q.get("chat") ?? undefined };
   if (page === "inbox") return { page: "inbox", id: q.get("id") ?? undefined };
   if (page === "settings")
     return {
@@ -114,11 +116,12 @@ export function DesktopApp() {
     return r;
   });
   const [msgDraft, setMsgDraft] = useState("");
-  const [carry, setCarry] = useState<{
-    id: number;
-    question: string;
-    answer?: React.ReactNode;
-  }>();
+  // A question for a new chat, asked on the overview (from the inline ask line or the own suggestion)
+  const [carry, setCarry] = useState<Carry>();
+  // Recent chats, newest first. The overview is a fresh chat of its own: its first question moves it into the list
+  const [chats, setChats] = useState<Chat[]>(SEEDED);
+  const [fresh, setFresh] = useState(1);
+  const overviewKey = `new-${fresh}`;
   const [saved, setSavedState] = useState<SavedView[]>(readSaved);
   const startView = saved.find((v) => v.isDefault);
   // The saved view last opened from the sidebar. Two views can hold the same filter, so the
@@ -215,6 +218,7 @@ export function DesktopApp() {
     if (route.page !== "sessions") q.set("page", route.page);
     if (route.page === "session") q.set("id", route.id);
     if (route.page === "inbox" && route.id) q.set("id", route.id);
+    if (route.page === "orchestrator" && route.chat) q.set("chat", route.chat);
     if (DATA_MODE !== "demo") q.set("data", DATA_MODE);
     if (route.page === "settings" && route.tab && route.tab !== "general") q.set("tab", route.tab);
     if (route.page === "settings" && route.agent) q.set("agent", route.agent);
@@ -283,8 +287,9 @@ export function DesktopApp() {
     { label: "Inbox", icon: Inbox },
     { label: "Sessions", icon: ListTree },
   ];
+  // In a chat from Recent chats, that row is the one marked, not Orchestrator itself (as on the phone)
   const active =
-    route.page === "orchestrator" ? "Orchestrator" : route.page === "inbox" ? "Inbox" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
+    route.page === "orchestrator" ? (route.chat && chats.some((c) => c.key === route.chat) ? "" : "Orchestrator") : route.page === "inbox" ? "Inbox" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
   const accountItems: MenuItem[] = [
     {
       label: "Settings…",
@@ -350,6 +355,8 @@ export function DesktopApp() {
             : [{ label: "Sessions" }];
 
   if (route.page === "orchestrator" && !askSeen) setAskSeen(true);
+  // The chat on screen: one from Recent chats, or null for the overview (also when the chat isn't known)
+  const chatOpen = route.page === "orchestrator" && route.chat && chats.some((c) => c.key === route.chat) ? route.chat : null;
   const listRows = useMemo(() => listed(sessions, view), [sessions, view]);
   const orchScope: OrchScope = open
     ? { kind: "session", s: open }
@@ -491,6 +498,8 @@ export function DesktopApp() {
             groups={inSettings ? settingsSide.groups : undefined}
             sidebarContent={
               inSettings ? undefined : (
+                <>
+                <RecentChats chats={chats} current={chatOpen} open={(key) => go({ page: "orchestrator", chat: key })} />
                 <Sidebar
                   saved={saved}
                   view={view}
@@ -499,6 +508,7 @@ export function DesktopApp() {
                   showView={(v) => (setOpenView(v.name), setView(v), go({ page: "sessions" }))}
                   setSaved={setSaved}
                 />
+                </>
               )
             }
             projects={[]}
@@ -556,8 +566,17 @@ export function DesktopApp() {
                   ))}
                 </nav>
               ),
-              // The Orchestrator is itself where you talk to agents: no Message button there (Khaliq, 16.12.)
-              actions: route.page === "orchestrator" ? undefined : (
+              // The Orchestrator is itself where you talk to agents: no Message button there (Khaliq, 16.12.).
+              // In a chat, New chat goes back to the overview
+              actions: route.page === "orchestrator" ? (
+                chatOpen !== null ? (
+                  <span className="o-head-actions">
+                    <button type="button" className="dk-tool" onClick={() => go({ page: "orchestrator" })}>
+                      <SquarePen size={14} aria-hidden="true" /> New chat
+                    </button>
+                  </span>
+                ) : undefined
+              ) : (
                 <span className="o-head-actions">
                   <button type="button" className="dk-tool" onClick={() => setStarting(true)}>
                     <Plus size={14} aria-hidden="true" /> New session
@@ -571,7 +590,27 @@ export function DesktopApp() {
             >
               {askSeen && (
                 <div className="dk-ask" hidden={route.page !== "orchestrator"}>
-                  <AskPage data={data} go={askGo} carry={carry} />
+                  {/* Each chat keeps its own conversation; the one open shows. The overview starts empty */}
+                  {/* One keyed list, so the overview's conversation stays the same instance when it becomes a chat */}
+                  {[{ key: overviewKey, carry, start: true }, ...chats].map((c) => (
+                    <ChatPane
+                      key={c.key}
+                      hidden={"start" in c ? chatOpen !== null : chatOpen !== c.key}
+                      onStart={
+                        "start" in c
+                          ? (question) => {
+                              // The first question makes it a chat: top of Recent chats, and the page stays on it
+                              setChats((list) => [{ key: overviewKey, title: titleOf(question), question, carry }, ...list]);
+                              setCarry(undefined);
+                              setFresh((n) => n + 1);
+                              setRoute({ page: "orchestrator", chat: overviewKey });
+                            }
+                          : undefined
+                      }
+                    >
+                      <AskPage data={data} go={askGo} carry={c.carry} />
+                    </ChatPane>
+                  ))}
                   <OwnSuggestion ask={(question) => setCarry({ id: Date.now(), question })} />
                 </div>
               )}
@@ -757,6 +796,37 @@ function DataToggle() {
  * question about your own work, put in the same list. AskPage is shared with the web prototype and has no
  * prop for its suggestions, so this row is portalled into its list and asks through `carry`, like the inline ask.
  */
+/** One Orchestrator chat. The overview is a chat not started yet: its first question (typed, a suggestion or
+ *  carried in) starts it, through onStart */
+function ChatPane({ hidden, onStart, children }: { hidden: boolean; onStart?: (question: string) => void; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const started = useRef(false);
+  const startRef = useRef(onStart);
+  startRef.current = onStart;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // AskPage is shared with the web prototype and says nothing when it's asked: watch for its first question
+    const watch = new MutationObserver(() => {
+      const q = el.querySelector(".ask-q");
+      if (!q || started.current || !startRef.current) return;
+      started.current = true;
+      startRef.current(q.textContent ?? "");
+    });
+    watch.observe(el, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, []);
+  // Shown again (Orchestrator, New chat): the cursor goes to its question field, ready to type
+  useEffect(() => {
+    if (!hidden && startRef.current) box.current?.querySelector<HTMLElement>(".ask-input")?.focus();
+  }, [hidden]);
+  return (
+    <div ref={box} className="dk-chat" hidden={hidden}>
+      {children}
+    </div>
+  );
+}
+
 function OwnSuggestion({ ask }: { ask: (question: string) => void }) {
   const [list, setList] = useState<Element | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
