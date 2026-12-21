@@ -18,6 +18,13 @@ it("uses the configured same-origin paths", () => {
   expect(serverLoginHref("/x", "sh_inv_abc&d")).toBe("/login?next=%2Fx&invite=sh_inv_abc%26d");
 });
 
+it("adds next and invite as their own parameters to a configured login path with a query or fragment", () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { loginPath: "/login?lang=en#top" };
+  expect(serverLoginHref("/x", "sh_inv_abc")).toBe("/login?lang=en&next=%2Fx&invite=sh_inv_abc#top");
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { loginPath: "/login?next=%2Fold" };
+  expect(loginHref("/#/a b")).toBe("/login?next=%2F%23%2Fa+b");
+});
+
 it("keeps hosted builds and custom login paths on the configured page", () => {
   expect(loginHref("/x")).toBe("/login?next=%2Fx");
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { loginPath: "/session/login" };

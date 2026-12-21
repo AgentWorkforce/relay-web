@@ -74,8 +74,12 @@ export function serverLoginHref(next: string, invite: string | null = null): str
     typeof configured === "string" && configured.startsWith("/")
       ? (sameOriginPath(configured) ?? "/login")
       : "/login";
-  const invited = invite ? `&invite=${encodeURIComponent(invite)}` : "";
-  return `${login}?next=${encodeURIComponent(next)}${invited}`;
+  // Parsed, so a configured query keeps its own parameters and a fragment
+  // stays last (the server must receive next and invite).
+  const url = new URL(login, "https://relay.invalid");
+  url.searchParams.set("next", next);
+  if (invite) url.searchParams.set("invite", invite);
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**

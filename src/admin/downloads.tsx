@@ -752,6 +752,53 @@ function isGithubReleasesPage(value: string): boolean {
 }
 
 /**
+ * Stable/beta (and profile) choice: a radio group with one Tab stop, where
+ * the arrow keys, Home and End move the choice.
+ */
+export function ReleasePicker(props: {
+  releases: ReadonlyArray<{ key: string; label: string }>;
+  current: string;
+  onChoose: (key: string) => void;
+}) {
+  const { releases, current, onChoose } = props;
+  return (
+    <div
+      className={s.channels}
+      role="radiogroup"
+      aria-label="Release"
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+        const at = releases.findIndex((release) => release.key === current);
+        const next =
+          event.key === "Home" ? 0
+          : event.key === "End" ? releases.length - 1
+          : event.key in step ? (at + step[event.key]! + releases.length) % releases.length
+          : -1;
+        if (next === -1) return;
+        event.preventDefault();
+        onChoose(releases[next]!.key);
+        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+      }}
+    >
+      {releases.map((release) => (
+        <button
+          key={release.key}
+          type="button"
+          role="radio"
+          aria-checked={release.key === current}
+          tabIndex={release.key === current ? 0 : -1}
+          className={s.channel}
+          onClick={() => onChoose(release.key)}
+        >
+          {release.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
  * One release's recommended download and every installer with its checksum,
  * for the public /downloads page (direct links, no signed-URL request).
  */
@@ -834,39 +881,7 @@ export function DesktopDownloads(props: {
         {current && (
           <div className={s.stack}>
             {releases.length > 1 && (
-              <div
-                className={s.channels}
-                role="radiogroup"
-                aria-label="Release"
-                onKeyDown={(event) => {
-                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                  const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-                  const at = releases.findIndex((release) => release.key === current.key);
-                  const next =
-                    event.key === "Home" ? 0
-                    : event.key === "End" ? releases.length - 1
-                    : event.key in step ? (at + step[event.key]! + releases.length) % releases.length
-                    : -1;
-                  if (next === -1) return;
-                  event.preventDefault();
-                  setChosen(releases[next]!.key);
-                  event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-                }}
-              >
-                {releases.map((release) => (
-                  <button
-                    key={release.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={release.key === current.key}
-                    tabIndex={release.key === current.key ? 0 : -1}
-                    className={s.channel}
-                    onClick={() => setChosen(release.key)}
-                  >
-                    {release.label}
-                  </button>
-                ))}
-              </div>
+              <ReleasePicker releases={releases} current={current.key} onChoose={setChosen} />
             )}
             {current.source && <SourceNote source={current.source} />}
             <Recommended

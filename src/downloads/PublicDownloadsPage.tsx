@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Monitor } from "lucide-react";
 import { appPath } from "../app-path";
 import { adminApi } from "../admin/api";
 import {
   DesktopDownloads,
   ReleaseDownloads,
+  ReleasePicker,
   productName,
   useDetectedPlatform,
   type DetectedPlatform,
 } from "../admin/downloads";
 import s from "../admin/downloads.module.css";
 import "../admin/admin.css";
+import { useStayOnSignedOut } from "../admin/use-load";
 import { Skeleton } from "../shell/ui";
 import { BrandLockup } from "../shell/brand";
 import { branding } from "../shell/branding";
@@ -44,6 +46,8 @@ export function PublicDownloadsPage(props: {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [signedIn, setSignedIn] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  // A session that ends while here only hides the workspace card.
+  useStayOnSignedOut(useCallback(() => setSignedIn(false), []));
 
   useEffect(() => {
     const attempt = new AbortController();
@@ -110,20 +114,14 @@ export function PublicDownloadsPage(props: {
               {current && (
                 <div className={s.stack}>
                   {releases.length > 1 && (
-                    <div className={s.channels} role="radiogroup" aria-label="Release">
-                      {releases.map((release) => (
-                        <button
-                          key={release.key}
-                          type="button"
-                          role="radio"
-                          aria-checked={release.key === current.key}
-                          className={s.channel}
-                          onClick={() => setChosen(release.key)}
-                        >
-                          {releaseLabel(release, many)}
-                        </button>
-                      ))}
-                    </div>
+                    <ReleasePicker
+                      releases={releases.map((release) => ({
+                        key: release.key,
+                        label: releaseLabel(release, many),
+                      }))}
+                      current={current.key}
+                      onChoose={setChosen}
+                    />
                   )}
                   <ReleaseDownloads
                     key={current.key}

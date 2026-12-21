@@ -808,6 +808,54 @@ it("a signed-in visit to /downloads keeps the workspace downloads card below the
   }
 });
 
+it("on /downloads, a session that ends later only hides the workspace card, never redirects", async () => {
+  extra = (call) =>
+    call.path.endsWith("/desktop-feed/public/releases")
+      ? { body: PUBLIC_RELEASES }
+      : call.path.startsWith("/cloud/api/v1/desktop/")
+        ? { status: 401, body: { error: "unauthorized" } }
+        : undefined;
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((call) => call.path.startsWith("/cloud/api/v1/desktop/"))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /^Download /, level: 2 })).toBeNull());
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("the public release picker is one Tab stop and moves with the arrow keys", async () => {
+  const stable = PUBLIC_RELEASES.profiles[0]!.releases[0]!;
+  const beta = { ...stable, version: "2026.12.21", channel: "beta", assets: stable.assets.slice(0, 1) };
+  extra = (call) =>
+    call.path.endsWith("/desktop-feed/public/releases")
+      ? { body: { profiles: [{ ...PUBLIC_RELEASES.profiles[0]!, releases: [beta, stable] }] } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  captureRedirects();
+  try {
+    render(<App />);
+    const group = await screen.findByRole("radiogroup", { name: "Release" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.map((radio) => radio.textContent)).toEqual(["Stable · 2026.12.20", "Beta · 2026.12.21"]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1]);
+    fireEvent.keyDown(radios[0]!, { key: "ArrowRight" });
+    await waitFor(() => expect(radios[1]).toHaveAttribute("aria-checked", "true"));
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0]);
+    expect(document.activeElement).toBe(radios[1]);
+    expect(screen.queryByText("Agent-Relay-x64.dmg")).toBeNull();
+    fireEvent.keyDown(radios[1]!, { key: "Home" });
+    await waitFor(() => expect(radios[0]).toHaveAttribute("aria-checked", "true"));
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
 it.each([
   ["/", ""],
   ["/", "#/settings/workspace"],
