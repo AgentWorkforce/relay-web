@@ -809,7 +809,7 @@ export function SessionView({
               {overviewList}
               {notice("timing")}
               {notice("catalog")}
-              <WorkstreamRail workspaceId={workspaceId} sessionId={sessionId} source={source} />
+              <WorkstreamRail workspaceId={workspaceId} sessionId={sessionId} source={source} active={showDetails} />
               {data.catalog?.parents.length || data.catalog?.children.length ? (
                 <section className="subagents" aria-label="Related sessions">
                   {data.catalog.parents.map((edge) => (

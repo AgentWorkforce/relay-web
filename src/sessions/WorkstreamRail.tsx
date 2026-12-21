@@ -4,35 +4,47 @@
 // DOM or accessible text (docs/repository-guide.md, Work groups view); only each group's name, kind and size.
 import {
   refKey,
+  WorkGroupsInvalid,
   workGroupsPage,
   workGroupsViewEnabled,
   type SessionRef,
   type WorkGroup,
 } from "../operator/work-groups-api";
+import { appendPage } from "../operator/work-groups-model";
 import { useLoad } from "./use-load";
 
 /** Pages read per session view; a workspace with more groups than this shows the ones found. */
 export const WORKSTREAM_RAIL_MAX_PAGES = 10;
 
 
-/** The groups whose members include `session`, in the order the read API returns them. */
+/**
+ * The groups whose members include `session`, in the order the read API returns them. Pages join only within one
+ * snapshot, each group once (appendPage, as the Work groups tab does); a mismatched continuation shows nothing
+ * rather than mixing snapshots.
+ */
 export async function workstreamsFor(
   workspaceId: string,
   session: SessionRef,
   signal: AbortSignal,
 ): Promise<WorkGroup[] | null> {
   const key = refKey(session);
-  const found: WorkGroup[] = [];
+  let loaded: Parameters<typeof appendPage>[0] = [];
   let cursor: string | null = null;
   for (let page = 0; page < WORKSTREAM_RAIL_MAX_PAGES; page++) {
     const read = await workGroupsPage(workspaceId, cursor, signal);
     if (read.status !== "ready") return null;
-    for (const group of read.page.groups)
-      if (group.members.some((item) => refKey(item.session) === key)) found.push(group);
+    try {
+      loaded = appendPage(loaded, read.page);
+    } catch (error) {
+      if (error instanceof WorkGroupsInvalid) return null;
+      throw error;
+    }
     cursor = read.page.nextCursor;
     if (!cursor) break;
   }
-  return found;
+  return loaded.flatMap((page) =>
+    page.groups.filter((group) => group.members.some((item) => refKey(item.session) === key)),
+  );
 }
 
 const groupLabel = (group: WorkGroup) =>
@@ -42,18 +54,21 @@ export function WorkstreamRail({
   workspaceId,
   sessionId,
   source,
+  active,
 }: {
   workspaceId: string;
   sessionId: string;
   source: string;
+  /** Whether the overview is open: nothing is read for a closed one. */
+  active: boolean;
 }) {
   const enabled = workGroupsViewEnabled();
   const load = useLoad(
-    enabled ? JSON.stringify(["workstreams", workspaceId, source, sessionId]) : null,
+    enabled && active ? JSON.stringify(["workstreams", workspaceId, source, sessionId]) : null,
     (signal) => workstreamsFor(workspaceId, { source, sessionId }, signal),
   );
   // Nothing to show is shown as nothing: the overview already says what the session is.
-  if (!enabled || !load.data?.length) return null;
+  if (!enabled || !active || !load.data?.length) return null;
   return (
     <section className="subagents" aria-label="Workstreams">
       <h2>Workstreams</h2>
@@ -62,7 +77,10 @@ export function WorkstreamRail({
           <li key={group.id}>
             <span>{groupLabel(group)}</span>
             <span className="dim">
-              {[group.kind === "suggested" ? "suggested" : null, `${group.memberCount} sessions`]
+              {[
+                group.kind === "suggested" ? "suggested" : null,
+                `${group.memberCount} ${group.memberCount === 1 ? "session" : "sessions"}`,
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

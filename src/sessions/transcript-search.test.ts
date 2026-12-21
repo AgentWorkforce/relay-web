@@ -140,10 +140,28 @@ it("a hit opens at the event its excerpt came from, and a merged row carries it 
     ],
     "needle",
   );
-  expect(hits.map((hit) => [hit.sessionId, hit.eventId])).toEqual([["s1", "with-text"], ["s2", "only-event"]]);
+  // s2's only match has no excerpt, so it opens at the session's top.
+  expect(hits.map((hit) => [hit.sessionId, hit.eventId])).toEqual([["s1", "with-text"], ["s2", null]]);
   const merged = mergeTranscriptHits(
     { items: [sessionRow(metaRow("s2", { search: { snippet: "meta snippet", matchedBy: ["title"] } }))], nextCursor: null } as never,
     hits,
   );
   expect(merged.items.map((row) => [row.sessionId, row.search?.eventId ?? null])).toEqual([["s1", "with-text"], ["s2", null]]);
+});
+
+it("a tool result never becomes a deep link, and a row without an excerpt opens at the top", () => {
+  const hits = rankTranscriptHits(
+    [
+      match("t1", "2026-12-01T00:00:01Z", "needle in output", { eventId: "result-1", kind: "tool_result" }),
+      match("t2", "2026-12-01T00:00:02Z", "needle in output", { eventId: "result-2", kind: "session_event", actorRole: "tool_result" }),
+      match("t3", "2026-12-01T00:00:03Z", "", { eventId: "empty" }),
+    ],
+    "needle",
+  );
+  // One match each, so newest first.
+  expect(hits.map((hit) => [hit.sessionId, hit.excerpt !== null, hit.eventId])).toEqual([
+    ["t3", false, null], ["t2", true, null], ["t1", true, null],
+  ]);
+  const merged = mergeTranscriptHits({ items: [], nextCursor: null } as never, hits);
+  expect(merged.items.every((row) => (row.search?.eventId ?? null) === null)).toBe(true);
 });

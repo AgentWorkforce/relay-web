@@ -12,6 +12,8 @@
 import { z } from "zod";
 import { read } from "../api/client";
 import { transcriptSearchEnabled } from "../app-path";
+import { isToolResultEvent } from "./model/activity-summary";
+import type { ReplayEvent } from "./model/replay-model";
 import { sessionKey, sessionRow, type SessionRow } from "./data";
 import type { ListFilters, SessionPage } from "./api";
 
@@ -40,11 +42,24 @@ export type TranscriptHit = {
   /** The newest match's time. */
   lastTs: string;
   excerpt: string | null;
-  /** The event the excerpt came from (else the first match), so the hit opens there. */
-  eventId: string;
+  /** The linkable event the excerpt came from, so the hit opens there; null opens the session's top. */
+  eventId: string | null;
   taskTitle: string | null;
   projectId: string | null;
 };
+
+/**
+ * A tool result (the transcript model's own test, isToolResultEvent) is not a transcript cell of its own: it renders
+ * under its call, so a link to it would open the session without reaching the match. It still ranks and shows its
+ * excerpt; only the deep link is left out.
+ */
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const linkable = (match: Record<string, unknown>) =>
+  !isToolResultEvent({
+    kind: text(match.kind),
+    type: text(match.type),
+    actorRole: text(match.actorRole) || text(match.actor_role),
+  } as ReplayEvent);
 
 /** One line around the first query word found, whitespace collapsed. */
 export function matchExcerpt(content: string, q: string): string | null {
@@ -73,19 +88,20 @@ export function rankTranscriptHits(matches: unknown[], q: string): TranscriptHit
       if (Date.parse(match.ts) > Date.parse(current.lastTs)) current.lastTs = match.ts;
       if (current.excerpt === null && match.content) {
         current.excerpt = matchExcerpt(match.content, q);
-        if (current.excerpt !== null) current.eventId = match.eventId;
+        if (current.excerpt !== null) current.eventId = linkable(match) ? match.eventId : null;
       }
       current.taskTitle ??= match.taskTitle || null;
       current.projectId ??= match.projectId || null;
       continue;
     }
+    const excerpt = match.content ? matchExcerpt(match.content, q) : null;
     sessions.set(key, {
       sessionId: match.sessionId,
       source: match.source,
       hits: 1,
       lastTs: match.ts,
-      excerpt: match.content ? matchExcerpt(match.content, q) : null,
-      eventId: match.eventId,
+      excerpt,
+      eventId: excerpt !== null && linkable(match) ? match.eventId : null,
       taskTitle: match.taskTitle || null,
       projectId: match.projectId || null,
     });
@@ -131,7 +147,7 @@ function hitRow(hit: TranscriptHit): SessionRow {
     projectId: hit.projectId,
     project: hit.projectId ? { name: hit.projectId } : null,
     lastTs: hit.lastTs,
-    search: { snippet: hit.excerpt, matchedBy: ["transcript"], eventId: hit.eventId },
+    search: { snippet: hit.excerpt, matchedBy: ["transcript"], eventId: hit.excerpt !== null ? hit.eventId : null },
   });
 }
 
