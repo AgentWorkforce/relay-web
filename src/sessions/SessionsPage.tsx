@@ -1089,7 +1089,7 @@ function SessionList({
                         href={sessionHref(
                           row.sessionId,
                           row.source,
-                          null,
+                          row.search?.eventId ?? null,
                           listState(query, "sessions"),
                         )}
                         onClick={onLinkClick}
