@@ -31,7 +31,7 @@ function releaseLabel(release: PublicRelease, many: boolean): string {
 
 /**
  * The site's Desktop installers at `<app path>/downloads`, open without
- * signing in: relaycontrol's anonymous public releases list. A signed-in
+ * signing in: relaycontrol's anonymous site-downloads list. A signed-in
  * visitor also gets the workspace's own downloads card below it. This page
  * never sends anyone to sign in.
  */

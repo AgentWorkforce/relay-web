@@ -399,7 +399,10 @@ function useDownload(resolve: Resolve, asset: FeedAsset, navigate: (url: string)
     setFailure(null);
     try {
       const url = await resolve(asset);
-      if (new URL(url).protocol !== "https:") throw new Error("The download link was not secure.");
+      // https, or this site's own path (the public page's anonymous downloads).
+      const target = new URL(url, window.location.origin);
+      if (target.protocol !== "https:" && !(url.startsWith("/") && target.origin === window.location.origin))
+        throw new Error("The download link was not secure.");
       navigate(url);
     } catch (error) {
       setFailure(

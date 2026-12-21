@@ -712,41 +712,38 @@ function captureRedirects() {
   return replace;
 }
 
+const STABLE_RELEASE = {
+  version: "2026.12.20",
+  published_at: "2026-12-20T10:00:00Z",
+  notes: "",
+  key_id: "k1",
+  envelope: {},
+  assets: [
+    ["Agent-Relay-arm64.dmg", "macOS", "arm64", "image"],
+    ["Agent-Relay-x64.dmg", "macOS", "x64", "image"],
+    ["Agent-Relay-Setup-x64.exe", "Windows", "x64", "setup"],
+    ["Agent-Relay-Setup-arm64.exe", "Windows", "arm64", "setup"],
+    ["agent-relay_amd64.deb", "Linux", "x64", "deb"],
+    ["agent-relay-x64.tar.gz", "Linux", "x64", "tarball"],
+  ].map(([name, platform, arch, kind], index) => ({
+    id: `a${index}`,
+    name,
+    platform,
+    arch,
+    kind,
+    size: 50_000_000 + index,
+    sha256: `${index}`.repeat(64),
+    download_path: `/api/v1/desktop/site-downloads/site/assets/a${index}`,
+  })),
+};
 const PUBLIC_RELEASES = {
-  profiles: [
-    {
-      id: "site",
-      product_name: "Agent Relay Desktop",
-      releases: [
-        {
-          version: "2026.12.20",
-          channel: "stable",
-          published_at: "2026-12-20T10:00:00Z",
-          assets: [
-            ["Agent-Relay-arm64.dmg", "macOS", "arm64"],
-            ["Agent-Relay-x64.dmg", "macOS", "x64"],
-            ["Agent-Relay-Setup-x64.exe", "Windows", "x64"],
-            ["Agent-Relay-Setup-arm64.exe", "Windows", "arm64"],
-            ["agent-relay_amd64.deb", "Linux", "x64"],
-            ["agent-relay-x64.tar.gz", "Linux", "x64"],
-          ].map(([name, platform, arch], index) => ({
-            name,
-            platform,
-            arch,
-            size: 50_000_000 + index,
-            sha256: `${index}`.repeat(64),
-            url: `https://downloads.example.test/${name}`,
-          })),
-        },
-      ],
-    },
-  ],
+  profiles: [{ id: "site", asset_prefix: "Agent-Relay", channels: { stable: STABLE_RELEASE, beta: null } }],
 };
 
 it("a signed-out visit to /downloads shows the site's installers with checksums and never redirects", async () => {
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: "/cloud/api", loginPath: "/login" };
   extra = (call) =>
-    call.path === "/cloud/api/v1/desktop-feed/public/releases"
+    call.path === "/cloud/api/v1/desktop/site-downloads"
       ? { body: PUBLIC_RELEASES }
       : { status: 401, body: { error: "unauthorized" } };
   window.history.replaceState(null, "", "/downloads");
@@ -754,12 +751,17 @@ it("a signed-out visit to /downloads shows the site's installers with checksums 
   try {
     render(<App />);
     expect(await screen.findByRole("heading", { name: /^Download /, level: 1 })).toBeInTheDocument();
-    for (const name of PUBLIC_RELEASES.profiles[0]!.releases[0]!.assets.map((asset) => asset.name))
+    for (const name of STABLE_RELEASE.assets.map((asset) => asset.name))
       expect(await screen.findByText(name)).toBeInTheDocument();
     expect(screen.getAllByText("SHA-256").length).toBeGreaterThanOrEqual(6);
     expect(screen.getByText("0".repeat(64))).toBeInTheDocument();
+    // A download is relaycontrol's anonymous asset route under the API base.
+    fireEvent.click(screen.getByRole("button", { name: "Download agent-relay_amd64.deb" }));
+    await waitFor(() =>
+      expect(window.location.assign).toHaveBeenCalledWith("/cloud/api/v1/desktop/site-downloads/site/assets/a4"),
+    );
     // The anonymous list is read without the session cookie.
-    const listCall = calls.find((call) => call.path.endsWith("/desktop-feed/public/releases"))!;
+    const listCall = calls.find((call) => call.path.endsWith("/v1/desktop/site-downloads"))!;
     expect(listCall.init.credentials).toBe("omit");
     // Let the signed-out session read settle: still no redirect, no rewrite, no workspace card.
     await waitFor(() => expect(calls.some((call) => call.path === "/cloud/api/v1/auth/whoami")).toBe(true));
@@ -781,7 +783,7 @@ it.each([
   ["a missing endpoint", { status: 404, body: { error: "not_found" } }],
 ])("signed-out /downloads with %s says downloads aren't available yet, without redirecting", async (_label, answer) => {
   extra = (call) =>
-    call.path.endsWith("/desktop-feed/public/releases") ? answer : { status: 401, body: { error: "unauthorized" } };
+    call.path.endsWith("/v1/desktop/site-downloads") ? answer : { status: 401, body: { error: "unauthorized" } };
   window.history.replaceState(null, "", "/downloads");
   const replace = captureRedirects();
   try {
@@ -797,7 +799,7 @@ it.each([
 
 it("a signed-in visit to /downloads keeps the workspace downloads card below the site list", async () => {
   extra = (call) =>
-    call.path.endsWith("/desktop-feed/public/releases") ? { body: PUBLIC_RELEASES } : undefined;
+    call.path.endsWith("/v1/desktop/site-downloads") ? { body: PUBLIC_RELEASES } : undefined;
   window.history.replaceState(null, "", "/downloads");
   try {
     render(<App />);
@@ -810,7 +812,7 @@ it("a signed-in visit to /downloads keeps the workspace downloads card below the
 
 it("on /downloads, a session that ends later only hides the workspace card, never redirects", async () => {
   extra = (call) =>
-    call.path.endsWith("/desktop-feed/public/releases")
+    call.path.endsWith("/v1/desktop/site-downloads")
       ? { body: PUBLIC_RELEASES }
       : call.path.startsWith("/cloud/api/v1/desktop/")
         ? { status: 401, body: { error: "unauthorized" } }
@@ -830,11 +832,10 @@ it("on /downloads, a session that ends later only hides the workspace card, neve
 });
 
 it("the public release picker is one Tab stop and moves with the arrow keys", async () => {
-  const stable = PUBLIC_RELEASES.profiles[0]!.releases[0]!;
-  const beta = { ...stable, version: "2026.12.21", channel: "beta", assets: stable.assets.slice(0, 1) };
+  const beta = { ...STABLE_RELEASE, version: "2026.12.21", assets: STABLE_RELEASE.assets.slice(0, 1) };
   extra = (call) =>
-    call.path.endsWith("/desktop-feed/public/releases")
-      ? { body: { profiles: [{ ...PUBLIC_RELEASES.profiles[0]!, releases: [beta, stable] }] } }
+    call.path.endsWith("/v1/desktop/site-downloads")
+      ? { body: { profiles: [{ ...PUBLIC_RELEASES.profiles[0]!, channels: { stable: STABLE_RELEASE, beta } }] } }
       : { status: 401, body: { error: "unauthorized" } };
   window.history.replaceState(null, "", "/downloads");
   captureRedirects();
