@@ -1,23 +1,35 @@
-// Demo 3 (planned work and to-dos), beat 5 – desktop. Ana's own to-dos and the session "Start with agent"
-// opens. Titles and defaults word for word from design-notes/demos/demo-3-tasks.md – change them there first.
+// Demo 3 (planned work and to-dos) – desktop: a sentence to the Orchestrator becomes a task card, started from
+// the card (beat 5). Tasks are web only (Khaliq, 20.12.): no to-do list here. Titles and defaults word for word from design-notes/demos/demo-3-tasks.md – change them there first.
 
-export type Todo = { id: string; title: string };
+import { DEMO_WORST } from "./worst";
 
-/** Ana's to-dos in the AWS migration (the other two to-dos belong to Leo and Julia, not shown on her Mac) */
-export const DEMO_TODOS: Todo[] = [
-  { id: "todo-teardown", title: "Tear down the old staging VMs" },
-  { id: "todo-retries", title: "Use Sonnet for terraform retries" },
-];
+/** Step 1: the sentence the Orchestrator turns into a task, and what it understood from it */
+export const SENTENCE_TASK = {
+  match: /tear down|staging vms/i,
+  answer: "Added to AWS migration.",
+  title: DEMO_WORST
+    ? "Tear down the old staging VMs, their EBS snapshots and the orphaned load balancers in eu-central-1 and us-east-1"
+    : "Tear down the old staging VMs",
+  owner: DEMO_WORST ? "Bartholomew Fitzgerald-Montgomery" : "Leo Brandt",
+  after: DEMO_WORST
+    ? "Bring up the staging cluster on EKS in eu-central-1 with three node groups, the shared VPC and peering to the legacy account"
+    : "Bring up the staging cluster on EKS",
+  removed: "Removed from AWS migration.",
+  source: "Via Orchestrator",
+  workstream: "AWS migration",
+};
+export const OWNERS = ["Ana Silva", "Bartholomew Fitzgerald-Montgomery", "Leo Brandt", "Julia Kim", "Felix Braun", "Omar Haddad", "Maya Chen"];
 
 /** The picker's choices and its defaults on desktop: Claude Code, Claude Sonnet, This Mac */
 // Same choices as the web's "Assign agent" (operator2/demos/TasksDemo.tsx); Codex switches the model to GPT-5 Codex
 export const AGENTS = ["Claude Code", "Codex", "Cursor"] as const;
 export const MODELS = ["Claude Sonnet", "Claude Opus", "GPT-5 Codex"] as const;
-
-/** The session the beat starts: infra-retries, linked to the to-do it came from */
-export const RETRIES = {
-  todo: "todo-retries",
-  agentName: "infra-retries",
-  prompt: "Use Sonnet for terraform retries: when terraform plan fails with the same error again, retry with Claude Sonnet instead of Claude Opus.",
-  result: "On it. I'm changing the retry step in modules/eks so a repeated terraform plan runs on Claude Sonnet.",
+/** Which models each agent can run, as on the web: Claude Code the Claude ones, Codex GPT-5 Codex, Cursor all three */
+export const MODELS_FOR: Record<(typeof AGENTS)[number], readonly string[]> = {
+  "Claude Code": ["Claude Sonnet", "Claude Opus"],
+  Codex: ["GPT-5 Codex"],
+  Cursor: MODELS,
 };
+
+/** Step 1's task, once started from the card */
+export const CLEANUP_AGENT = "infra-cleanup";

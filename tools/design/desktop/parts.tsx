@@ -74,11 +74,12 @@ export function DialogKeys({ box, onClose }: { box: RefObject<HTMLElement | null
   return null;
 }
 
-export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
+export function Switch({ checked, onChange, label, disabled, tabIndex }: { checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean; tabIndex?: number }) {
   return (
     <button
       type="button"
       role="switch"
+      tabIndex={tabIndex}
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
@@ -173,10 +174,27 @@ export function Select<T extends string | number>({
       trigger={({ open, triggerProps }) => (
         <button type="button" className={["dk-select", className].filter(Boolean).join(" ")} data-open={open || undefined} aria-label={label} {...triggerProps}>
           {icon?.(value)}
-          <span>{current?.label ?? ""}</span>
+          <span title={current?.label}>{current?.label ?? ""}</span>
           <ChevronDown size={12} aria-hidden="true" />
         </button>
       )}
     />
   );
+}
+
+/** Keyboard (QA 20.12.): while something opens in place (the ⌘J ask line), remember what had focus; when it
+ *  closes and focus would fall to the page, give it back – the way a Mac app returns to where you were */
+export function useReturnFocus(open: boolean) {
+  const back = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) {
+      back.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return;
+    }
+    const to = back.current;
+    back.current = null;
+    if (!to || !to.isConnected) return;
+    const lost = document.activeElement === document.body || !document.activeElement?.isConnected;
+    if (lost) to.focus();
+  }, [open]);
 }

@@ -146,9 +146,14 @@ button.gp-pill--tag[aria-pressed="true"] {
 .gp-join:not([data-joined], :disabled):active {
   background: color-mix(in srgb, var(--ar-ink) 72%, var(--panel, #0f1b29));
 }
+/* Secondary buttons, one hover across the app: only the fill lightens (3.5 → 8 % ink), the edge stays */
 .gp-join[data-joined]:not(.gp-join--member):is(:hover, :focus-visible) {
-  background: var(--v2-hover);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+}
+.gp-join:focus-visible,
+.gp-lookbtn:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
 }
 /* Joined → hover shows what a click does: the fill turns red with "Leave", not only the word */
 .gp-join__on,
@@ -912,13 +917,6 @@ button.gp-pill--tag[aria-pressed="true"] {
   color: var(--ar-ink);
 }
 
-/* The groups page: New group next to the title */
-.gp-pagehead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
 .gp-new__open {
   min-width: 0;
 }
@@ -985,7 +983,7 @@ button.gp-pill--tag[aria-pressed="true"] {
 }
 .gp-lookbtn:hover,
 .gp-lookbtn[aria-expanded="true"] {
-  box-shadow: inset 0 0 0 1px var(--ar-muted);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
 }
 .gp-look {
   position: absolute;

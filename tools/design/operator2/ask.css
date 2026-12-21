@@ -218,8 +218,13 @@
   font-size: 13px;
   cursor: pointer;
 }
+/* A secondary button: only the fill lightens, the edge stays */
 .ask-link:hover {
-  background: var(--v2-hover);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+}
+.ask-link:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
 }
 .ask-dock {
   position: sticky;

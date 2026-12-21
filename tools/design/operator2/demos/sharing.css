@@ -1,0 +1,155 @@
+/* Demo 4, beat 5: Shared and Connect on the Product group's page, and the room read only */
+
+/* The labels: neutral grey with one icon – groups are filled in their colour, tags outlined with a # */
+.sh-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--v2-fill);
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.15px;
+  white-space: nowrap;
+}
+.sh-label svg {
+  flex: none;
+}
+
+/* The room's row: a neutral mark in place of a face – two agents, no one person */
+.sh-row__mark {
+  border-radius: 50%;
+  background: var(--v2-fill);
+  color: var(--ar-muted);
+}
+
+/* The room, read only */
+.sh-room .v2c-head {
+  gap: 12px;
+}
+.sh-room__labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--ar-muted);
+  font-size: 13px;
+}
+.sh-room .v2c-head__title {
+  overflow-wrap: anywhere;
+}
+.sh-who {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-who__row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+.sh-who__row .o-logo {
+  width: 16px;
+  height: 16px;
+}
+.sh-who__name {
+  overflow: hidden;
+  color: var(--ar-ink);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-who__person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-who__person img {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.sh-room .v2c-text p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Message 5: the one question that reached a person, with what they decided – where it was asked */
+.sh-ask {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+}
+.sh-ask p {
+  margin: 0;
+}
+.sh-ask__q {
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+.sh-ask__done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--ar-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.sh-ask__done svg {
+  flex: none;
+  color: var(--ar-muted);
+}
+.sh-ask__by {
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+
+/* Narrow: the group page hides a row's tags below 1100px – the two labels stay, they are the point here */
+@media (max-width: 1100px) {
+  .gp-work__tags.sh-row__labels {
+    display: inline-flex;
+  }
+  .sh-row__labels .gp-pill--tag {
+    display: none;
+  }
+}
+@media (max-width: 559px) {
+  /* A phone: the labels move under the title, so the title keeps the row's width */
+  .gp-work__row.sh-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .gp-work__row.sh-row .gp-work__open {
+    padding-bottom: 4px;
+  }
+  .gp-work__tags.sh-row__labels {
+    justify-content: flex-start;
+    padding: 0 12px 10px 52px;
+  }
+  .sh-who__row {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .sh-who__person {
+    grid-column: 2;
+  }
+}

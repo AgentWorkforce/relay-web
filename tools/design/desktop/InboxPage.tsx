@@ -356,7 +356,7 @@ function Detail({
                 </span>
               ) : null}
               {/* What running out means, next to when */}
-              {!decided && approval && <span className="dk-ib-card__then">Counts as Deny when time runs out</span>}
+              {!decided && approval && <span className="dk-ib-card__then">Counts as {approval.denyLabel ?? "Deny"} when time runs out</span>}
             </div>
           </header>
 
@@ -397,7 +397,12 @@ function Detail({
                   </button>
                 )}
                 {/* Into the session where it asked; the session leads back here */}
-                {session && (
+                {/* Demo 4: asked in a Connect room – the link opens the room, not the session */}
+                {r.room ? (
+                  <button type="button" className="dk-link" onClick={() => openSession(r.room!)}>
+                    See it in the room <ArrowUpRight size={14} aria-hidden="true" />
+                  </button>
+                ) : session && (
                   <button type="button" className="dk-link" onClick={() => openSession(session.id, decided ? undefined : r.id)}>
                     See it in the session <ArrowUpRight size={14} aria-hidden="true" />
                   </button>
@@ -469,7 +474,7 @@ function Detail({
         {elsewhere && (
           <footer className="dk-ib-bar">
             <div className="dk-ib-bar__inner dk-ib-elsewhere" role="status">
-              <Check size={14} aria-hidden="true" /> Already decided.
+              <Check size={14} aria-hidden="true" /> {r.decidedBy ? `Decided by ${r.decidedBy}` : "Already decided."}
             </div>
           </footer>
         )}
@@ -479,7 +484,7 @@ function Detail({
               /* Two equal halves, the same sides as the swipe on mobile: Deny left, Approve right */
               <div className="dk-ib-bar__inner dk-ib-split">
                 <button type="button" className="dk-ib-split__deny" onClick={() => act(r, "denied")}>
-                  <X size={14} aria-hidden="true" /> Deny <kbd>D</kbd>
+                  <X size={14} aria-hidden="true" /> {approval.denyLabel ?? "Deny"} <kbd>D</kbd>
                 </button>
                 <button type="button" className="dk-primary dk-ib-split__approve" onClick={() => act(r, "approved")}>
                   <Check size={14} aria-hidden="true" /> Approve <kbd>A</kbd>

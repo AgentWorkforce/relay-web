@@ -191,23 +191,19 @@ button.dc-row[data-hot]:is(:hover, :focus-visible) {
   font-size: 13px;
   line-height: 20px;
 }
-.dc-tip > svg {
+.dc-tip svg {
   flex: none;
   margin-top: 2px;
   color: var(--dc-hot);
 }
 
-/* Demo 3, beat 3: the suggestion's one action, at its end */
-.dc-tip__add {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  margin: -4px -4px -4px auto;
+/* A long name ends in "…" next to its face; the full name is its tooltip */
+.dc-name > span:last-child:not(.dc-face) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.dc-tip__add:disabled {
-  color: var(--ar-muted);
-  cursor: default;
-  background: transparent;
-  box-shadow: none;
+.dc-name .dc-face {
+  flex: none;
 }

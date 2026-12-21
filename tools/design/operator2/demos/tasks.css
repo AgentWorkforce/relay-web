@@ -3,7 +3,8 @@
 
 .v2-tasks.dt .v2-table__head,
 .v2-tasks.dt .v2-table__row {
-  grid-template-columns: minmax(0, 1fr) 148px 148px 120px 72px;
+  /* the cost column fits the header's total too ("Cost est. $14,631") */
+  grid-template-columns: minmax(0, 1fr) 148px 148px 112px 112px;
 }
 
 /* A header per state, Linear-style: the state's mark, its name and how many – a quiet band across the table */
@@ -58,6 +59,10 @@
   object-fit: cover;
 }
 
+.v2-tasks.dt .v2-table__row:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
 .dt-status {
   display: flex;
   align-items: center;
@@ -72,7 +77,7 @@
 }
 .v2-table__row:is(:hover, :focus-within) .dt-agent .dt-assign,
 .dt-agent .dt-assign[aria-expanded="true"] {
-  display: inline-block;
+  display: inline-flex;
 }
 .v2-table__row:is(:hover, :focus-within) .dt-noagent,
 .dt-agent:has([aria-expanded="true"]) .dt-noagent {
@@ -81,6 +86,7 @@
 
 /* "Assign agent": a quiet button that says what it does */
 .dt-assign {
+  align-items: center;
   height: 28px;
   padding: 0 10px;
   border: 0;
@@ -95,9 +101,21 @@
   cursor: pointer;
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }
+/* Hover: only the fill lightens; the edge stays */
 .dt-assign:is(:hover, :focus-visible, [aria-expanded="true"]) {
-  background: var(--v2-hover);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+}
+.dt-assign:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.dt-assign__chev {
+  margin: 0 -2px 0 4px;
+  color: var(--ar-muted);
+  vertical-align: -2px;
+}
+.dt-assign[aria-expanded="true"] .dt-assign__chev {
+  transform: rotate(180deg);
 }
 
 /* The new agent, a moment before it's up: the chip breathes */
@@ -123,21 +141,38 @@
   }
 }
 
-/* The picker: three choices and Start, under its button – no title, the fields say it */
-.dt-pick {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: -10px;
-  z-index: 30;
+/* ---------- "Assign agent" folds out below its card, row or button – no popover ---------- */
+/* The height grows from nothing to what the choices need (grid rows 0fr → 1fr), the choices fade in */
+.dt-fold {
   display: grid;
-  gap: 12px;
-  width: 280px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--aui-surface, #182231);
-  box-shadow: 0 0 0 1px var(--v2-line), 0 16px 48px rgb(0 0 0 / 0.28);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1);
+  cursor: default;
+}
+.dt-fold[data-open] {
+  grid-template-rows: 1fr;
+}
+.dt-fold__inner {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.dt-fold[data-open] .dt-fold__inner {
+  opacity: 1;
+  transition-delay: 60ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-fold,
+  .dt-fold__inner {
+    transition: none;
+  }
+}
+/* The choices: three fields and Cancel / Start, no title – the fields say it */
+.dt-pick {
+  display: grid;
+  gap: 10px;
   letter-spacing: -0.15px;
-  animation: ac2-pop 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 .dt-field {
   display: grid;
@@ -150,41 +185,46 @@
   color: var(--ar-muted);
 }
 .dt-select {
-  position: relative;
+  min-width: 0;
+}
+/* The trigger: a quiet field with the current value; only its fill lightens on hover */
+.dt-select__btn {
   display: flex;
   align-items: center;
-}
-.dt-select select {
+  gap: 8px;
   width: 100%;
   height: 32px;
-  padding: 0 28px 0 10px;
+  padding: 0 8px 0 10px;
   border: 0;
   border-radius: 6px;
   background: var(--v2-fill);
   box-shadow: inset 0 0 0 1px var(--v2-line);
   color: var(--ar-ink);
   font: inherit;
-  appearance: none;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
 }
-.dt-select select:is(:hover, :focus-visible) {
-  background: var(--v2-hover);
-  outline: none;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+.dt-select__btn:is(:hover, [data-open]) {
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
 }
-.dt-select[data-logo] select {
-  padding-left: 34px;
+.dt-select__btn:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
 }
-.dt-select > .o-logo {
-  position: absolute;
-  left: 8px;
-  pointer-events: none;
+.dt-select__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .dt-select__chevron {
-  position: absolute;
-  right: 8px;
+  flex: none;
   color: var(--ar-faint);
-  pointer-events: none;
+}
+.dt-select__btn[data-open] .dt-select__chevron {
+  transform: rotate(180deg);
 }
 .dt-pick__foot {
   display: flex;
@@ -221,4 +261,394 @@
     opacity: 0;
     transform: translate(-50%, 8px);
   }
+}
+
+/* A to-do's owner, with where it came from under the name */
+.dt-owner {
+  display: grid;
+  min-width: 0;
+}
+.dt-source {
+  color: var(--ar-faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* "New task": a quiet line at the top of To do that becomes the field to type into */
+.dt-new {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: 44px;
+  margin-top: 2px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+button.dt-new:is(:hover, :focus-visible) {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dt-new--open {
+  cursor: text;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dt-new input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  outline: none;
+}
+.dt-new input::placeholder {
+  color: var(--ar-faint);
+}
+.dt-new__hint {
+  color: var(--ar-faint);
+  font-size: 12px;
+}
+
+/* ---------- The view switch: two icons right of the title, Linear-style ---------- */
+/* As small as the header's icon buttons: 14px icons, and a square behind each */
+.dt-views {
+  padding: 2px;
+}
+.dt-views button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.dt-views button:not([aria-selected="true"]):hover {
+  color: var(--ar-ink);
+}
+
+/* ---------- Board (after affectUI's Task Board): columns to the bottom on a quiet frame, cards alike ---------- */
+/* Three columns of one height: the window's foot, or the longest column when that is taller */
+.db {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+.db-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 12px 12px 0 0;
+  background: var(--v2-fill);
+  /* The whole column runs out softly at the window's foot, cards and frame alike */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent);
+}
+.db-col__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+/* All cards always in full; below the last one the column runs on and fades out (72px kept clear for it) */
+.db-cards {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 72px;
+}
+.db-cards > .dt-new {
+  flex: none;
+  height: 36px;
+  margin: 0;
+}
+/* Every card the same height, whatever it holds or however it's pointed at */
+.db-card {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--aui-surface, #0f1b29);
+  /* A quiet edge: just enough to set the card off its column */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ar-ink) 5%, transparent), 0 1px 2px rgb(0 0 0 / 0.06);
+  font-size: 13px;
+  cursor: pointer;
+  transition: box-shadow 160ms ease, background-color 160ms ease;
+}
+/* The face: one height (98px + the card's padding = 118px), resting or pointed at */
+.db-card__body {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 6px;
+  height: 98px;
+}
+.db-card:hover {
+  background: color-mix(in srgb, var(--ar-ink) 2.5%, var(--aui-surface, #0f1b29));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ar-ink) 8%, transparent), 0 1px 3px rgb(0 0 0 / 0.08);
+}
+.db-card:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -1px;
+}
+.db-card[data-new] {
+  animation: dt-arrive 600ms ease;
+}
+/* Two lines at most, cut with "…"; the whole title is in the details */
+.db-card__title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ar-ink);
+  font-weight: 500;
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* One line: face, owner, then source or place behind a thin divider – cut with "…" when it doesn't fit */
+.db-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ar-muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.db-card__owner {
+  flex: none;
+}
+.db-card__second {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-card__second::before {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 12px;
+  margin: 0 8px 0 4px;
+  background: color-mix(in srgb, var(--ar-ink) 20%, transparent);
+  vertical-align: -1px;
+}
+.db-face {
+  width: 16px;
+  height: 16px;
+}
+.db-card__foot {
+  align-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+/* The agent's name keeps room to be read; a long result yields (ellipsis) – the cost never does */
+.db-card__foot > .dt-agent {
+  flex: 1 0 72px;
+  min-width: 72px;
+}
+.db-card__end > .v2-state {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-card__end > .o2-num {
+  flex: none;
+}
+.db-card__end {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+/* "Assign agent" and its picker sit together; on a card and in the details the button is always shown */
+.dt-assignwrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.dt-assign[data-always] {
+  display: inline-flex;
+  margin-left: 0;
+}
+/* On a card: under a thin rule, inside the card, so the card simply grows */
+.db-card .dt-pick {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--v2-line);
+}
+/* In the list: a band under the row, the three fields side by side, Cancel and Start at the end */
+.v2-tasks .dt-fold .dt-pick {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 16px;
+  margin: 0 12px 0 40px;
+  padding: 4px 0 16px;
+}
+.v2-tasks .dt-fold .dt-field {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.v2-tasks .dt-fold .dt-pick__foot {
+  margin: 0;
+}
+/* On the task's page: under the button, above the properties */
+.td-side > .dt-fold {
+  /* closed it takes no room: the column's 20px gap is taken back */
+  margin-top: -20px;
+}
+.td-side > .dt-fold .dt-pick {
+  padding-top: 12px;
+}
+
+/* ---------- A task's own page: the text left, its properties in a narrow column right ---------- */
+.td {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 48px;
+  align-items: start;
+}
+.td-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.td-title {
+  margin: 0 0 8px;
+  color: var(--ar-ink);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+}
+.td-text {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+.td-steps {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.td-steps .v2s-label .o2-num {
+  margin-left: 4px;
+}
+.td-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.td-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+  color: var(--ar-ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+.td-step:hover {
+  background: var(--v2-hover);
+}
+.td-step input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.td-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ar-ink) 28%, transparent);
+  color: var(--panel, #0f1b29);
+}
+.td-step[data-done] {
+  color: var(--ar-muted);
+}
+.td-step[data-done] .td-box {
+  background: var(--ar-ink);
+  box-shadow: none;
+}
+.td-step:has(input:focus-visible) .td-box {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.td-side {
+  display: grid;
+  gap: 20px;
+  position: sticky;
+  top: 24px;
+}
+.td-action {
+  position: relative;
+  display: flex;
+}
+.td-action:empty {
+  display: none;
+}
+/* No action (an agent just started, no session yet): the properties start at the top, no rule above them */
+.td-action:empty + .td-props {
+  padding-top: 0;
+  border-top: 0;
+}
+.td-prop dd .dp-inline {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.td-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.td-props {
+  display: grid;
+  grid-template-columns: none;
+  gap: 4px;
+  padding-top: 20px;
+}
+.td-prop {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+}
+.dp-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }

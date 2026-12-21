@@ -2,7 +2,7 @@
 // Two pages (Tasks, Overlaps), each with a detail page of its own instead of a side panel; no tabs,
 // no design versions, no second rail. Every page has its own URL, so a task or an overlap can be
 // linked to directly (?page=task&id=…), and the browser's back button works.
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarDays, ChartGantt, Coins, ShieldCheck, Waypoints, ChevronDown, ChevronRight, FileText, FolderOpen, Hash, GitCompareArrows, ListTodo, RefreshCw, Users } from "lucide-react";
 import { AppShellFlat } from "../../../src/affectui/screens/app-shell-flat/component";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
@@ -18,6 +18,9 @@ import { AskPage } from "./AskPage";
 import { CostPage } from "./CostPage";
 import { CostDemo, costCrumbs } from "./demos/CostDemo";
 import { TasksDemo } from "./demos/TasksDemo";
+import { TaskDetail } from "./demos/TaskDetail";
+import { setDemoData, useDemoTasks } from "./demos/tasks-data";
+import { setCostWorst } from "./demos/cost-data";
 import { AccessPage } from "./AccessPage";
 import { AccessV2 } from "./AccessV2";
 import { GroupPage, GroupsNav, GroupsPage } from "./GroupPage";
@@ -33,11 +36,14 @@ import { OverlapDetailV3 } from "./OverlapDetailV3";
 import { OverlapDetailV4 } from "./OverlapDetailV4";
 import { densityFrom, emptyTask, withDensity, type Density } from "./data";
 import { DataSwitch } from "./DataSwitch";
+import "./a11y.css";
 import { registerArtifacts } from "./outcomes";
 import { VIEW_PARAMS } from "./urlState";
 import { useMarks, withOverlapRules, resolutionOf } from "./overlaps2";
 import { TaskSplit } from "./TaskSplit";
 import { SessionPage } from "./SessionPage";
+import { ConnectRoom, roomTitle, sharingRows } from "./demos/Sharing";
+import { ROOM_ID, setSharingWorst } from "./demos/sharing-data";
 import { SessionChat } from "./SessionChat";
 
 export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask" } | { page: "cost"; /** Demo only: a workstream, or "workstream:session" */ id?: string } | { page: "access" };
@@ -254,7 +260,9 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
     history.replaceState(null, "", url);
   };
   // None / a few / many entries – the review switch at the bottom centre (?data=…, remembered)
-  const [density, setDensityState] = useState<Density>(densityFrom);
+  const [pickedDensity, setDensityState] = useState<Density>(densityFrom);
+  // The demo always shows its own data: no None / Many there (the worst case stays behind ?worst=1)
+  const density: Density = demo ? "few" : pickedDensity;
   const setDensity = (next: Density) => {
     setDensityState(next);
     try {
@@ -303,7 +311,23 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
     history.replaceState(null, "", url);
   };
   // Demo 2's cost page and Demo 3's tasks hold fixed data of their own – no filters or period that wouldn't change it
-  const costDemo = demo && (route.page === "cost" || route.page === "tasks");
+  // The demos' worst case (dev-only, ?worst=1): long names, missing fields, big numbers – applied at the data
+  // boundary before the pages render, together with the density (none / a few / many)
+  const [worst] = useState(() => new URLSearchParams(location.search).get("worst") === "1");
+
+  // The cost numbers are plain module data, read while rendering: swap them before the page renders
+  useMemo(() => demo && (setCostWorst(worst), setSharingWorst(worst)), [demo, worst]);
+  // The tasks are a store with subscribers: swap them once this render is done
+  useLayoutEffect(() => {
+    if (demo) setDemoData(density, worst);
+  }, [demo, density, worst]);
+  // Demo 3: a task of the demo's board opens its own page
+  const demoTasks = useDemoTasks().tasks;
+  const demoTask = demo && route.page === "task" ? demoTasks.find((t) => t.id === route.id) : undefined;
+  // Demo 4: the room with Acme opens read only, on the session route
+  const room = demo && route.page === "session" && route.id === ROOM_ID;
+  const sharingDemo = demo && (room || (route.page === "group" && route.id === "product"));
+  const costDemo = demo && (route.page === "cost" || route.page === "tasks" || !!demoTask);
   const filtered = groupsOn && !costDemo && (route.page === "tasks" || route.page === "overlaps" || route.page === "cost" || route.page === "access" || route.page === "group");
   const scopeIds = groupsOn ? filterIds(groupFilter, groupStore.joined) : null;
   const tagIds = groupsOn && tagFilter.length ? tagFilter : null;
@@ -353,12 +377,18 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
     if (demo) for (const c of costCrumbs(route.id)) crumbs.push({ label: c.label, to: c.id ? { page: "cost", id: c.id } : undefined });
   }
   else if (route.page === "access") crumbs.push({ label: "Access" });
+  else if (room) {
+    crumbs.push({ label: "Groups", to: { page: "groups" } });
+    crumbs.push({ label: groupStore.groups.find((g) => g.id === "product")?.name ?? "Product", to: { page: "group", id: "product" } });
+    crumbs.push({ label: roomTitle() });
+  }
   else if (route.page === "overlaps" || route.page === "overlap") {
     crumbs.push({ label: "Overlaps", to: { page: "overlaps" } });
     const o = route.page === "overlap" ? data.overlaps.find((x) => x.id === route.id) : null;
     if (o) crumbs.push({ label: o.title });
   } else {
     crumbs.push({ label: "Tasks", to: { page: "tasks" } });
+    if (demoTask) crumbs.push({ label: demoTask.title });
     const task =
       route.page === "task"
         ? data.initiatives.find((i) => i.id === route.id)
@@ -378,6 +408,8 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
   else if (route.page === "report") page = <ReportV2 period={period} go={go} />;
   else if (route.page === "cost") page = demo ? <CostDemo id={route.id} go={go} /> : <CostPage period={period} groups={scopeIds} tags={tagIds} />;
   else if (route.page === "timeline") page = timelineLayout === 2 ? <TimelineV2 day={timelineDay} /> : <TimelinePage period={period} />;
+  else if (demoTask) page = <TaskDetail t={demoTask} go={go} />;
+  else if (room) page = <ConnectRoom />;
   else if (data.analysis === "empty")
     page = (
       <div className="o2-empty">
@@ -389,7 +421,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
   else if (route.page === "task") page = <TaskSplit data={data} id={route.id} go={go} />;
   else if (route.page === "session") page = sessionLayout === 2 ? <SessionChat data={data} id={route.id} /> : <SessionPage data={data} id={route.id} go={go} />;
   else if (route.page === "groups") page = <GroupsPage data={data} go={go} />;
-  else if (route.page === "group") page = group ? <GroupPage key={`${group.id}:${tagFilter.join(",")}`} data={view} group={group} go={go} filtered={!!tagIds} onSeeAll={() => { setGroupFilter(groupFilterFrom(group.id)); go({ page: "tasks" }); }} /> : <GroupsPage data={data} go={go} />;
+  else if (route.page === "group") page = group ? <GroupPage key={`${group.id}:${tagFilter.join(",")}`} data={view} group={group} go={go} filtered={!!tagIds} outside={sharingDemo ? { label: "Shared and Connect", rows: sharingRows(go) } : undefined} companies={demo} onSeeAll={() => { setGroupFilter(groupFilterFrom(group.id)); go({ page: "tasks" }); }} /> : <GroupsPage data={data} go={go} />;
   else if (route.page === "overlaps") page =
       overlapLayout === 2 ? <OverlapsV2 data={view} dismissed={dismissed} go={go} />
       : overlapLayout === 3 ? <OverlapsV3 data={view} dismissed={dismissed} go={go} />
@@ -400,7 +432,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
       : detailLayout === 3 ? <OverlapDetailV3 data={data} id={route.id} go={go} />
       : detailLayout === 4 ? <OverlapDetailV4 data={data} id={route.id} go={go} />
       : <OverlapPage data={data} id={route.id} go={go} />;
-  else if (demo && route.page === "tasks") page = <TasksDemo />;
+  else if (demo && route.page === "tasks") page = <TasksDemo go={go} />;
   else page = <TasksPage data={view} go={go} scoped={!!(scopeIds || tagIds) && (data.initiatives.length > 0 || data.projects.length > 0)} />;
 
   return (
@@ -489,9 +521,10 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
           ),
         }}
       >
-        <main className={`o2 v2 flat-shell__content${route.page === "task" || (route.page === "session" && sessionLayout === 1) ? " v2--split" : ""}`} data-demo={demo || undefined}>{page}</main>
+        <main className={`o2 v2 flat-shell__content${(route.page === "task" && !demoTask) || (route.page === "session" && sessionLayout === 1 && !room) ? " v2--split" : ""}`} data-demo={demo || undefined}>{page}</main>
       </AppShellFlat>
-      {(
+      {/* The review bar is for the design rounds – the demo shows only the round switch in the sidebar */}
+      {!demo && (
       <DataSwitch
         value={density}
         onChange={setDensity}
@@ -501,7 +534,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
               ? { count: 2, value: timelineLayout, onChange: setTimelineLayout }
               : route.page === "access"
                 ? { count: 2, value: accessLayout, onChange: setAccessLayout }
-            : route.page === "session"
+            : route.page === "session" && !room
               ? { count: 2, value: sessionLayout, onChange: setSessionLayout }
               : route.page === "overlaps"
                 ? { count: 3, value: overlapLayout, onChange: setOverlapLayout }

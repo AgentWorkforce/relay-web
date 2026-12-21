@@ -29,6 +29,9 @@ import { HarnessLogo } from "../operator/WeekPanel";
 import type { Route as OperatorRoute } from "../operator2/App";
 import { desktopDemo, setDesktopDemo } from "../demo";
 import { ApprovalsDemo } from "./demos/ApprovalsDemo";
+import { ConnectRoom, RoomCrumb, SharedCrumb, SharingDemo } from "./demos/sharing";
+import { ROOM } from "./demos/sharing-data";
+import { DEMO_AGENT } from "./demos/approvals-data";
 import { DATA_MODE, DATA_MODES, desktopData, ME, ME_EMAIL, type DesktopSession } from "./model";
 import { NowPanel, useRunningCount } from "./RunningNow";
 import { DEFAULT_VIEW, listed, queryLabel, SessionsPage, type SavedView, type ViewState } from "./SessionsPage";
@@ -329,7 +332,21 @@ export function DesktopApp() {
                 },
               ]
           : route.page === "session" && open
-            ? [{ label: "Sessions", to: { page: "sessions" } }, { label: <TitleEditor s={open} update={update} /> }]
+            ? [
+                { label: "Sessions", to: { page: "sessions" } },
+                {
+                  label:
+                    desktopDemo() && open.agentName === DEMO_AGENT ? (
+                      <SharedCrumb>
+                        <TitleEditor s={open} update={update} />
+                      </SharedCrumb>
+                    ) : (
+                      <TitleEditor s={open} update={update} />
+                    ),
+                },
+              ]
+            : route.page === "session" && desktopDemo() && route.id === ROOM.id
+              ? [{ label: "Sessions", to: { page: "sessions" } }, { label: <RoomCrumb /> }]
             : [{ label: "Sessions" }];
 
   if (route.page === "orchestrator" && !askSeen) setAskSeen(true);
@@ -379,6 +396,8 @@ export function DesktopApp() {
         openSession={(id, from) => go({ page: "session", id, from })}
       />
     );
+  // Demo 4: the Connect room opens like a session, from its row in the list
+  else if (route.page === "session" && desktopDemo() && route.id === ROOM.id) page = <ConnectRoom openInbox={(id) => go({ page: "inbox", id })} />;
   else if (route.page === "session" && open)
     page = (
       <SessionView
@@ -584,8 +603,18 @@ export function DesktopApp() {
       )}
       <div className="dk-devbar">
         <DemoToggle />
-        {/* Demo mode: Demo 1's beats in place of the data switch (the demo has its own data) */}
-        {desktopDemo() ? <ApprovalsDemo openInbox={(id) => go({ page: "inbox", id })} /> : <DataToggle />}
+        {/* Demo mode: each demo's steps fold out of its name; no data switch (?worst=1 or ?data=worst still works) */}
+        {desktopDemo() && <ApprovalsDemo openInbox={(id) => go({ page: "inbox", id })} />}
+        {desktopDemo() && (
+          <SharingDemo
+            openSession={() => {
+              const infra = sessions.find((x) => x.agentName === DEMO_AGENT);
+              if (infra) go({ page: "session", id: infra.id });
+            }}
+            openList={() => go({ page: "sessions" })}
+          />
+        )}
+        {!desktopDemo() && <DataToggle />}
       </div>
       {toast && (
         <div className="dk-toast" role="status">

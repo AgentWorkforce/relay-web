@@ -2,11 +2,14 @@
 // spec – the same story, requests and copy as on mobile. Only loaded in Demo mode (?demo=1); the desktop plays
 // beats 5–6: the requests Ana decided on her phone show up as done, then a new one arrives at her desk.
 import type { ApprovalRequest, Decision, InboxRequest } from "../inbox";
+import { DEMO_WORST } from "./worst";
 
-export const DEMO_AGENT = "infra-staging";
+export const DEMO_AGENT = DEMO_WORST ? "infra-staging-eu-central-1-cluster-bootstrap" : "infra-staging";
 export const DEMO_TASK = { id: "aws-migration", name: "AWS migration" };
 /** The session infra-staging runs in: Claude Code on the MacBook Pro */
-export const DEMO_SESSION_TITLE = "Bring up the staging cluster on EKS";
+export const DEMO_SESSION_TITLE = DEMO_WORST
+  ? "Bring up the staging cluster on EKS in eu-central-1 with three node groups, the shared VPC and peering to the legacy account"
+  : "Bring up the staging cluster on EKS";
 
 const approval = (r: Omit<ApprovalRequest, "kind" | "scope" | "expiresInMin" | "expiresAt" | "ago"> & Partial<ApprovalRequest>): ApprovalRequest => ({
   kind: "approval",
@@ -24,15 +27,17 @@ export const DEMO_REQUESTS: InboxRequest[] = [
   approval({
     id: "demo-terraform",
     agent: DEMO_AGENT,
-    title: "Apply the Terraform plan to staging",
+    title: DEMO_WORST
+      ? "Apply the Terraform plan for the eu-central-1 staging cluster, its three node groups and the VPC peering to the legacy account"
+      : "Apply the Terraform plan to staging",
     urgent: true,
     note: "The staging cluster on EKS is written and planned. Applying it is the first of three steps to bring it up.",
     effect: "Creates the EKS cluster, 3 nodes and the VPC in eu-central-1 (staging account).",
     denyEffect: "Nothing is created; infra-staging stops and waits for you.",
     actions: facts([
       ["Plan", "+14 to add · 0 to change · 0 to destroy"],
-      ["Account", "staging (eu-central-1)"],
-      ["Est. cost", "~$310 / month"],
+      ["Account", DEMO_WORST ? "arn:aws:iam::184467440737:role/OrganizationAccountAccessRole-staging-eu-central-1" : "staging (eu-central-1)"],
+      ["Est. cost", DEMO_WORST ? "~$12,480.75 / month" : "~$310 / month"],
     ]),
     explain: [
       "I wrote the cluster in modules/eks and ran terraform plan against the staging account. Nothing touches production. If you say no, I stop here and the old staging keeps running.",

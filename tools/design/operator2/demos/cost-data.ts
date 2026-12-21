@@ -219,3 +219,28 @@ export const tokensLabel = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} M
 export const durationLabel = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
 export const resultLabel = (w: Workstream) =>
   w.merged || w.review ? [w.merged && `${w.merged} ${w.merged === 1 ? "PR" : "PRs"} merged`, w.review && `${w.review} in review`].filter(Boolean).join(", ") : "–";
+
+// ---- Worst case (dev-only, the review bar's "Worst case") ----
+// Long workstream and person names, a five-figure week, a workstream with no merged work. Swapped in place,
+// so every page that reads these lists sees the same data; switching back restores the story's numbers.
+const STORY = { days: DAYS.map((d) => d.cost), week: { ...WEEK }, workstreams: WORKSTREAMS.map((w) => ({ ...w })), people: PEOPLE.map((p) => ({ ...p })) };
+export function setCostWorst(on: boolean) {
+  Object.assign(WEEK, on ? { ...STORY.week, total: 128_440, sessions: 21_384, people: 1_284, lastWeek: 96_210, change: 33 } : STORY.week);
+  WORKSTREAMS.splice(
+    0,
+    WORKSTREAMS.length,
+    ...(on
+      ? [
+          { ...STORY.workstreams[0]!, name: "AWS migration – eu-central-1 and us-east-2 with the blue/green cutover", cost: 48_612 },
+          { ...STORY.workstreams[1]!, cost: 27_410.55 },
+          { ...STORY.workstreams[2]!, name: "CI", cost: 19_800, merged: 0, review: 0 },
+          ...STORY.workstreams.slice(3).map((w) => ({ ...w })),
+        ]
+      : STORY.workstreams.map((w) => ({ ...w }))),
+  );
+  PEOPLE.splice(0, PEOPLE.length, ...(on ? [{ name: "Aleksandra Wiśniewska-Kowalczyk", cost: 40_210 }, { name: "Jo", cost: 26_100 }, { name: "Julia Kim", cost: 21_900 }] : STORY.people.map((p) => ({ ...p }))));
+  OTHER_PEOPLE.cost = WEEK.total - PEOPLE.reduce((a, p) => a + p.cost, 0);
+  OTHER_PEOPLE.count = on ? 1_281 : 6;
+  DAYS.forEach((d, i) => (d.cost = STORY.days[i] == null ? null : STORY.days[i]! * (on ? 100 : 1)));
+  CACHE.clear();
+}

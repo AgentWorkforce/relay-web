@@ -8,11 +8,13 @@ import type { Overview } from "../operator/model";
 import { HARNESS_LABELS } from "../operator/WeekPanel";
 import { SessionChat } from "../operator2/SessionChat";
 import { machineName, ME, STATUS_LABEL, UPLOAD_LABEL, type DesktopSession } from "./model";
-import { Confirm, Switch, UploadIcon } from "./parts";
+import { Confirm, Switch, UploadIcon, useReturnFocus } from "./parts";
 import { PanelResizer } from "../operator2/PanelResizer";
 import { SidebarLeftIcon } from "../../../src/shell/shell-icons";
 import { desktopDemo } from "../demo";
 import { COST_AGENT, SESSION_COST } from "./demos/cost-data";
+import { DEMO_AGENT } from "./demos/approvals-data";
+import { PulledLine, SharedRow } from "./demos/sharing";
 
 type Sent = { text: string; at: number };
 
@@ -43,6 +45,7 @@ export function SessionView({
   const end = useRef<HTMLDivElement>(null);
   // The Orchestrator: one button and ⌘J open its ask line at the top of the chat – the chat keeps one field, its own
   const [asking, setAsking] = useState(false);
+  useReturnFocus(asking);
   const chat = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -160,7 +163,7 @@ export function SessionView({
                 <dt>Tokens</dt>
                 <dd className="o2-num dk-props__num">{SESSION_COST.tokens}</dd>
                 <dt>Model</dt>
-                <dd>{SESSION_COST.model}</dd>
+                <dd title={SESSION_COST.model}>{SESSION_COST.model}</dd>
               </>
             )}
             <dt>{mine ? "Machine" : "Person"}</dt>
@@ -223,6 +226,8 @@ export function SessionView({
                 </span>
                 <Switch label="Upload session" checked={s.upload !== "local"} onChange={(on) => (on ? update([s.id], { upload: "uploading" }) : setConfirm("delete"))} />
               </dd>
+              {/* Demo 4, beat 1: share this one session with a link */}
+              {desktopDemo() && s.agentName === DEMO_AGENT && <SharedRow notify={notify} />}
             </dl>
             {s.upload === "waiting" && (
               <p className="dk-props__hint">
@@ -259,6 +264,8 @@ export function SessionView({
           <SidebarLeftIcon size={16} aria-hidden="true" />
         </button>
         <SessionChat data={data} id={s.id} />
+        {/* Demo 4, beat 2: Acme's agent pulled it in – one quiet line, no notification */}
+        {desktopDemo() && s.agentName === DEMO_AGENT && <PulledLine />}
         {sent.length > 0 && (
           <ol className="v2c-thread dk-sent">
             {sent.map((m, i) => (

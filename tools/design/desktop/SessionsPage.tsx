@@ -10,10 +10,12 @@ import { ago } from "../operator/model";
 import { fixtureClock } from "../scenarios";
 import { faceOf } from "../operator2/brands";
 import { MACHINES, machineName, ME, STATUS_LABEL, TASK_NAMES, UPLOAD_LABEL, type DesktopSession } from "./model";
-import { Confirm, DialogKeys, Select, Switch, UploadIcon, inWindow } from "./parts";
+import { RoomRow, ShareLabel, useSharing } from "./demos/sharing";
+import { ROOM } from "./demos/sharing-data";
+import { DEMO_AGENT } from "./demos/approvals-data";
+import { Confirm, DialogKeys, Select, Switch, UploadIcon, inWindow, useReturnFocus } from "./parts";
 import { desktopDemo } from "../demo";
 import { COST_AGENT, COST_FLAG, YOUR_WEEK } from "./demos/cost-data";
-import { TodoGroup } from "./demos/TodoGroup";
 
 export type Group = "none" | "harness" | "project" | "status" | "machine" | "week";
 export type SortKey = "updated" | "title" | "status" | "project" | "created" | "harness" | "model" | "directory" | "machine" | "messages" | "upload";
@@ -205,6 +207,7 @@ export function SessionsPage({
   const set = (patch: Partial<ViewState>) => setView({ ...view, ...patch });
   // The Orchestrator: its button or ⌘J open the ask line under the toolbar, Escape on an empty field closes it
   const [asking, setAsking] = useState(false);
+  useReturnFocus(asking);
   const askBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -277,6 +280,8 @@ export function SessionsPage({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selected.length]);
+  // Keyboard (QA 20.12.): the list is one Tab stop, like a Mac table – ↑↓ Home End move, Enter opens, Space selects
+  const [cursor, setCursor] = useState<string | null>(null);
   const toggleSel = (id: string) => setSelected((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
   const cols = view.columns;
   const template = ["28px", "minmax(0, 1fr)", ...cols.map((c) => (c === "Directory" ? "180px" : c === "Model" ? "140px" : "112px")), "88px", "72px", "64px", "104px"].join(" ");
@@ -308,7 +313,17 @@ export function SessionsPage({
       {/* No page title: search on the left, Reset / Save view right after it, Display at the far right */}
       <header className="v2-head dk-head">
         <div className="dk-toolbar">
-        <div className="dk-search" data-focus={focus || undefined} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
+        {/* Keyboard (QA 20.12.): the suggestions stay open while focus is anywhere in the search – ↓ goes into them,
+            arrows move between filters, Escape goes back to the field. Tab skips them: one stop for the whole search */}
+        <div
+          className="dk-search"
+          data-focus={focus || undefined}
+          onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}
+          onBlur={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+            setTimeout(() => setFocus(false), 120);
+          }}
+        >
           <Search size={16} aria-hidden="true" />
           {/* Tags and text share one strip of fixed width: more filters scroll inside it, the bar never grows */}
           <div
@@ -334,9 +349,15 @@ export function SessionsPage({
             placeholder={filters.length ? "" : "Search or filter…"}
             onChange={(e) => setParts(filters, e.target.value)}
             onFocus={() => setFocus(true)}
-            onBlur={() => setTimeout(() => setFocus(false), 120)}
             onKeyDown={(e) => {
               if (e.key === "Escape") (e.target as HTMLInputElement).blur();
+              else if (e.key === "ArrowDown" && focus) {
+                const first = e.currentTarget.closest(".dk-search")?.querySelector<HTMLElement>(".dk-fchip");
+                if (first) {
+                  e.preventDefault();
+                  first.focus();
+                }
+              }
               else if (e.key === "Backspace" && !text && filters.length) setParts(filters.slice(0, -1), "");
               else if (e.key === "Enter" && word) {
                 const next = offered.find((f) => !filters.includes(f.token));
@@ -356,7 +377,26 @@ export function SessionsPage({
             <kbd>/</kbd>
           )}
           {focus && offered.length > 0 && (
-            <div className="dk-suggest" role="listbox" aria-label="Filters">
+            <div
+              className="dk-suggest"
+              role="listbox"
+              aria-label="Filters"
+              onKeyDown={(e) => {
+                const chips = [...e.currentTarget.querySelectorAll<HTMLElement>(".dk-fchip")];
+                const i = chips.indexOf(document.activeElement as HTMLElement);
+                const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+                if (e.key === "Escape" || (step === -1 && i === 0)) {
+                  e.preventDefault();
+                  input.current?.focus();
+                } else if (step) {
+                  e.preventDefault();
+                  chips[Math.min(chips.length - 1, i + step)]?.focus();
+                } else if (e.key === "Home" || e.key === "End") {
+                  e.preventDefault();
+                  chips[e.key === "Home" ? 0 : chips.length - 1]?.focus();
+                }
+              }}
+            >
               {offeredGroups.map((g) => (
                 <div key={g} className="dk-suggest__group">
                   <span className="dk-suggest__label">{g}</span>
@@ -368,6 +408,7 @@ export function SessionsPage({
                           key={f.token}
                           type="button"
                           role="option"
+                          tabIndex={-1}
                           aria-selected={filters.includes(f.token)}
                           className="dk-fchip"
                           onMouseDown={(e) => e.preventDefault()}
@@ -411,8 +452,6 @@ export function SessionsPage({
         </div>
       )}
 
-      {/* Demo 3, beat 5: Ana's to-dos, above her sessions */}
-      {desktopDemo() && <TodoGroup update={update} open={open} />}
       <section className="v2-section" aria-label="Sessions">
         <div className="v2-table dk-table" role="table" data-selecting={selected.length > 0 || undefined} style={{ ["--dk-cols-wide" as string]: template, ["--dk-cols-narrow" as string]: narrowTemplate }}>
           {rows.length > 0 && (
@@ -465,6 +504,8 @@ export function SessionsPage({
               </button>
             </div>
           )}
+          {/* Demo 4, beat 3: the Connect room, on top of the list */}
+          {desktopDemo() && rows.length > 0 && <RoomRow cols={cols.length} open={() => open(ROOM.id)} />}
           {groups.map(([g, items]) => (
             <Fragment key={g}>
               {view.group !== "none" && (
@@ -485,16 +526,32 @@ export function SessionsPage({
                 <div
                   key={s.id}
                   role="row"
-                  tabIndex={0}
+                  tabIndex={s.id === (pageRows.some((r) => r.id === cursor) ? cursor : pageRows[0]?.id) ? 0 : -1}
+                  onFocus={(e) => e.target === e.currentTarget && setCursor(s.id)}
                   className="v2-table__row dk-row"
                   data-selected={selected.includes(s.id) || undefined}
                   data-hidden={s.hidden || undefined}
                   data-stripe={i % 2 === 1 || undefined}
                   onClick={() => open(s.id)}
-                  onKeyDown={(e) => e.key === "Enter" && open(s.id)}
+                  onKeyDown={(e) => {
+                    const self = e.target === e.currentTarget;
+                    if (self && e.key === "Enter") open(s.id);
+                    else if (self && e.key === " ") {
+                      e.preventDefault();
+                      toggleSel(s.id);
+                    } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+                      const all = [...(e.currentTarget.closest("[role=table]")?.querySelectorAll<HTMLElement>(".dk-row") ?? [])];
+                      const at = all.indexOf(e.currentTarget);
+                      const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
+                      if (all[to]) {
+                        e.preventDefault();
+                        all[to].focus();
+                      }
+                    }
+                  }}
                 >
                   <span role="cell" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" className="dk-check" aria-label={`Select ${s.title}`} checked={selected.includes(s.id)} onChange={() => toggleSel(s.id)} />
+                    <input type="checkbox" tabIndex={-1} className="dk-check" aria-label={`Select ${s.title}`} checked={selected.includes(s.id)} onChange={() => toggleSel(s.id)} />
                   </span>
                   <span className="v2-task" role="cell">
                     {/* Whose session it is (their photo, also Ana's own), and the harness as a small badge on it */}
@@ -506,9 +563,9 @@ export function SessionsPage({
                     <span className="v2-task__text">
                       <span className="v2-task__name dk-line" dir="auto" title={s.title} data-unread={s.unread || undefined}>
                         {s.unread && <span className="dk-unread" aria-label="Unread" />}
-                        {s.title}
+                        {desktopDemo() && s.agentName === DEMO_AGENT ? <SharedTitle title={s.title} /> : s.title}
                       </span>
-                      <span className="v2-task__line dk-line dk-parts" dir="auto" title={subline(s).join(", ")}>
+                      <span className="v2-task__line dk-line dk-parts" dir="auto" title={[...subline(s), ...(desktopDemo() && s.agentName === COST_AGENT ? [`${COST_FLAG.cost} ${COST_FLAG.why}`] : [])].join(", ")}>
                         {subline(s).map((p) => (
                           <span key={p}>{p}</span>
                         ))}
@@ -516,7 +573,8 @@ export function SessionsPage({
                         {desktopDemo() && s.agentName === COST_AGENT && (
                           <span className="dk-cost-flag">
                             <TriangleAlert size={12} aria-hidden="true" />
-                            <b>{COST_FLAG.cost}</b> {COST_FLAG.why}
+                            <b>{COST_FLAG.cost}</b>
+                            <span className="dk-cost-flag__why">{COST_FLAG.why}</span>
                           </span>
                         )}
                       </span>
@@ -545,7 +603,7 @@ export function SessionsPage({
                   </span>
                   <span role="cell" className="dk-center" onClick={(e) => e.stopPropagation()}>
                     {s.owner === ME ? (
-                      <Switch label={`Messages for ${s.title}`} checked={s.messages} onChange={(on) => update([s.id], { messages: on })} />
+                      <Switch label={`Messages for ${s.title}`} tabIndex={s.id === cursor ? 0 : -1} checked={s.messages} onChange={(on) => update([s.id], { messages: on })} />
                     ) : (
                       <Radio size={14} className="dk-onrelay" aria-label="On the relay" />
                     )}
@@ -807,3 +865,15 @@ function SaveView({ view, setView, saved, setSaved }: { view: ViewState; setView
 }
 
 export const MachineIcon = ({ kind }: { kind: string }) => (kind === "cloud" ? <Cloud size={16} aria-hidden="true" /> : <Laptop size={16} aria-hidden="true" />);
+
+/** Demo 4: infra-staging's title, with the Shared label once Ana shared it */
+function SharedTitle({ title }: { title: string }) {
+  const s = useSharing();
+  const shared = s.shared || s.sent.length > 0;
+  return (
+    <>
+      <span className="dk-line">{title}</span>
+      {shared && <ShareLabel kind="shared" />}
+    </>
+  );
+}

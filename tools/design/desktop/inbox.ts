@@ -21,6 +21,10 @@ type Base = {
   /** "Explain more": the agent's longer account – what it did so far, why this, what happens if you say no */
   explain?: string[];
   urgent?: boolean;
+  /** Demo 4: decided on another device by this person – the request says "Decided by …" */
+  decidedBy?: string;
+  /** Demo 4: asked in this Connect room (its id); "See it in the room" opens it */
+  room?: string;
 };
 export type ApprovalRequest = Base & {
   kind: "approval";
@@ -28,6 +32,8 @@ export type ApprovalRequest = Base & {
   effect: string;
   /** What happens if denied (Demo 1 says both); without it, only the effect shows */
   denyEffect?: string;
+  /** The no-button's word when the spec names another one (Demo 4: "Decline") */
+  denyLabel?: string;
   actions: RequestAction[];
   /** What one approval covers: "One use" and the like */
   scope: string;

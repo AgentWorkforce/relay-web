@@ -3,8 +3,6 @@
 import { MACHINES, ME, TASK_NAMES, type DesktopSession } from "../model";
 import { fixtureClock } from "../../scenarios";
 import { DEMO_AGENT, DEMO_SESSION_TITLE, DEMO_TASK } from "./approvals-data";
-import { RETRIES, DEMO_TODOS } from "./todos-data";
-import { retries } from "./todos";
 
 export function demoSessions(sessions: DesktopSession[]) {
   TASK_NAMES[DEMO_TASK.id] = DEMO_TASK.name;
@@ -26,25 +24,6 @@ export function demoSessions(sessions: DesktopSession[]) {
       prompt: "Bring up the staging cluster on EKS in the staging account. Production stays as it is.",
       result: "I wrote the cluster in modules/eks and ran terraform plan against the staging account. Nothing touches production. Next I need your approval to apply the plan.",
     };
-  }
-  // Demo 3: the session "Start with agent" opens, prepared in a teammate's slot so it stays out of Ana's list
-  // (and its chat has a transcript) until she starts it
-  const slot = sessions.find((s) => s.owner !== ME && !s.hidden && s !== infra);
-  if (slot) {
-    const title = DEMO_TODOS.find((t) => t.id === RETRIES.todo)!.title;
-    Object.assign(slot, { title, agentName: RETRIES.agentName, messages: true, project: "relay-desktop", spawnedBy: undefined, unread: false });
-    slot.item = {
-      ...slot.item,
-      title,
-      agent: RETRIES.agentName,
-      source: "claude",
-      status: "active",
-      lastTs: fixtureClock,
-      prompt: RETRIES.prompt,
-      result: RETRIES.result,
-      person: { id: slot.item.person?.id ?? "ana", name: ME },
-    };
-    retries.id = slot.id;
   }
   // fix-tests asks the demo's question: make sure there is a Codex session for it
   if (!sessions.some((s) => s.agentName === "fix-tests")) {

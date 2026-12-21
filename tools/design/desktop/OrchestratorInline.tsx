@@ -7,6 +7,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUp, Filter, MessageSquare, Waypoints, X } from "lucide-react";
 import { HarnessLogo } from "../operator/WeekPanel";
 import { MACHINES, machineName, ME, STATUS_LABEL, TASK_NAMES, type DesktopSession } from "./model";
+import { desktopDemo } from "../demo";
+import { SENTENCE_TASK } from "./demos/todos-data";
+import { TaskCard } from "./demos/TaskCard";
 
 /** What the panel is looking at: the session list as filtered now, or one session */
 export type OrchScope = { kind: "list"; label: string; query: string; rows: DesktopSession[] } | { kind: "session"; s: DesktopSession };
@@ -42,6 +45,8 @@ function suggestionsFor(scope: OrchScope): string[] {
 function answer(question: string, scope: OrchScope, all: DesktopSession[]): Answer {
   const q = question.toLowerCase();
   const has = (...w: string[]) => w.some((x) => q.includes(x));
+  // Demo 3, step 1: a sentence about work still to do becomes a task (no preset suggestion for it)
+  if (desktopDemo() && SENTENCE_TASK.match.test(question)) return { text: <TaskCard />, actions: [] };
 
   if (scope.kind === "session") {
     const s = scope.s;

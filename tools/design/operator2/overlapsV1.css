@@ -2,8 +2,9 @@
 .ov1 {
   --ov1-open: var(--ar-blue);
   --ov1-done: var(--v2-green, #3fb950);
+  --v2-flow: 32px;
   display: grid;
-  gap: 32px;
+  gap: var(--v2-flow);
   min-width: 0;
   letter-spacing: -0.15px;
 }

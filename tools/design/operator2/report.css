@@ -1,8 +1,9 @@
 /* The prospect report – every rule under .rp. Same scale as the rest of v2: 12/13/14/16/18/24, 400/500,
    radii 6/8/12, fills over strokes. */
 .rp {
+  --v2-flow: 48px;
   display: grid;
-  gap: 48px;
+  gap: var(--v2-flow);
   min-width: 0;
   letter-spacing: -0.15px;
 }
@@ -868,7 +869,8 @@
 /* ================= Report, cleaner (2 Dec) =================
    The active number is a quiet raised tile – no underline; the rest read as muted until picked. */
 .rp2 {
-  gap: 40px;
+  --v2-flow: 40px;
+  gap: var(--v2-flow);
 }
 .rp2-trend {
   gap: 4px;

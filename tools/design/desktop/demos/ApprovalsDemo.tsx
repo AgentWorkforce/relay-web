@@ -4,6 +4,7 @@
 //  6 – later: the decided card is gone, the Inbox empty (Florian, 17.12.); then a new request from
 //      infra-staging comes in and fills it; she approves it with the button.
 // The presenter steps through them; everything else is the app's own Inbox.
+import { DemoGroup } from "./DemoGroup";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HarnessLogo } from "../../operator/WeekPanel";
@@ -68,18 +69,17 @@ export function ApprovalsDemo({ openInbox }: { openInbox: (id?: string) => void 
       </button>,
       document.body,
     )}
-    <div className="dk-datatoggle dk-demo1" role="group" aria-label="Demo 1: Approvals from anywhere">
-      <span className="dk-demo1__label">Demo 1</span>
+    <DemoGroup name="Demo 1" title="Approvals from anywhere">
       <button type="button" aria-pressed={step === 0} onClick={start} title="Ana at her desk, the DNS request open">
         Start
       </button>
       <button type="button" aria-pressed={step === 5} disabled={step !== 0} onClick={fromPhone} title="Beat 5: what Ana decided on her phone arrives">
-        5 · Decided on phone
+        5 Decided on phone
       </button>
       <button type="button" aria-pressed={step === 6} disabled={step !== 5} onClick={arrives} title="Beat 6: infra-staging asks again">
-        6 · New request
+        6 New request
       </button>
-    </div>
+    </DemoGroup>
     </>
   );
 }

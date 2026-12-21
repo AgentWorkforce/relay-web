@@ -17,6 +17,7 @@ export function DataSwitch({
   layout,
   variant,
   hideDensity,
+  worst,
 }: {
   value: Density;
   onChange: (d: Density) => void;
@@ -26,6 +27,8 @@ export function DataSwitch({
   variant?: { label: string; count: number; value: number; onChange: (v: number) => void };
   /** Pages that don't read the scenario (the report) show only their layout switch */
   hideDensity?: boolean;
+  /** The demo pages: the realistic worst case on top of the data (long names, missing fields, big numbers) */
+  worst?: { value: boolean; onChange: (v: boolean) => void };
 }) {
   const [center, setCenter] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -73,6 +76,16 @@ export function DataSwitch({
           </button>
         ))}
       </nav>
+      )}
+      {worst && (
+        <nav className="data-switch" aria-label="Demo data or the worst case">
+          <button type="button" data-slot="data-switch" aria-pressed={!worst.value} onClick={() => worst.onChange(false)}>
+            Demo data
+          </button>
+          <button type="button" data-slot="data-switch" aria-pressed={worst.value} onClick={() => worst.onChange(true)}>
+            Worst case
+          </button>
+        </nav>
       )}
     </div>
   );

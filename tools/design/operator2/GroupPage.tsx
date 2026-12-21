@@ -3,7 +3,7 @@
 //   GroupsPage – every group, to join or leave
 //   GroupPage – one group: what it's working on (its initiatives) and the work running right now,
 //               narrowed by tag
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Check, FolderOpen, GitMerge, GitPullRequest, Plus, X } from "lucide-react";
 import { fixtureClock } from "../scenarios";
 import { ago, type Overview, type SessionItem } from "../operator/model";
@@ -315,7 +315,7 @@ export function GroupsPage({ data, go }: { data: Overview; go: Go }) {
   };
   return (
     <>
-      <div className="gp-pagehead">
+      <div className="v2-head-row">
         <PageHead title="Groups" sub="Join a group and the sessions shared with it show up for you – no need to ask for links." />
         <button type="button" className="gp-join gp-new__open" onClick={() => setCreating(true)}>
           <Plus size={14} aria-hidden="true" />
@@ -334,7 +334,7 @@ const RUNNING_FIRST = (a: SessionItem, b: SessionItem) =>
   Number(onlineOf(b)) - Number(onlineOf(a)) ||
   Date.parse(b.lastTs) - Date.parse(a.lastTs);
 
-type WorkView = "all" | "running" | "waiting";
+type WorkView = "all" | "running" | "waiting" | "outside";
 type HealthView = "all" | TaskHealth;
 /** An open session that went quiet: the agent is waiting for someone to answer */
 const waitingOf = (s: SessionItem) => onlineOf(s) && s.status === "idle";
@@ -366,12 +366,18 @@ export function GroupPage({
   go,
   filtered,
   onSeeAll,
+  outside,
+  companies,
 }: {
   data: Overview;
   group: Group;
   go: Go;
   /** The tag filter next to the period narrows it */ filtered?: boolean;
   /** Opens Tasks narrowed to this group */ onSeeAll?: () => void;
+  /** Demo 4: work shared outside the company – rows of its own, first in All, and a chip of its own */
+  outside?: { label: string; rows: { node: ReactNode; running?: boolean }[] };
+  /** Demo 4: a guest shows their company ("Acme") in place of "guest", and no "2 guests from Acme" line */
+  companies?: boolean;
 }) {
   const { joined, groupsOf, tagsOf } = useGroups();
   const [view, setView] = useState<WorkView>("all");
@@ -384,7 +390,15 @@ export function GroupPage({
   const scoped = scopeToGroup(data, group.id, groupsOf);
   const sessions = scoped.initiatives.flatMap((t) => t.sessions.map((s) => ({ s, task: t })));
   const taskOf = new Map(sessions.map(({ s, task }) => [s.id, task]));
-  const work = sessions.map((x) => x.s).sort(WAITING_FIRST);
+  // One row per piece of work: an agent that picked the same work up again later shows once, with its
+  // latest session – the scenario repeats titles as older sessions of the same task
+  const latest = new Map<string, SessionItem>();
+  for (const { s, task } of sessions) {
+    const key = `${task.id}\u0000${s.title}`;
+    const seen = latest.get(key);
+    if (!seen || Date.parse(s.lastTs) > Date.parse(seen.lastTs)) latest.set(key, s);
+  }
+  const work = [...latest.values()].sort(WAITING_FIRST);
   const online = work.filter(onlineOf);
   const waiting = work.filter(waitingOf);
   const running = online.filter((s) => !waitingOf(s));
@@ -419,12 +433,15 @@ export function GroupPage({
   const shipped = inits.filter((x) => x.done);
   const openShown = allInits ? open : open.slice(0, 8);
 
-  const empty = !work.length && !filtered;
+  const extra = outside?.rows ?? [];
+  const extraRunning = extra.filter((x) => x.running);
+  const empty = !work.length && !extra.length && !filtered;
 
   const tabs: { id: WorkView; label: string; n: number }[] = [
-    { id: "all", label: "All", n: work.length },
+    { id: "all", label: "All", n: work.length + extra.length },
     { id: "waiting", label: "Waiting for a reply", n: waiting.length },
-    { id: "running", label: "Running now", n: running.length },
+    { id: "running", label: "Running now", n: running.length + extraRunning.length },
+    ...(outside ? [{ id: "outside" as const, label: outside.label, n: extra.length }] : []),
   ];
 
   // One line of work: who (the face; the name on hover), what, which task and where it stands; the tag
@@ -540,12 +557,18 @@ export function GroupPage({
                     </button>
                   ))}
                 </div>
-                {list.length ? (
-                  <ul className="gp-work">{shown.map(row)}</ul>
+                {view === "outside" ? (
+                  <ul className="gp-work">{extra.map((x) => x.node)}</ul>
+                ) : list.length || (view === "all" && extra.length) || (view === "running" && extraRunning.length) ? (
+                  <ul className="gp-work">
+                    {view === "all" && extra.map((x) => x.node)}
+                    {view === "running" && extraRunning.map((x) => x.node)}
+                    {shown.map(row)}
+                  </ul>
                 ) : (
                   <p className="gp-calm">{filtered ? "No sessions with these tags." : "Nothing here right now."}</p>
                 )}
-                {list.length > shown.length && (
+                {view !== "outside" && list.length > shown.length && (
                   view === "all" ? (
                     <button type="button" data-slot="gp-more" className="gp-showall" onClick={onSeeAll}>
                       See all in Tasks <ArrowRight size={14} aria-hidden="true" />
@@ -610,7 +633,7 @@ export function GroupPage({
             <h3 className="gp-card__h">
               Members <span className="o2-num">{members.length}</span>
             </h3>
-            {guests && <p className="gp-card__note">{guests}</p>}
+            {guests && !companies && <p className="gp-card__note">{guests}</p>}
             <ul className="gp-people-list">
               {(allMembers ? people : people.slice(0, 6)).map((m) => {
                 const a = agentsOf(m.name);
@@ -626,7 +649,7 @@ export function GroupPage({
                     </span>
                     <span className="gp-people-list__name">{m.name}</span>
                     {m.name === ME && <span className="o2-muted">you</span>}
-                    {m.guest && <span className="gp-chip__guest">guest</span>}
+                    {m.guest && <span className="gp-chip__guest">{companies ? m.guest : "guest"}</span>}
                     {a.n > 0 && (
                       <span className="gp-agents__count o2-num" title={`${a.n} ${a.n === 1 ? "agent" : "agents"} online`}>
                         {a.waiting > 0 ? <span className="gp-wait">{a.waiting} waiting</span> : `${a.n} online`}

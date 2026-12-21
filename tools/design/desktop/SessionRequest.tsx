@@ -67,7 +67,7 @@ export function SessionRequest({ s, from, openInbox }: { s: DesktopSession; from
         {r.kind === "approval" && (
           <>
             <button type="button" className="dk-tool dk-ib-split__deny" onClick={() => decide(r.id, "denied")}>
-              <X size={14} aria-hidden="true" /> Deny
+              <X size={14} aria-hidden="true" /> {r.denyLabel ?? "Deny"}
             </button>
             <button type="button" className="dk-primary" onClick={() => decide(r.id, "approved")}>
               <Check size={14} aria-hidden="true" /> Approve

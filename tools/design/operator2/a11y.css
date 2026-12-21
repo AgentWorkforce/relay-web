@@ -1,0 +1,224 @@
+/* Operator view (web): one focus ring for everything you can reach with the keyboard, and the small-window layout.
+   The ring: 2px of the accent blue, 2px off the element – only for keyboard focus (:focus-visible), never on a
+   click. Elements that set their own ring (rows and cards draw it inside their edge) keep it. Scoped to the web
+   operator's shell, not the desktop app's. */
+.flat-shell:not(.dk-shell) :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="option"]):focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.flat-shell:not(.dk-shell) :where(a, button, input, select, textarea, summary, [tabindex]):focus:not(:focus-visible) {
+  outline: none;
+}
+/* Items inside a menu or a segmented control: the ring sits inside, so the neighbours don't cut it off */
+.flat-shell:not(.dk-shell) :where([role="menuitem"], [role="menuitemradio"], [role="option"], .o2-seg button, .v2s-tabs button, [data-slot="data-switch"]):focus-visible {
+  outline-offset: -2px;
+}
+/* Table rows draw it inside their edge, so the table's neighbours don't cut it off */
+.flat-shell:not(.dk-shell) :where([role="row"]):focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---------- Narrow windows (below 960px, e.g. a half-screen browser or a tablet) and phones (375px) ----------
+   The sidebar is already a drawer there (the shell's own narrow mode). What's left: the header's filters,
+   tables that put five columns side by side, the task page's two columns and the cost rows. */
+@media (max-width: 959px) {
+  /* Header: the page's name keeps its room; the filters scroll sideways instead of running off the edge */
+  .flat-shell:not(.dk-shell) .ui-as-bar__title {
+    flex: 1 1 auto;
+    min-width: 64px;
+  }
+  .flat-shell:not(.dk-shell) .ui-as-bar__actions {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    /* a soft edge says there is more to the right */
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
+  /* "Updated just now" gives way; the refresh button stays */
+  .flat-shell:not(.dk-shell) .o-fresh__label {
+    display: none;
+  }
+  .flat-shell:not(.dk-shell) .v2-fresh {
+    font-size: 0;
+  }
+  /* The review bar is chrome: it stays on one line */
+  .review-bar [data-slot="data-switch"] {
+    white-space: nowrap;
+  }
+
+  /* Round 3's tables (tasks, a group's sessions …): the first cell – the name – gets the whole line, the rest
+     follows on a second line, the last value (cost, time) at its end. The header keeps its first and last label */
+  .v2-table:not(.dt) .v2-table__head,
+  .v2-table:not(.dt) .v2-table__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 4px;
+    height: auto;
+  }
+  .v2-table:not(.dt) .v2-table__row {
+    padding-block: 10px;
+  }
+  .v2-table:not(.dt) :is(.v2-table__head, .v2-table__row) > :first-child {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  .v2-table:not(.dt) .v2-table__head > :first-child {
+    flex-basis: auto;
+  }
+  .v2-table:not(.dt) .v2-table__head > :not(:first-child, :last-child) {
+    display: none;
+  }
+  .v2-table:not(.dt) :is(.v2-table__head, .v2-table__row) > :last-child {
+    margin-left: auto;
+  }
+  .v2-table:not(.dt) .v2-table__row > :not(:first-child) {
+    flex: 0 1 auto;
+    width: auto;
+  }
+
+  /* Demo 3 list: a task is two lines – its name, then whose it is, the agent, where it stands and its cost */
+  .v2-tasks.dt .v2-table__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .v2-tasks.dt .v2-table__head > :not(:first-child, :last-child) {
+    display: none;
+  }
+  .v2-tasks.dt .v2-table__row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "task task task task" "who agent status cost";
+    row-gap: 6px;
+    height: auto;
+    padding-block: 10px;
+  }
+  .v2-tasks.dt .v2-table__row > :nth-child(1) { grid-area: task; }
+  .v2-tasks.dt .v2-table__row > :nth-child(2) { grid-area: who; min-width: 0; }
+  .v2-tasks.dt .v2-table__row > :nth-child(3) { grid-area: agent; min-width: 0; max-width: 180px; }
+  .v2-tasks.dt .v2-table__row > :nth-child(4) { grid-area: status; }
+  .v2-tasks.dt .v2-table__row > :nth-child(5) { grid-area: cost; }
+  .v2-tasks.dt .v2-table__row > :nth-child(2) .dt-source {
+    display: none;
+  }
+  .v2-tasks .dt-fold .dt-pick {
+    grid-template-columns: minmax(0, 1fr);
+    margin-left: 12px;
+  }
+
+  /* Demo 3 board: the columns keep their width and the board scrolls sideways, one column in view and the
+     next peeking in – the board stays a board (state = column); stacked columns would just be the list */
+  .db {
+    grid-template-columns: repeat(3, min(300px, 82vw));
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    scrollbar-width: none;
+  }
+  .db-col {
+    scroll-snap-align: start;
+  }
+
+  /* A task's page: one column – the text, then the action and its properties */
+  .td {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .td-side {
+    position: static;
+  }
+
+  /* Cost: each row is its name, the cost and the arrow; the share bar runs underneath. The result and the
+     number of sessions are on the workstream's own page */
+  .dc-cols {
+    display: none;
+  }
+  .dc-row--ws {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    grid-template-areas: "name cost go" "track track track";
+    row-gap: 8px;
+  }
+  .dc-row--ws > .dc-name { grid-area: name; }
+  .dc-row--ws > :nth-child(2) { grid-area: track; }
+  .dc-row--ws > .dc-result,
+  .dc-row--ws > .dc-num.o2-muted { display: none; }
+  .dc-row--ws > b.dc-num { grid-area: cost; }
+  .dc-row--ws > .dc-go { grid-area: go; }
+  .dc-row--share {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "name share cost" "track track track";
+    row-gap: 8px;
+  }
+  .dc-row--share > .dc-name { grid-area: name; }
+  .dc-row--share > :nth-child(2) { grid-area: track; }
+  .dc-row--share > .dc-num.o2-muted { grid-area: share; }
+  .dc-row--share > b.dc-num { grid-area: cost; }
+  .dc-row--s {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    grid-template-areas: "session cost go" "session result .";
+    row-gap: 2px;
+    align-items: start;
+  }
+  .dc-row--s > .dc-session { grid-area: session; }
+  .dc-row--s > .v2-models__track { display: none; }
+  .dc-row--s > .dc-result { grid-area: result; justify-self: end; font-size: 12px; }
+  .dc-row--s > .dc-num { grid-area: cost; }
+  .dc-row--s > .dc-go { grid-area: go; align-self: center; }
+  .dc-row--step {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+  .dc-row--step > :nth-child(3) { display: none; }
+  .dc-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Touch: every target at least 40px ----------
+   On a touch screen nothing hovers, so the list's "Assign agent" is there from the start */
+@media (pointer: coarse) {
+  .flat-shell:not(.dk-shell) :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], select, summary, input:not([type="checkbox"], [type="radio"])) {
+    min-height: 40px;
+  }
+  .flat-shell:not(.dk-shell) :where(.ui-as-icon-btn, .v2-icon-btn, .dt-views button, .o-fresh__btn) {
+    min-width: 40px;
+  }
+  /* The drawer's opener grows to 40px: centred in the 48px header, with the page's name moved clear of it */
+  .flat-shell:not(.dk-shell) .ui-as-side-open {
+    top: 4px;
+    left: 6px;
+  }
+  .flat-shell:not(.dk-shell) .ui-as-bar--main {
+    padding-left: 54px;
+  }
+  .flat-shell:not(.dk-shell) .td-step input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+  .flat-shell:not(.dk-shell) .td-step {
+    min-height: 40px;
+  }
+  /* A card's face makes room for the 40px button – still one fixed height for every card */
+  .db-card__body {
+    height: 112px;
+  }
+  .dt-agent .dt-assign {
+    display: inline-flex;
+    margin-left: 0;
+  }
+  .dt-agent .dt-noagent {
+    display: none;
+  }
+}
+
+/* A phone: a group's initiatives keep the name and its health – the lead and the pull requests are on the
+   task's own page, a tap away */
+@media (max-width: 559px) {
+  .flat-shell:not(.dk-shell) .gp-init {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .flat-shell:not(.dk-shell) .gp-init > :nth-child(n + 3) {
+    display: none;
+  }
+}

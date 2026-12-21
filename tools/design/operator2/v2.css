@@ -689,6 +689,24 @@
   font-size: 13px;
   line-height: 20px;
 }
+/* The head with controls beside it (New group, the list/board switch): the controls sit level with the title
+   and never make the row taller than the head */
+.v2-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+/* One distance from the page head to what comes first, on every page: 32px – half the 64px between sections,
+   so the head reads as part of the first block, not a block of its own. Each page grid says its own gap in
+   --v2-flow; the head takes it back so only --v2-head-gap remains. The 48px above the title comes from the
+   content area's padding and is the same everywhere. */
+.o2.v2 {
+  --v2-head-gap: 32px;
+}
+:is(.o2.v2, .rp, .ov1, .ac2) > :is(.v2-head, .v2-head-row) {
+  margin-bottom: calc(var(--v2-head-gap) - var(--v2-flow));
+}
 
 /* ---------- The data switch, bottom centre of the main area: none / a few / many ---------- */
 .data-switch {
@@ -937,7 +955,8 @@
 
 /* ---------- More air between sections, so each block reads on its own ---------- */
 .o2.v2 {
-  gap: 64px;
+  --v2-flow: 64px;
+  gap: var(--v2-flow);
 }
 .o2.v2 > .v2-back {
   margin-bottom: -40px;

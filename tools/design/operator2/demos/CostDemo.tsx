@@ -3,7 +3,7 @@
 // page's own parts: the spend bars and their tooltip from the task's Cost tab, the share rows and the
 // Model/Person switch, the stat cards – same classes, same look. Numbers: ./cost-data.ts.
 import { useState } from "react";
-import { Boxes, Check, ChevronRight, Lightbulb, TriangleAlert } from "lucide-react";
+import { Boxes, ChevronRight, Lightbulb, TriangleAlert, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Go } from "../App";
 import { PageHead } from "../PageHead";
@@ -28,8 +28,6 @@ import {
   type Split,
   type Workstream,
 } from "./cost-data";
-import { addFromCost, useDemoTasks } from "./tasks-data";
-import { DemoToast } from "./DemoToast";
 import "../report.css";
 import "./cost.css";
 
@@ -69,7 +67,10 @@ export function CostDemo({ id, go }: { id?: string; go: Go }) {
 function WeekCost({ go }: { go: Go }) {
   const [split, setSplit] = useState<Split>("workstream");
   const [hot, setHot] = useState<number | null>(null);
-  const max = 450;
+  // The axis' top: the busiest day, rounded up to the next half step of its magnitude ($402 → $450, $40,200 → $45,000)
+  const peak = Math.max(1, ...DAYS.map((d) => d.cost ?? 0));
+  const half = 10 ** Math.floor(Math.log10(peak)) / 2;
+  const max = Math.ceil(peak / half) * half;
   return (
     <div className="rp dc">
       <PageHead title="Cost" sub="What the agents cost, where the money went, and what came out of it." />
@@ -84,14 +85,15 @@ function WeekCost({ go }: { go: Go }) {
             <span className="dc-change o2-num" title={`Last week: ${est(WEEK.lastWeek)}`}>
               +{WEEK.change} % vs last week
             </span>
-            <Meta items={[`${WEEK.sessions} sessions`, `${WEEK.people} people`]} />
+            <Meta items={[`${WEEK.sessions.toLocaleString("en-US")} sessions`, `${WEEK.people.toLocaleString("en-US")} people`]} />
           </span>
         </div>
         <div className="v2-spend__chart" onMouseLeave={() => setHot(null)}>
           <div className="v2-spend__grid" aria-hidden="true">
             {[1, 0.5, 0].map((f) => (
               <span key={f}>
-                <em className="o2-num">{usd(max * f)}</em>
+                {/* The axis has 48px: five figures and more read as thousands ($45k) */}
+                <em className="o2-num">{max * f >= 10_000 ? `$${+(max * f / 1000).toFixed(1)}k` : usd(max * f)}</em>
               </span>
             ))}
           </div>
@@ -172,10 +174,10 @@ function ByWorkstream({ go }: { go: Go }) {
         {WORKSTREAMS.map((w) => (
           <li key={w.id}>
             <button type="button" className="dc-row dc-row--ws" onClick={() => go({ page: "cost", id: w.id })}>
-              <span className="dc-name">{w.name}</span>
+              <span className="dc-name" title={w.name}>{w.name}</span>
               <Track value={w.cost} top={top} />
               <span className="dc-result">{resultLabel(w)}</span>
-              <span className="dc-num o2-num o2-muted">{w.sessions}</span>
+              <span className="dc-num o2-num o2-muted">{w.sessions.toLocaleString("en-US")}</span>
               <b className="dc-num o2-num">{est(w.cost)}</b>
               <ChevronRight size={16} aria-hidden="true" className="dc-go" />
             </button>
@@ -189,7 +191,7 @@ function ByWorkstream({ go }: { go: Go }) {
 function ByPerson() {
   const rows = [
     ...PEOPLE.map((p) => ({ key: p.name, icon: <img className="dc-face" src={faceOf(p.name)} alt="" />, cost: p.cost })),
-    { key: `${OTHER_PEOPLE.count} others`, icon: <span className="dc-face dc-face--more o2-num">+{OTHER_PEOPLE.count}</span>, cost: OTHER_PEOPLE.cost },
+    { key: `${OTHER_PEOPLE.count.toLocaleString("en-US")} others`, icon: <span className="dc-face dc-face--more"><Users size={12} /></span>, cost: OTHER_PEOPLE.cost },
   ];
   return <Shares label="Person" rows={rows} />;
 }
@@ -214,7 +216,8 @@ function Shares({ label, rows }: { label: string; rows: { key: string; icon: Rea
         {rows.map((r) => (
           <li key={r.key} className="dc-row dc-row--share">
             <span className="dc-name v2-inline">
-              {r.icon} {r.key}
+              {r.icon}
+              <span className="dt-ellipsis" title={r.key}>{r.key}</span>
             </span>
             <Track value={r.cost} top={top} />
             <span className="dc-num o2-num o2-muted">{share(r.cost)}</span>
@@ -241,7 +244,7 @@ function WorkstreamCost({ w, go }: { w: Workstream; go: Go }) {
         title={w.name}
         sub={
           <>
-            <Meta items={[est(w.cost), `${w.sessions} sessions`, resultLabel(w)]} />
+            <Meta items={[est(w.cost), `${w.sessions.toLocaleString("en-US")} sessions`, resultLabel(w)]} />
           </>
         }
       />
@@ -361,30 +364,13 @@ function SessionCost({ s }: { s: DemoSession }) {
           ))}
         </ol>
         {s.suggestion && (
-          <div className="dc-tip">
+          <p className="dc-tip">
             <Lightbulb size={16} aria-hidden="true" />
             <span>{s.suggestion}</span>
-            {/* Demo 3, beat 3: the suggestion becomes a to-do of the session's owner */}
-            {s.flag && <AddToTodos />}
-          </div>
+          </p>
         )}
-        <DemoToast />
       </section>
     </div>
   );
 }
 
-function AddToTodos() {
-  const { added } = useDemoTasks();
-  return (
-    <button type="button" className="dt-assign dc-tip__add" disabled={added} onClick={addFromCost}>
-      {added ? (
-        <>
-          <Check size={14} aria-hidden="true" /> Added to to-dos
-        </>
-      ) : (
-        "Add to to-dos"
-      )}
-    </button>
-  );
-}
