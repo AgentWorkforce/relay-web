@@ -3637,6 +3637,9 @@ body {
   padding: var(--dk-space-2) clamp(var(--dk-space-5), 5%, var(--dk-space-10)) var(--dk-space-6);
   background: #0f1b29; /* .ui-as-main, which has no token of its own */
 }
+:root[data-theme="light"] .dk-ib-bar {
+  background: #ffffff; /* .ui-as-main in light */
+}
 .dk-ib-bar__inner {
   display: flex;
   align-items: center;
@@ -3674,6 +3677,10 @@ body {
 }
 .dk-ib-split__deny:hover {
   background: color-mix(in srgb, #d95b63 24%, transparent);
+}
+/* #e5767d is too faint on white: a darker red for Deny and Denied in light */
+:root[data-theme="light"] :is(.dk-ib-split__deny, .dk-ib-tag.is-denied) {
+  color: #c2414a;
 }
 .dk-ib-facts__sub {
   color: var(--ar-faint);
@@ -3805,14 +3812,19 @@ body {
   padding: 0 var(--dk-space-2-5);
   border: 0;
   border-radius: var(--dk-radius-sm);
-  background: rgb(255 255 255 / 0.12);
+  /* The bar inverts per theme, so the button tints with the bar's own text color */
+  background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
   font: inherit;
   font-weight: 500;
   cursor: pointer;
 }
 :root[data-theme="light"] .dk-ib-undo__btn {
-  background: rgb(255 255 255 / 0.16);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+/* The global button reset sets color: var(--foreground), which beat "inherit" above */
+.dk-ib-undo .dk-ib-undo__btn {
+  color: inherit;
 }
 @media (prefers-reduced-motion: reduce) {
   .dk-ib-undo {
@@ -4367,6 +4379,11 @@ body {
   text-align: center;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+:root[data-theme="light"] .dk-window .ui-as-app > .ui-as-panel-open[data-count]::after {
+  background: var(--ar-blue, #4a90c2);
+  box-shadow: 0 0 0 2px var(--panel, #f6f9fc);
+  color: #ffffff;
 }
 
 /* Status icons (16.12., round 4): the ring fills as the task gets done; "!" when it waits on you */
