@@ -9,8 +9,14 @@ import type { FeedAsset, FeedManifest } from "../admin/contracts";
  * live only here.
  */
 export const PUBLIC_RELEASES_PATH = "/v1/desktop/site-downloads";
-/** Where relaycontrol puts each asset's anonymous download (`download_path`). */
-const DOWNLOAD_PATH_PREFIX = "/api/v1/desktop/site-downloads/";
+/**
+ * An asset's anonymous download (`download_path`), relay-control's OpenAPI
+ * pattern: it keeps the prefix the catalog was read under, `/cloud/api/v1/…`
+ * (the dashboard's mount) or `/api/v1/…`. Anchored and strict, so another
+ * prefix, origin or scheme, a dot segment, a query, a fragment or a control
+ * character never matches.
+ */
+const DOWNLOAD_PATH = /^(?:\/cloud)?\/api(\/v1\/desktop\/site-downloads\/[a-z0-9]{1,32}\/assets\/a_[0-9A-Za-z]{1,64})$/;
 
 const siteAssetSchema = z.object({
   id: z.string(),
@@ -82,15 +88,13 @@ export function kindFromName(name: string): string {
 
 /**
  * The same-origin link for a `download_path` under the API base: relaycontrol
- * answers `/api/v1/desktop/site-downloads/…`, which the dashboard reaches as
- * `<apiBasePath>/v1/desktop/site-downloads/…`. Anything else (another
- * origin, a scheme, a path outside the site-downloads routes) is dropped.
+ * answers `/cloud/api/v1/desktop/site-downloads/…` or `/api/v1/…`; either is
+ * reached as `<apiBasePath>/v1/desktop/site-downloads/…`. Anything else is
+ * dropped.
  */
 export function siteDownloadHref(downloadPath: string): string | null {
-  if (!downloadPath.startsWith(DOWNLOAD_PATH_PREFIX)) return null;
-  const rest = downloadPath.slice("/api".length);
-  if (/[\\?#]|\/\.\.?(\/|$)/.test(rest) || /\p{C}/u.test(rest)) return null;
-  return `${apiBasePath()}${rest}`;
+  const match = DOWNLOAD_PATH.exec(downloadPath);
+  return match ? `${apiBasePath()}${match[1]}` : null;
 }
 
 /** Stable first, then beta, per profile; a release with no offered asset is left out. */

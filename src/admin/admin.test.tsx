@@ -726,14 +726,15 @@ const STABLE_RELEASE = {
     ["agent-relay_amd64.deb", "Linux", "x64", "deb"],
     ["agent-relay-x64.tar.gz", "Linux", "x64", "tarball"],
   ].map(([name, platform, arch, kind], index) => ({
-    id: `a${index}`,
+    id: `a_${index}`,
     name,
     platform,
     arch,
     kind,
     size: 50_000_000 + index,
     sha256: `${index}`.repeat(64),
-    download_path: `/api/v1/desktop/site-downloads/site/assets/a${index}`,
+    // What prod answers: the catalog is read under /cloud/api.
+    download_path: `/cloud/api/v1/desktop/site-downloads/site/assets/a_${index}`,
   })),
 };
 const PUBLIC_RELEASES = {
@@ -758,7 +759,7 @@ it("a signed-out visit to /downloads shows the site's installers with checksums 
     // A download is relaycontrol's anonymous asset route under the API base.
     fireEvent.click(screen.getByRole("button", { name: "Download agent-relay_amd64.deb" }));
     await waitFor(() =>
-      expect(window.location.assign).toHaveBeenCalledWith("/cloud/api/v1/desktop/site-downloads/site/assets/a4"),
+      expect(window.location.assign).toHaveBeenCalledWith("/cloud/api/v1/desktop/site-downloads/site/assets/a_4"),
     );
     // The anonymous list is read without the session cookie.
     const listCall = calls.find((call) => call.path.endsWith("/v1/desktop/site-downloads"))!;
@@ -771,6 +772,36 @@ it("a signed-out visit to /downloads shows the site's installers with checksums 
     expect(window.location.hash).toBe("");
     expect(screen.queryByText(/no Desktop downloads for this workspace/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Workspace", level: 1 })).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["/api", "/cloud/api"],
+  ["/cloud/api", "/cloud/api"],
+  ["/api", "/api"],
+  ["/cloud/api", "/api"],
+])("a download_path under %s, with apiBasePath %s, opens the asset under the API base exactly once", async (prefix, apiBase) => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: apiBase, loginPath: "/login" };
+  const assets = STABLE_RELEASE.assets.map((asset) => ({
+    ...asset,
+    download_path: `${prefix}/v1/desktop/site-downloads/site/assets/${asset.id}`,
+  }));
+  extra = (call) =>
+    call.path === `${apiBase}/v1/desktop/site-downloads`
+      ? { body: { profiles: [{ id: "site", asset_prefix: "Agent-Relay", channels: { stable: { ...STABLE_RELEASE, assets }, beta: null } }] } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  captureRedirects();
+  try {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download agent-relay_amd64.deb" }));
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledTimes(1));
+    const href = vi.mocked(window.location.assign).mock.calls[0]![0] as string;
+    expect(href).toBe(`${apiBase}/v1/desktop/site-downloads/site/assets/a_4`);
+    expect(href).not.toContain("/cloud/cloud");
   } finally {
     delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
     window.history.replaceState(null, "", "/");
