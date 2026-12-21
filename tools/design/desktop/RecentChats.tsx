@@ -3,9 +3,11 @@
 // started here, newest first; about five, then "Show all". Clicking one opens it on the Orchestrator page.
 import { useLayoutEffect, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import type { AskedQuestion } from "../operator2/AskPage";
 
 export type Carry = { id: number; question: string; answer?: React.ReactNode };
-export type Chat = { key: string; title: string; question: string; carry?: Carry };
+/** history: an earlier chat's questions, shown with their answers in place (AskPage's own history) */
+export type Chat = { key: string; title: string; question: string; carry?: Carry; history?: AskedQuestion[] };
 
 /** A chat's title: its first question, cut at a word if it's long (as on the phone) */
 export function titleOf(question: string) {
@@ -15,14 +17,19 @@ export function titleOf(question: string) {
   return `${cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : 36).replace(/[\s,.;:!?]+$/, "")}…`;
 }
 
-/** Earlier chats, so the list isn't empty on first look; each one is asked again when the page first opens */
+/** Earlier chats, so the list isn't empty on first look; they open with their answers in place */
 const EARLIER = [
   "Why is infra-staging waiting on me?",
   "Summarise what my agents shipped yesterday",
   "Is anyone working on the same files as fix-tests?",
   "Which sessions are blocked on review?",
 ];
-export const SEEDED: Chat[] = EARLIER.map((question, i) => ({ key: `earlier-${i}`, title: titleOf(question), question, carry: { id: -1 - i, question } }));
+export const SEEDED: Chat[] = EARLIER.map((question, i) => ({
+  key: `earlier-${i}`,
+  title: titleOf(question),
+  question,
+  history: [{ question, parts: [question], context: [] }],
+}));
 
 /** How many show before "Show all" */
 const SHORT = 5;

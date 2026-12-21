@@ -383,8 +383,10 @@ export function DesktopApp() {
       all={sessions}
       act={orchAct}
       onContinue={(question, answer) => {
-        setCarry({ id: Date.now(), question, answer });
-        go({ page: "orchestrator" });
+        // A chat of its own right away, the answer already given moving over with it
+        setChats((list) => [{ key: overviewKey, title: titleOf(question), question, carry: { id: Date.now(), question, answer } }, ...list]);
+        setFresh((n) => n + 1);
+        go({ page: "orchestrator", chat: overviewKey });
       }}
     />
   );
@@ -596,19 +598,25 @@ export function DesktopApp() {
                     <ChatPane
                       key={c.key}
                       hidden={"start" in c ? chatOpen !== null : chatOpen !== c.key}
-                      onStart={
-                        "start" in c
-                          ? (question) => {
-                              // The first question makes it a chat: top of Recent chats, and the page stays on it
-                              setChats((list) => [{ key: overviewKey, title: titleOf(question), question, carry }, ...list]);
-                              setCarry(undefined);
-                              setFresh((n) => n + 1);
-                              setRoute({ page: "orchestrator", chat: overviewKey });
-                            }
-                          : undefined
-                      }
+                      overview={"start" in c}
                     >
-                      <AskPage data={data} go={askGo} carry={c.carry} />
+                      <AskPage
+                        data={data}
+                        go={askGo}
+                        carry={c.carry}
+                        history={"history" in c ? c.history : undefined}
+                        onAsk={
+                          "start" in c
+                            ? ({ question }) => {
+                                // The first question makes it a chat: top of Recent chats, and the page stays on it
+                                setChats((list) => [{ key: overviewKey, title: titleOf(question), question, carry }, ...list]);
+                                setCarry(undefined);
+                                setFresh((n) => n + 1);
+                                setRoute({ page: "orchestrator", chat: overviewKey });
+                              }
+                            : undefined
+                        }
+                      />
                     </ChatPane>
                   ))}
                   <OwnSuggestion ask={(question) => setCarry({ id: Date.now(), question })} />
@@ -796,30 +804,12 @@ function DataToggle() {
  * question about your own work, put in the same list. AskPage is shared with the web prototype and has no
  * prop for its suggestions, so this row is portalled into its list and asks through `carry`, like the inline ask.
  */
-/** One Orchestrator chat. The overview is a chat not started yet: its first question (typed, a suggestion or
- *  carried in) starts it, through onStart */
-function ChatPane({ hidden, onStart, children }: { hidden: boolean; onStart?: (question: string) => void; children: React.ReactNode }) {
+/** One Orchestrator chat; only the open one shows. The overview, shown again, puts the cursor in its question field */
+function ChatPane({ hidden, overview, children }: { hidden: boolean; overview: boolean; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const started = useRef(false);
-  const startRef = useRef(onStart);
-  startRef.current = onStart;
   useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    // AskPage is shared with the web prototype and says nothing when it's asked: watch for its first question
-    const watch = new MutationObserver(() => {
-      const q = el.querySelector(".ask-q");
-      if (!q || started.current || !startRef.current) return;
-      started.current = true;
-      startRef.current(q.textContent ?? "");
-    });
-    watch.observe(el, { childList: true, subtree: true });
-    return () => watch.disconnect();
-  }, []);
-  // Shown again (Orchestrator, New chat): the cursor goes to its question field, ready to type
-  useEffect(() => {
-    if (!hidden && startRef.current) box.current?.querySelector<HTMLElement>(".ask-input")?.focus();
-  }, [hidden]);
+    if (!hidden && overview) box.current?.querySelector<HTMLElement>(".ask-input")?.focus();
+  }, [hidden, overview]);
   return (
     <div ref={box} className="dk-chat" hidden={hidden}>
       {children}
