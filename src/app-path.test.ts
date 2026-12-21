@@ -11,8 +11,11 @@ it("uses the configured same-origin paths", () => {
     loginPath: "/login",
   };
   expect(appPath()).toBe("/");
-  expect(loginHref("/x")).toBe("/#/sign-in?next=%2Fx");
+  // Signed out always goes to relaycontrol's /login, never the in-app card.
+  expect(loginHref("/x")).toBe("/login?next=%2Fx");
+  expect(loginHref("/#/settings/workspace")).toBe("/login?next=%2F%23%2Fsettings%2Fworkspace");
   expect(serverLoginHref("/x")).toBe("/login?next=%2Fx");
+  expect(serverLoginHref("/x", "sh_inv_abc&d")).toBe("/login?next=%2Fx&invite=sh_inv_abc%26d");
 });
 
 it("keeps hosted builds and custom login paths on the configured page", () => {

@@ -700,6 +700,41 @@ it("the retired #/downloads link lands on Settings > Workspace with the download
   await waitFor(() => expect(window.location.hash).toBe("#/settings/workspace"));
 });
 
+/** Records location.replace (a sign-in redirect) while every other read stays live. */
+function captureRedirects() {
+  const real = window.location;
+  const replace = vi.fn();
+  const live = {} as Location;
+  for (const key of ["href", "origin", "host", "hostname", "protocol", "pathname", "search", "hash"] as const)
+    Object.defineProperty(live, key, { get: () => real[key] });
+  Object.assign(live, { replace, assign: vi.fn(), reload: vi.fn() });
+  vi.spyOn(window, "location", "get").mockReturnValue(live);
+  return replace;
+}
+
+it("a signed-out visit to /downloads goes to relaycontrol's /login, not the dashboard or its sign-in card", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", loginPath: "/login" };
+  // Signed out: Control answers 401 to the session read, and the Desktop
+  // feed hides itself (404), which alone would read as "no downloads".
+  extra = (call) =>
+    call.path.startsWith("/cloud/api/v1/desktop/")
+      ? { status: 404, body: { error: "not_found" } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("/login?next=%2F%23%2Fsettings%2Fworkspace"),
+    );
+    for (const [href] of replace.mock.calls) expect(String(href)).not.toContain("#/sign-in");
+    expect(screen.queryByText(/no Desktop downloads/)).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
 it("#/operator lands on Sessions while the Operator view is off, and never reads its data", async () => {
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
   try {

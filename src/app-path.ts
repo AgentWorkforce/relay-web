@@ -57,27 +57,28 @@ export function appPath(): string {
   return withSlashes(import.meta.env.BASE_URL || "/");
 }
 
-/** relaycontrol's own sign-in page, returning to `next`. */
-export function serverLoginHref(next: string): string {
+/**
+ * relaycontrol's own sign-in page, returning to `next`. A pending invite
+ * rides along: `/login` redeems it after any sign-in method.
+ */
+export function serverLoginHref(next: string, invite: string | null = null): string {
   const configured = runtimeConfig().loginPath;
   const login =
     typeof configured === "string" && configured.startsWith("/")
       ? (sameOriginPath(configured) ?? "/login")
       : "/login";
-  return `${login}?next=${encodeURIComponent(next)}`;
+  const invited = invite ? `&invite=${encodeURIComponent(invite)}` : "";
+  return `${login}?next=${encodeURIComponent(next)}${invited}`;
 }
 
 /**
- * Sign-in URL that returns to `next` (defaults to the current page). A
- * self-hosted install on the standard `/login` starts at the app's sign-in
- * page, which falls through to `/login` unless passwords are enabled. Hosted
- * builds and custom login paths go to the configured page directly.
+ * Sign-in URL that returns to `next` (defaults to the current page): always
+ * relaycontrol's server-rendered login page, which offers every configured
+ * method (SSO, Microsoft, password, temporary-password change, invites).
  */
 export function loginHref(
   next = `${window.location.pathname}${window.location.search}${window.location.hash}`,
 ): string {
-  if (runtimeConfig().loginPath === "/login")
-    return `${appPath()}#/sign-in?next=${encodeURIComponent(next)}`;
   return serverLoginHref(next);
 }
 
