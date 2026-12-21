@@ -15,6 +15,7 @@ import { ROOM } from "./demos/sharing-data";
 import { DEMO_AGENT } from "./demos/approvals-data";
 import { Confirm, DialogKeys, Select, Switch, UploadIcon, inWindow, useReturnFocus } from "./parts";
 import { desktopDemo } from "../demo";
+import { useInbox, waitingAgents } from "./inbox";
 import { COST_AGENT, COST_FLAG, YOUR_WEEK } from "./demos/cost-data";
 
 export type Group = "none" | "harness" | "project" | "status" | "machine" | "week";
@@ -73,7 +74,9 @@ const filterLabel = (t: string) => {
   const [key, value] = [bare.slice(0, bare.indexOf(":")), bare.slice(bare.indexOf(":") + 1)];
   const label = known
     ? known.label
-    : key === "task"
+    : bare === "is:running"
+      ? "Running now"
+      : key === "task"
       ? `Task: ${TASK_NAMES[value] ?? value}`
       : key === "by"
         ? `By ${value.charAt(0).toUpperCase()}${value.slice(1)}`
@@ -112,6 +115,8 @@ export function matches(s: DesktopSession, query: string) {
     const [key, value = ""] = t.includes(":") ? [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)] : ["", t];
     if (t.startsWith("@")) return s.agentName.toLowerCase().includes(t.slice(1));
     if (key === "is" && value === "unread") return !!s.unread;
+    // What a "Running now" line counts: running, or waiting on you (Khaliq, 21.12.: a line should open just those)
+    if (key === "is" && value === "running") return s.status === "active" || waitingAgents().has(s.agentName);
     if (key === "is") return value === "on-relay" ? s.messages : value === "off-relay" ? !s.messages : s.status === value;
     if (key === "upload") return s.upload === value;
     if (key === "task") return s.task === value;
@@ -200,6 +205,8 @@ export function SessionsPage({
   /** Version "inline": the Orchestrator's ask line, between the search and the list */
   ask?: ReactNode;
 }) {
+  // "Running now" counts what waits on you: the list follows the Inbox as requests are decided
+  useInbox();
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null);
   const [focus, setFocus] = useState(false);

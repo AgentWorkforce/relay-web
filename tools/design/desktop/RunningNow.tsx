@@ -38,7 +38,8 @@ function useLines(sessions: DesktopSession[]) {
       key,
       name: s.task ? (TASK_NAMES[s.task] ?? s.title) : s.title,
       // A task's sessions, teammates' included (the list shows them for a task filter)
-      query: s.task ? `task:${s.task} ` : `@${s.agentName} `,
+      // …only those running or waiting on you, the ones the row counts, not the task's finished ones
+      query: s.task ? `task:${s.task} is:running ` : `@${s.agentName} is:running `,
       agents: 0,
       people: [],
       waiting: 0,

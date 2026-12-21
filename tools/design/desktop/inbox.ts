@@ -241,6 +241,8 @@ const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l
 export const useInbox = () => useSyncExternalStore(subscribe, () => state);
 
 export const isOpen = (s: State, id: string) => !s.decisions[id] && !s.sending[id];
+/** The agents with a request still open: what "Running now" counts as waiting on you */
+export const waitingAgents = () => new Set(REQUESTS.filter((r) => isOpen(state, r.id)).map((r) => r.agent));
 export function usePending() {
   const s = useInbox();
   return REQUESTS.filter((r) => isOpen(s, r.id));
