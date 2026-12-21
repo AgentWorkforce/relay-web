@@ -18,6 +18,8 @@ import { SignedOut } from "../api/client";
 import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
 import { useLoad } from "./use-load";
 import { isSessionInaccessible, missingTurnPointers, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
+import { isContinuation, splitChildren } from "./related-sessions";
+import { WorkstreamRail } from "./WorkstreamRail";
 import { PanelNotice } from "./PanelNotice";
 import {
   sessionCatalog,
@@ -807,6 +809,7 @@ export function SessionView({
               {overviewList}
               {notice("timing")}
               {notice("catalog")}
+              <WorkstreamRail workspaceId={workspaceId} sessionId={sessionId} source={source} />
               {data.catalog?.parents.length || data.catalog?.children.length ? (
                 <section className="subagents" aria-label="Related sessions">
                   {data.catalog.parents.map((edge) => (
@@ -815,14 +818,24 @@ export function SessionView({
                       href={sessionHref(edge.parentSessionId, source, null, null, workspaceId)}
                       onClick={onLinkClick}
                     >
-                      ↑ Parent session
+                      {isContinuation(edge) ? "↑ Continues" : "↑ Parent session"}
                     </a>
                   ))}
-                  {data.catalog.children.length > 0 && (
+                  {/* A continuation (a Grok Bot's next week) is the same conversation, not a subagent. */}
+                  {splitChildren(data.catalog.children).continuations.map((edge) => (
+                      <a
+                        key={`n:${edge.childSessionId}`}
+                        href={sessionHref(edge.childSessionId, source, null, null, workspaceId)}
+                        onClick={onLinkClick}
+                      >
+                        Continued in →
+                      </a>
+                    ))}
+                  {splitChildren(data.catalog.children).subagents.length > 0 && (
                     <>
                       <h2>Subagents</h2>
                       <ul>
-                        {data.catalog.children.map((edge) => (
+                        {splitChildren(data.catalog.children).subagents.map((edge) => (
                           <li key={`c:${edge.childSessionId}`}>
                             <a
                               href={sessionHref(edge.childSessionId, source, null, null, workspaceId)}

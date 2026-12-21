@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  harnessName,
   projectLabel,
   promptLabel,
   recordedHandle,
@@ -204,4 +205,9 @@ it("cuts a very long id at a separator with an ellipsis, never mid-word", () => 
   expect(id[kept.length]).toMatch(/[-_.:/]/);
   // No separator to cut at: a plain prefix, still marked as cut.
   expect(shortSessionId("x".repeat(40))).toBe(`${"x".repeat(31)}…`);
+});
+
+it("names Grok Bot sessions, in the Grok colour family", () => {
+  expect(harnessName("grok-bot")).toBe("Grok Bot");
+  expect(harnessName("grok")).toBe("Grok");
 });

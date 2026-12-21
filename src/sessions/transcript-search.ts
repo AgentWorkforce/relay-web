@@ -40,6 +40,8 @@ export type TranscriptHit = {
   /** The newest match's time. */
   lastTs: string;
   excerpt: string | null;
+  /** The event the excerpt came from (else the first match), so the hit opens there. */
+  eventId: string;
   taskTitle: string | null;
   projectId: string | null;
 };
@@ -69,7 +71,10 @@ export function rankTranscriptHits(matches: unknown[], q: string): TranscriptHit
     if (current) {
       current.hits += 1;
       if (Date.parse(match.ts) > Date.parse(current.lastTs)) current.lastTs = match.ts;
-      current.excerpt ??= match.content ? matchExcerpt(match.content, q) : null;
+      if (current.excerpt === null && match.content) {
+        current.excerpt = matchExcerpt(match.content, q);
+        if (current.excerpt !== null) current.eventId = match.eventId;
+      }
       current.taskTitle ??= match.taskTitle || null;
       current.projectId ??= match.projectId || null;
       continue;
@@ -80,6 +85,7 @@ export function rankTranscriptHits(matches: unknown[], q: string): TranscriptHit
       hits: 1,
       lastTs: match.ts,
       excerpt: match.content ? matchExcerpt(match.content, q) : null,
+      eventId: match.eventId,
       taskTitle: match.taskTitle || null,
       projectId: match.projectId || null,
     });
@@ -125,7 +131,7 @@ function hitRow(hit: TranscriptHit): SessionRow {
     projectId: hit.projectId,
     project: hit.projectId ? { name: hit.projectId } : null,
     lastTs: hit.lastTs,
-    search: { snippet: hit.excerpt, matchedBy: ["transcript"] },
+    search: { snippet: hit.excerpt, matchedBy: ["transcript"], eventId: hit.eventId },
   });
 }
 
@@ -146,6 +152,8 @@ export function mergeTranscriptHits(page: SessionPage, hits: TranscriptHit[]): S
       search: {
         snippet: hit.excerpt ?? row.search?.snippet ?? null,
         matchedBy: [...new Set([...(row.search?.matchedBy ?? []), "transcript"])],
+        // Only a transcript excerpt names an event; a metadata snippet keeps the session's top.
+        eventId: hit.excerpt !== null ? hit.eventId : null,
       },
     };
   });

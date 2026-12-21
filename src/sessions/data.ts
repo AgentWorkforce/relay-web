@@ -39,7 +39,8 @@ export type SessionRow = {
   repoUrl: string | null;
   totalInputTokens: number | null;
   totalOutputTokens: number | null;
-  search: { snippet: string | null; matchedBy: string[] } | null;
+  /** `eventId`: the transcript event the snippet came from, so a hit opens there. */
+  search: { snippet: string | null; matchedBy: string[]; eventId?: string | null } | null;
   /** The owning relaygate group's label, when the deployment's policy gives it one. */
   group: SessionGroup | null;
 };
@@ -70,6 +71,7 @@ export const tools: Record<string, { label: string; color: string }> = {
   cursor: { label: "Cursor", color: "var(--harness-cursor)" },
   opencode: { label: "OpenCode", color: "var(--harness-opencode)" },
   grok: { label: "Grok", color: "var(--harness-grok)" },
+  "grok-bot": { label: "Grok Bot", color: "var(--harness-grok)" },
   muse: { label: "Muse", color: "var(--harness-muse)" },
   capy: { label: "Capy", color: "var(--harness-capy)" },
 };
@@ -171,7 +173,11 @@ export function sessionRow(value: Record<string, unknown>): SessionRow {
     totalInputTokens: count(value.totalInputTokens),
     totalOutputTokens: count(value.totalOutputTokens),
     search: search
-      ? { snippet: text(search.snippet), matchedBy: strings(search.matchedBy) }
+      ? {
+          snippet: text(search.snippet),
+          matchedBy: strings(search.matchedBy),
+          ...(text(search.eventId) ? { eventId: text(search.eventId) } : {}),
+        }
       : null,
     group: sessionGroup(value.relaygate),
   };
