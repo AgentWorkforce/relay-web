@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { SignedOut } from "../api/client";
-import { appPath, loginHref } from "../app-path";
+import { appPath, loginHref, redirectBrowser } from "../app-path";
 import {
   getProductCapabilities,
   NO_CAPABILITIES,
@@ -114,6 +114,12 @@ export function ProductFeature({
   children: ReactNode;
 }) {
   const { status, capabilities, reload } = useProductCapabilities();
+  // Signed out goes straight to relaycontrol's /login, like every other
+  // view; only a page with something to say first (Connect) keeps the card.
+  const leave = status === "signed-out" && !signInNote;
+  useEffect(() => {
+    if (leave) redirectBrowser(loginHref());
+  }, [leave]);
   if (status === "ready" && capabilities[feature]) return children;
   const label = { flows: "Flows", chief: "Chief", connect: "Connect" }[feature];
   return (

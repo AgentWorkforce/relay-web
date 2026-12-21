@@ -154,8 +154,6 @@ async function post(route: string, body: Record<string, string>): Promise<void> 
 }
 
 export const signInApi = {
-  login: (email: string, password: string) =>
-    post("login", { email, password }),
   register: (email: string, invite: string | null) =>
     post("register", invite ? { email, invite } : { email }),
   requestReset: (email: string) => post("reset", { email }),
@@ -165,7 +163,4 @@ export const signInApi = {
    */
   acceptInvite: (invite: string, email: string, password: string) =>
     post("invite", { invite, email, password }),
-  /** Replaces a temporary password (login answered password_change_required) and signs in. */
-  changeTemporary: (email: string, currentPassword: string, newPassword: string) =>
-    post("change", { email, currentPassword, newPassword }),
 };
