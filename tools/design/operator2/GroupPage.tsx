@@ -11,6 +11,7 @@ import { HarnessLogo } from "../operator/WeekPanel";
 import type { Go, Route } from "./App";
 import { faceOf } from "./brands";
 import { artifactsOf, shippedOf } from "./outcomes";
+import { closeDrawer } from "./chats";
 import { PageHead } from "./PageHead";
 import { Health, healthOf, type TaskHealth } from "./TasksPage";
 import {
@@ -40,7 +41,7 @@ export function GroupsNav({ route, go }: { route: Route; go: Go }) {
     <div className="ui-as-side__group gp-nav">
       <span className="ui-as-side__label">Your groups</span>
       {mine.map((g) => (
-        <button key={g.id} type="button" className="ui-as-side__item" aria-current={current === g.id ? "page" : undefined} onClick={() => go({ page: "group", id: g.id })}>
+        <button key={g.id} type="button" className="ui-as-side__item" aria-current={current === g.id ? "page" : undefined} onClick={() => (go({ page: "group", id: g.id }), closeDrawer())}>
           <GroupMark group={g} />
           <span className="ui-as-side__text">{g.name}</span>
         </button>

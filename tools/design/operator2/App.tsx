@@ -14,7 +14,8 @@ import { overview, PERIODS, periodFrom, type Overview, type Period } from "../op
 import { TasksPage } from "./TasksPage";
 import { ReportV2 } from "./ReportV2";
 import { TimelinePage } from "./TimelinePage";
-import { AskPage } from "./AskPage";
+import { AskPage, type AskedQuestion } from "./AskPage";
+import { addQuestion, chatById, RecentChats, startChat } from "./chats";
 import { CostPage } from "./CostPage";
 import { CostDemo, costCrumbs } from "./demos/CostDemo";
 import { TasksDemo } from "./demos/TasksDemo";
@@ -46,7 +47,7 @@ import { ConnectRoom, roomTitle, sharingRows } from "./demos/Sharing";
 import { ROOM_ID, setSharingWorst } from "./demos/sharing-data";
 import { SessionChat } from "./SessionChat";
 
-export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask" } | { page: "cost"; /** Demo only: a workstream, or "workstream:session" */ id?: string } | { page: "access" };
+export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask"; /** An earlier chat from Recent chats; none: the overview */ chat?: string } | { page: "cost"; /** Demo only: a workstream, or "workstream:session" */ id?: string } | { page: "access" };
 export type Go = (to: Route) => void;
 
 function routeFrom(search: string): Route {
@@ -70,7 +71,7 @@ function routeFrom(search: string): Route {
     case "timeline":
       return { page: "timeline" };
     case "ask":
-      return { page: "ask" };
+      return { page: "ask", chat: p.get("chat") ?? undefined };
     case "cost":
       return id ? { page: "cost", id } : { page: "cost" };
     case "access":
@@ -87,6 +88,8 @@ function urlOf(to: Route) {
   url.searchParams.delete("team");
   if ("id" in to && to.id) url.searchParams.set("id", to.id);
   else url.searchParams.delete("id");
+  if (to.page === "ask" && to.chat) url.searchParams.set("chat", to.chat);
+  else url.searchParams.delete("chat");
   url.searchParams.delete("v");
   // A page's view state (tab, open artifact, picked day …) belongs to that page only
   for (const key of VIEW_PARAMS) url.searchParams.delete(key);
@@ -124,14 +127,21 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
     if (round >= 3 && !new URLSearchParams(location.search).get("page")) return { page: "ask" };
     return (r.page === "report" || r.page === "timeline" || r.page === "ask" || r.page === "cost" || r.page === "access" || r.page === "group" || r.page === "groups") && round < 3 ? { page: "tasks" } : r;
   });
+  // The Orchestrator page starts afresh each time you go to it (the overview, or the chat you picked) – but
+  // not when the chat you just started gets its id, so its first answer keeps thinking in place
+  const [askKey, setAskKey] = useState(0);
   useEffect(() => {
-    const back = () => setRoute(routeFrom(location.search));
+    const back = () => {
+      setRoute(routeFrom(location.search));
+      setAskKey((k) => k + 1);
+    };
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, []);
   const go = useCallback<Go>((to) => {
     history.pushState(null, "", urlOf(to));
     setRoute(to);
+    if (to.page === "ask") setAskKey((k) => k + 1);
     document.querySelector(".flat-shell__content")?.scrollTo({ top: 0 });
   }, []);
 
@@ -360,7 +370,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
       })),
     },
   ];
-  const active = route.page === "groups" ? "Groups" : route.page === "group" ? "" : route.page === "ask" ? "Orchestrator" : route.page === "report" ? "Report" : route.page === "timeline" ? "Timeline" : route.page === "cost" ? "Cost" : route.page === "access" ? "Access" : route.page === "overlaps" || route.page === "overlap" ? "Overlaps" : "Tasks";
+  const active = route.page === "groups" ? "Groups" : route.page === "group" ? "" : route.page === "ask" ? (route.chat ? "" : "Orchestrator") : route.page === "report" ? "Report" : route.page === "timeline" ? "Timeline" : route.page === "cost" ? "Cost" : route.page === "access" ? "Access" : route.page === "overlaps" || route.page === "overlap" ? "Overlaps" : "Tasks";
   // Where you are, as in Interfere's header: the section, then each page on the way here – each step back
   // a click away, so the pages themselves need no back button
   const crumbs: { label: string; to?: Route }[] = [];
@@ -368,7 +378,11 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
   else if (route.page === "group") {
     crumbs.push({ label: "Groups", to: { page: "groups" } });
     crumbs.push({ label: group?.name ?? "Unknown group" });
-  } else if (route.page === "ask") crumbs.push({ label: "Orchestrator" });
+  } else if (route.page === "ask") {
+    crumbs.push({ label: "Orchestrator", to: { page: "ask" } });
+    const chat = chatById(route.chat);
+    if (chat) crumbs.push({ label: chat.title });
+  }
   else if (route.page === "report") crumbs.push({ label: "Report" });
   else if (route.page === "timeline") crumbs.push({ label: "Timeline" });
   else if (route.page === "cost") {
@@ -404,7 +418,16 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
 
   let page: ReactNode;
   // The report reads its own export, not the scenario – only the period picker applies to it
-  if (route.page === "ask") page = <AskPage data={data} go={go} />;
+  if (route.page === "ask") {
+    const open = route.chat;
+    const onAsk = (q: AskedQuestion) => {
+      if (open && chatById(open)) return addQuestion(open, q);
+      const to: Route = { page: "ask", chat: startChat(q) };
+      history.replaceState(null, "", urlOf(to));
+      setRoute(to);
+    };
+    page = <AskPage key={askKey} data={data} go={go} history={chatById(open)?.questions} onAsk={onAsk} />;
+  }
   else if (route.page === "report") page = <ReportV2 period={period} go={go} />;
   else if (route.page === "cost") page = demo ? <CostDemo id={route.id} go={go} /> : <CostPage period={period} groups={scopeIds} tags={tagIds} />;
   else if (route.page === "timeline") page = timelineLayout === 2 ? <TimelineV2 day={timelineDay} /> : <TimelinePage period={period} />;
@@ -456,7 +479,14 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
         nav={nav}
         // Only the two pages – no list of tasks (it doesn't scale) and none of the shell's sample groups
         groups={groupsOn ? undefined : []}
-        sidebarContent={groupsOn ? <GroupsNav route={route} go={go} /> : undefined}
+        sidebarContent={
+          groupsOn ? (
+            <>
+              <RecentChats route={route} go={go} />
+              <GroupsNav route={route} go={go} />
+            </>
+          ) : undefined
+        }
         projects={[]}
         sideCards={false}
         accountItems={accountItems}

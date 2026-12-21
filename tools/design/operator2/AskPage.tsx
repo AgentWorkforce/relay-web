@@ -44,6 +44,8 @@ type ContextKind = "task" | "person" | "agent" | "session" | "time";
 type Context = { kind: ContextKind; id: string; label: string };
 /** A sent question as written: text with its tags in place */
 type Part = string | Context;
+/** A question as it was asked – what a chat in Recent chats keeps, to open it again */
+export type AskedQuestion = { question: string; parts: Part[]; context: Context[] };
 const KIND_ICON: Record<ContextKind, LucideIcon> = { task: ListTodo, person: User, agent: Bot, session: SquareTerminal, time: CalendarDays };
 type Group = { kind: ContextKind; label: string; hint: string; options: { id: string; label: string; hint?: string }[] };
 type Match = { group: string; context: Context; hint?: string };
@@ -215,8 +217,27 @@ function answerFor(data: Overview, question: string): Answer {
  * `carry`: a question asked somewhere else (the desktop's inline ask line) that continues here – asked once per id.
  * Optional; the operator prototype doesn't pass it.
  */
-export function AskPage({ data, go, carry }: { data: Overview; go: Go; carry?: { id: number; question: string; answer?: ReactNode } }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+export function AskPage({
+  data,
+  go,
+  carry,
+  history,
+  onAsk,
+}: {
+  data: Overview;
+  go: Go;
+  carry?: { id: number; question: string; answer?: ReactNode };
+  /** An earlier chat, opened again from Recent chats: its answers show as they are, without thinking again */
+  history?: AskedQuestion[];
+  /** Each question asked here – so the chat can be kept and opened again */
+  onAsk?: (q: AskedQuestion) => void;
+}) {
+  const [turns, setTurns] = useState<Turn[]>(() =>
+    (history ?? []).map((q, i) => {
+      const narrowed = scoped(data, q.context);
+      return { id: i + 1, question: q.question, parts: q.parts, context: q.context, data: narrowed, answer: answerOf(narrowed, q.question, q.context.length > 0), steps: [], shown: true };
+    }),
+  );
   const [draft, setDraft] = useState("");
   // The composer is an editor: text with tags in it. Its text and tags are read back after every change
   const [context, setContext] = useState<Context[]>([]);
@@ -326,6 +347,7 @@ export function AskPage({ data, go, carry }: { data: Overview; go: Go; carry?: {
     // The steps are made once: a new array on every render would start the thinking over
     setTurns((t) => [...t, { id, question: text, parts, context: asked, data: narrowed, answer, steps: stepsOf(narrowed, answer), shown: false }]);
     setDraft("");
+    onAsk?.({ question: text, parts, context: asked });
   };
   const carried = useRef(0);
   useEffect(() => {
@@ -488,6 +510,7 @@ export function AskPage({ data, go, carry }: { data: Overview; go: Go; carry?: {
                 <div className="ask-a__answer">{t.given}</div>
               ) : (
                 <>
+                {t.steps.length > 0 && (
                 <ThinkingState
                   steps={t.steps}
                   stepMs={550}
@@ -496,6 +519,7 @@ export function AskPage({ data, go, carry }: { data: Overview; go: Go; carry?: {
                   doneLabel={`Looked through ${t.data.initiatives.reduce((n, x) => n + x.sessions.length, 0)} sessions`}
                   onDone={() => setTurns((list) => list.map((x) => (x.id === t.id ? { ...x, shown: true } : x)))}
                 />
+                )}
               {t.shown && (
                 <div className="ask-a__answer">
                   {t.answer.lines.map((line, i) => (typeof line === "string" ? <p key={i}>{line}</p> : line))}
