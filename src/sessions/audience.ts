@@ -171,7 +171,7 @@ const final = (error: unknown) =>
   error instanceof ApiError && error.status >= 400 && error.status < 500;
 
 async function read(workspaceId: string, sessionId: string): Promise<AudienceState> {
-  let policy = await sessionAccessApi.get(workspaceId, sessionId);
+  let policy = (await sessionAccessApi.get(workspaceId, sessionId)).access;
   const known = namesOf(workspaceId);
   const unnamed = () => policy.groups.some((group) => reads(group.perm) && !known.has(group.gid));
   // Only the share answer names directory groups, and it costs Control a
