@@ -13,7 +13,7 @@ export function DirectoryGroups(props: Props) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function save(write: () => Promise<unknown>) {
+  async function save(write: () => Promise<unknown>, refused?: string) {
     setBusy(true);
     setProblem("");
     try {
@@ -23,6 +23,8 @@ export function DirectoryGroups(props: Props) {
         ? (error.body as { code?: string } | null)?.code ?? error.code : null;
       if (error instanceof ApiError && error.status === 503 && code === "directory_publish_failed") {
         setProblem("Change saved, but the directory could not be published. Do not repeat the change.");
+      } else if (code === "member_not_found" && refused) {
+        setProblem(refused);
       } else if (code === "name_in_use") {
         setProblem("Choose a different group name. Names must be unique regardless of case.");
       } else {
@@ -39,6 +41,7 @@ export function DirectoryGroups(props: Props) {
       <h3 className="font-medium">Directory groups</h3>
       <p className="text-sm text-muted-foreground">
         Members can read sessions shared with their group. Removing a member ends access through that group.
+        Guests can't join groups: share individual sessions with them instead.
       </p>
       {problem && <p role="alert">{problem}</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -48,7 +51,9 @@ export function DirectoryGroups(props: Props) {
   );
 }
 
-type Save = { save: (write: () => Promise<unknown>) => Promise<void> };
+const NOT_ADDABLE = "Only workspace members can join a group. Guests and people who have left the organization can't be added.";
+
+type Save = { save: (write: () => Promise<unknown>, refused?: string) => Promise<void> };
 
 function Directory({ workspaceId, members, save, selected, setSelected }: Props & Save & { selected: string; setSelected: (id: string) => void }) {
   const api = directoryApi(workspaceId);
@@ -87,7 +92,8 @@ function GroupEditor({ group, workspaceId, members, save }: Props & Save & { gro
   const [name, setName] = useState(group.display_name ?? "");
   const [user, setUser] = useState("");
   const [confirm, setConfirm] = useState(false);
-  const available = members.filter(member => !roster.data?.includes(member.userId));
+  // Control refuses guests in directory groups: a guest reads only their own sessions and ones shared with them.
+  const available = members.filter(member => member.role !== "guest" && !roster.data?.includes(member.userId));
   return (
     <div className="space-y-3 rounded-lg border border-[var(--border-default)] p-4 text-sm">
       <form className="flex gap-2" onSubmit={event => {
@@ -116,7 +122,7 @@ function GroupEditor({ group, workspaceId, members, save }: Props & Save & { gro
                 <option value="">Choose a member</option>
                 {available.map(member => <option key={member.userId} value={member.userId}>{member.email}</option>)}
               </select>
-              <Button disabled={!user} onClick={() => void save(() => api.addMember(group.id, user))}>Add member</Button>
+              <Button disabled={!user} onClick={() => void save(() => api.addMember(group.id, user), NOT_ADDABLE)}>Add member</Button>
             </div>
           )}
         </>

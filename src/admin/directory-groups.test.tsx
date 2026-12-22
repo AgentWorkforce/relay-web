@@ -70,3 +70,22 @@ it("reads saved membership back after a publication failure without repeating th
   await screen.findByLabelText("Remove jo@example.test from group");
   expect(writes).toBe(1);
 });
+
+it("does not offer guests as group members and explains a refused member", async () => {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST") return Response.json({ error: "member_not_found", message: "Every user_id must be a member of this workspace organization" }, { status: 404 });
+    if (url.endsWith("/members")) return Response.json({ members: [] });
+    return Response.json({ groups: [{ id: "g1", display_name: "Design" }] });
+  });
+  render(<DirectoryGroups workspaceId="w1" members={[
+    { userId: "u1", name: "Jo", email: "jo@example.test", joinedAt: null, role: "member" },
+    { userId: "u2", name: "Gus", email: "guest@example.test", joinedAt: null, role: "guest" },
+  ]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Design" }));
+  const picker = await screen.findByLabelText("Group member");
+  expect(screen.getByRole("option", { name: "jo@example.test" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "guest@example.test" })).toBeNull();
+  fireEvent.change(picker, { target: { value: "u1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add member" }));
+  await screen.findByText(/Only workspace members can join a group/);
+});
