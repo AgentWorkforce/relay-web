@@ -77,7 +77,9 @@ export function serverLoginHref(next: string | null, invite: string | null = nul
   // Parsed, so a configured query keeps its own parameters and a fragment
   // stays last (the server must receive next and invite).
   const url = new URL(login, "https://relay.invalid");
-  if (next !== null) url.searchParams.set("next", next);
+  // null: sign-in without a return page, even one in a configured loginPath.
+  if (next === null) url.searchParams.delete("next");
+  else url.searchParams.set("next", next);
   if (invite) url.searchParams.set("invite", invite);
   return `${url.pathname}${url.search}${url.hash}`;
 }

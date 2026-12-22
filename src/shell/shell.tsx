@@ -16,6 +16,7 @@ import { FlashNotice } from "./flash-notice";
 import { WorkspaceChrome, type RailSection } from "./workspace-chrome";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { analytics, type AnalyticsPage } from "../analytics";
+import { useRestoreGuard } from "../auth/sign-out";
 
 const AccountContext = createContext<Account | null>(null);
 
@@ -38,6 +39,7 @@ export function Shell({
 }) {
   const [account, setAccount] = useState<Account | null>(null);
   const { capabilities } = useProductCapabilities();
+  useRestoreGuard();
   useEffect(() => {
     const request = new AbortController();
     getAccount(request.signal).then(

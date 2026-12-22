@@ -1,36 +1,29 @@
-// Sign out of this browser: relaycontrol's `POST ${apiBasePath}/auth/logout`
-// revokes this session only and clears its cookie (204). Control's CSRF check
-// takes a cookie-authenticated write only as same-origin JSON, so the request
-// mirrors the dashboard's other writes (admin/api.ts `call`).
-import { useCallback, useState } from "react";
+// Sign out of this browser: relaycontrol's `POST /cloud/api/auth/logout`
+// revokes this session only and clears its cookie (204). The session cookie
+// has Path=/cloud and Control mounts logout only there, so the request always
+// goes to that same-origin mount (like the `/cloud/api/auth/session` read in
+// api/client.ts), whatever apiBasePath says. Control's CSRF check takes a
+// cookie-authenticated write only as same-origin JSON, so the request mirrors
+// the dashboard's other writes (admin/api.ts `call`).
+import { useCallback, useEffect, useState } from "react";
 import { analytics } from "../analytics";
-import { apiBasePath, redirectBrowser, signedOutLoginHref } from "../app-path";
+import { getAccount, SignedOut } from "../api/client";
+import { loginHref, redirectBrowser, signedOutLoginHref } from "../app-path";
+
+export const LOGOUT_ENDPOINT = "/cloud/api/auth/logout";
 
 export class SignOutError extends Error {}
 
-export function logoutEndpoint(): string {
-  return `${apiBasePath()}/auth/logout`;
-}
-
 /**
- * Answers after which this browser is signed out, or the endpoint is not
- * there yet (404/405 on a Control without it): either way the dashboard
- * drops its state and goes to sign-in, where the next session check decides.
+ * Signs out, clears client state and leaves for sign-in; throws SignOutError
+ * and stays on failure. Only a 2xx means signed out: Control answers 204 even
+ * with no or an unknown session, so anything else (401, 403 csrf_rejected,
+ * 404/405 on a Control without the endpoint) left the session as it was.
  */
-function signedOutAnswer(status: number): boolean {
-  return (status >= 200 && status < 300) || status === 401 || status === 404 || status === 405;
-}
-
-/** A restored back/forward-cache copy of this page reloads, so the session check (401) redirects to sign-in instead of showing cached data. */
-function reloadIfRestored(event: PageTransitionEvent) {
-  if (event.persisted) window.location.reload();
-}
-
-/** Signs out, clears client state and leaves for sign-in; throws SignOutError and stays on failure. */
 export async function signOut(): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(logoutEndpoint(), {
+    response = await fetch(LOGOUT_ENDPOINT, {
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
@@ -41,10 +34,8 @@ export async function signOut(): Promise<void> {
   } catch {
     throw new SignOutError("Could not reach the server to sign you out. Check your connection and try again.");
   }
-  if (!signedOutAnswer(response.status))
-    throw new SignOutError("Could not sign you out. Please try again.");
+  if (!response.ok) throw new SignOutError("Could not sign you out. Please try again.");
   analytics.stop();
-  window.addEventListener("pageshow", reloadIfRestored);
   // replace(): the signed-in page leaves the history, and sign-in carries no
   // `next`, so the next person starts from the dashboard home.
   redirectBrowser(signedOutLoginHref());
@@ -64,4 +55,41 @@ export function useSignOut() {
     }
   }, []);
   return { signOut: run, busy, error };
+}
+
+/**
+ * Every signed-in document guards a back/forward-cache restore: it may hold
+ * a person's data after they signed out (from this page or a later one). The
+ * page hides at once and shows again only if the session check still answers
+ * for a signed-in person; a 401 goes to sign-in, any other failure reloads
+ * (a fresh load runs the normal session check).
+ */
+export function useRestoreGuard() {
+  useEffect(() => {
+    let request: AbortController | null = null;
+    const root = document.documentElement;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      root.style.visibility = "hidden";
+      request?.abort();
+      const current = new AbortController();
+      request = current;
+      getAccount(current.signal).then(
+        () => {
+          if (!current.signal.aborted) root.style.visibility = "";
+        },
+        (error: unknown) => {
+          if (current.signal.aborted) return;
+          analytics.stop();
+          if (error instanceof SignedOut) redirectBrowser(loginHref());
+          else window.location.reload();
+        },
+      );
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      request?.abort();
+    };
+  }, []);
 }
