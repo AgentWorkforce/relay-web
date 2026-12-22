@@ -501,7 +501,6 @@ export function DesktopApp() {
             sidebarContent={
               inSettings ? undefined : (
                 <>
-                <RecentChats chats={chats} current={chatOpen} open={(key) => go({ page: "orchestrator", chat: key })} />
                 <Sidebar
                   saved={saved}
                   view={view}
@@ -510,6 +509,7 @@ export function DesktopApp() {
                   showView={(v) => (setOpenView(v.name), setView(v), go({ page: "sessions" }))}
                   setSaved={setSaved}
                 />
+                <RecentChats chats={chats} current={chatOpen} open={(key) => go({ page: "orchestrator", chat: key })} />
                 </>
               )
             }
