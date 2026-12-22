@@ -7654,6 +7654,8 @@ li:last-child > .dk-ch-people__row {
 }
 .dk-ch-thread {
   position: relative;
+  /* Its content never runs wider than the panel */
+  grid-template-columns: minmax(0, 1fr);
 }
 .dk-ch-thread > .v2s-resizer {
   left: -7px;
@@ -8317,18 +8319,6 @@ li:last-child > .dk-ch-people__row {
   display: grid;
   gap: 1px;
 }
-/* The trunk: from under the orchestrator's logo down to where the last curve starts (half a row + the curve) */
-.dk-ch-tree__kids::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: -7px;
-  bottom: 22px;
-  left: var(--dk-tree-x);
-  width: 1.5px;
-  background: var(--dk-tree-line);
-  pointer-events: none;
-}
 .dk-ch-tree__kid {
   position: relative;
   min-width: 0;
@@ -8341,7 +8331,7 @@ li:last-child > .dk-ch-people__row {
   content: "";
   position: absolute;
   z-index: 1;
-  top: calc(50% - 8px);
+  top: 7px;
   left: var(--dk-tree-x);
   width: 11px;
   height: 8px;
@@ -8349,6 +8339,32 @@ li:last-child > .dk-ch-people__row {
   border-bottom: 1.5px solid var(--dk-tree-line);
   border-bottom-left-radius: 8px;
   pointer-events: none;
+}
+/* The trunk, one piece per subagent: past the ones in between with all they started, and down to where the last
+   one's curve begins. The first piece starts under the orchestrator's logo */
+.dk-ch-tree__kid::after {
+  --dk-tree-up: 1px;
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: calc(-1 * var(--dk-tree-up));
+  bottom: 0;
+  left: var(--dk-tree-x);
+  width: 1.5px;
+  background: var(--dk-tree-line);
+  pointer-events: none;
+}
+.dk-ch-tree__kid:first-child::after {
+  --dk-tree-up: 7px;
+}
+.dk-ch-tree__kid:last-child::after {
+  bottom: auto;
+  height: calc(var(--dk-tree-up) + 7px);
+}
+/* A subagent that started agents itself */
+.dk-ch-tree__kid > .dk-ch-tree > .dk-ch-tree__root > .dk-ch-item,
+.dk-ch-tree__kid > .dk-ch-tree > .dk-ch-tree__root > .dk-ch-tree__over {
+  padding-left: var(--dk-tree-pad);
 }
 
 /* "Discuss": the session you write about, as a layer on top of the composer in a slightly lighter fill –
@@ -8457,7 +8473,7 @@ li:last-child > .dk-ch-people__row {
   text-overflow: ellipsis;
 }
 .dk-ch-work[data-depth] {
-  padding-left: calc(var(--dk-space-4) + 20px);
+  padding-left: calc(var(--dk-space-4) + 20px * var(--dk-depth, 1));
 }
 
 /* Session row actions sit at the right edge; Discuss is a button with a light fill */
@@ -8544,5 +8560,76 @@ li:last-child > .dk-ch-people__row {
 @keyframes dk-tip-in {
   from {
     opacity: 0;
+  }
+}
+
+/* "1 waiting for you": floats at the chat's top right without taking room, so nothing moves when it
+   comes or goes, and it stays clear of the day labels in the middle */
+.dk-ch-needs {
+  position: sticky;
+  top: var(--dk-space-2);
+  z-index: 3;
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  height: 0;
+  padding-right: var(--dk-space-5);
+}
+.dk-ch-needs__go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  height: 28px;
+  padding: 0 var(--dk-space-3);
+  border: 1px solid var(--v2-line);
+  border-radius: var(--dk-radius-md);
+  background: var(--dk-ch-bg);
+  color: var(--ar-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dk-ch-needs__go:hover {
+  background: color-mix(in srgb, var(--ar-ink) 5%, var(--dk-ch-bg));
+}
+.dk-ch-needs__go:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 1px;
+}
+.dk-ch-waits {
+  display: grid;
+  outline: none;
+}
+/* Room above the first day label for "waiting for you", from the start, so it never sits on it */
+.dk-ch-stream[data-needs] {
+  padding-top: var(--dk-space-8, 32px);
+}
+/* The composer keeps to its column; in a narrow one the hint is cut short, not the send button */
+.dk-ch-composer {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.dk-ch-composer__hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The Sessions tab in a narrow chat (a thread is open beside it): a row's buttons go under its text */
+.dk-ch-sessions {
+  container-type: inline-size;
+}
+@container (max-width: 480px) {
+  .dk-ch-work {
+    flex-wrap: wrap;
+  }
+  .dk-ch-work__main {
+    flex: 1 1 60%;
+  }
+  .dk-ch-work__actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-left: 22px;
   }
 }

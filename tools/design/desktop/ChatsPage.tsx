@@ -9,7 +9,7 @@
 // loud element; what it's doing now is a quiet line at the end – presence, not a message.
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, AtSign, Bold, Code, Italic, List, ListOrdered, Plus, Smile, SquareCode, Strikethrough, Type, Bell, BellOff, Bot, Check, Forward, Copy, ChevronDown, ChevronRight, Hash, Info, Layers, Link2, MessageSquareText, MoreVertical, Search, Users, X, ArrowUpDown, FileCode, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, ImageIcon, Paperclip, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Bold, Code, Italic, List, ListOrdered, Plus, Smile, SquareCode, Strikethrough, Type, Bell, BellOff, Bot, Check, Forward, Copy, ChevronDown, ChevronRight, Hash, Info, Layers, Link2, MessageSquareText, MoreVertical, Search, Users, X, ArrowUpDown, FileCode, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, ImageIcon, Paperclip, type LucideIcon } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { GroupMark, GROUPS as ALL_GROUPS } from "../operator2/groups";
 import { PanelResizer } from "../operator2/PanelResizer";
@@ -87,11 +87,50 @@ type MsgMarks = {
   sessionOf: (agent: string) => DesktopSession | undefined;
   openSession: (id: string) => void;
 };
-/** Agents in tree order: each orchestrator, then the agents it started, one level in */
+/** Agents in tree order: each orchestrator, then the agents it started, as deep as it goes */
 function asTree(list: AgentChat[]): { c: AgentChat; depth: number }[] {
-  const has = new Set(list.map((c) => c.agent));
-  const roots = list.filter((c) => !c.spawnedBy || !has.has(c.spawnedBy));
-  return roots.flatMap((r) => [{ c: r, depth: 0 }, ...list.filter((c) => c.spawnedBy === r.agent).map((c) => ({ c, depth: 1 }))]);
+  const { roots, kidsOf } = treeOf(list);
+  const walk = (c: AgentChat, depth: number): { c: AgentChat; depth: number }[] => [{ c, depth }, ...kidsOf(c).flatMap((k) => walk(k, depth + 1))];
+  return roots.flatMap((r) => walk(r, 0));
+}
+/** Who started whom. An agent whose starter isn't in the list, or that would close a loop, stands at the top */
+function treeOf(list: AgentChat[]) {
+  const byName = new Map(list.map((c) => [c.agent, c]));
+  const isRoot = (c: AgentChat) => {
+    const seen = new Set([c.agent]);
+    let up = c.spawnedBy ? byName.get(c.spawnedBy) : undefined;
+    if (!up) return true;
+    for (; up; up = up.spawnedBy ? byName.get(up.spawnedBy) : undefined) {
+      if (up.agent === c.agent) return true;
+      if (seen.has(up.agent)) return false;
+      seen.add(up.agent);
+    }
+    return false;
+  };
+  const roots = list.filter(isRoot);
+  const top = new Set(roots);
+  return { roots, kidsOf: (c: AgentChat) => list.filter((k) => k.spawnedBy === c.agent && !top.has(k)) };
+}
+/** How far a level moves in; from the fourth on they stay put, so names keep their room */
+const TREE_STEP = 25;
+const treeX = (depth: number) => 19 + TREE_STEP * Math.min(depth, 3);
+
+/** Who sent a message: you, a teammate, or the agent whose chat it's in */
+function senderOf(m: ChatMessage, c: AgentChat): { key: string; name: string; face?: string; harness?: string } {
+  if (m.from === "me") return { key: "me", name: "You", face: ME };
+  if (m.from === "person") return { key: `p:${m.by}`, name: m.by ?? "", face: m.by };
+  return { key: `a:${c.agent}`, name: c.agent, harness: c.harness };
+}
+/** Their picture: a face for people, the logo for agents */
+function SenderFace({ m, c, face, logo }: { m: ChatMessage; c: AgentChat; face?: string; logo: string }) {
+  const s = senderOf(m, c);
+  return s.face !== undefined ? (
+    <img className={face} src={faceOf(s.face)} alt="" />
+  ) : (
+    <span className={logo}>
+      <HarnessLogo source={s.harness ?? "claude"} />
+    </span>
+  );
 }
 const Marks = createContext<MsgMarks | null>(null);
 /** The two quick reactions, as in Slack: done, and looking at it */
@@ -215,6 +254,8 @@ export function ChatsPage({
       const m = c.messages.find((x) => x.id === thread.id);
       if (m) return { l: { m, c, isNew: false } as Line };
     }
+    const said = current?.kind === "group" ? current.g.talk?.find((x) => x.id === thread.id) : undefined;
+    if (said && members[0]) return { l: { m: said, c: members[0], isNew: false } as Line };
     return undefined;
     // members follow currentKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,16 +304,15 @@ export function ChatsPage({
   // Who started whom (Khaliq, 22.12.): each orchestrator with the agents it started under it, on a branch line.
   // An orchestrator's branch folds away; while you search, all of it shows
   const agentTree = (list: AgentChat[]) => {
-    const has = new Set(list.map((c) => c.agent));
-    const roots = list.filter((c) => !c.spawnedBy || !has.has(c.spawnedBy));
-    return roots.map((r) => {
-      const kids = list.filter((c) => c.spawnedBy === r.agent);
-      if (!kids.length) return agentRow(r);
+    const { roots, kidsOf } = treeOf(list);
+    const node = (r: AgentChat, depth: number): ReactNode => {
+      const kids = kidsOf(r);
+      if (!kids.length) return agentRow(r, depth);
       const open = !!q || !folded.has(`tree:${r.agent}`);
       return (
-        <div key={r.agent} className="dk-ch-tree">
+        <div key={r.agent} className="dk-ch-tree" style={{ "--dk-tree-x": `${treeX(depth)}px`, "--dk-tree-pad": depth ? `${treeX(depth - 1) + 16}px` : undefined } as CSSProperties}>
           <div className="dk-ch-tree__root">
-            {agentRow(r)}
+            {agentRow(r, depth)}
             {/* The fold arrow sits right after the name: an invisible copy of logo and name sets its place */}
             <span className="dk-ch-tree__over">
               <span className="dk-ch-tree__ghost" aria-hidden="true">
@@ -303,14 +343,15 @@ export function ChatsPage({
             <div className="dk-ch-tree__kids">
               {kids.map((k) => (
                 <div key={k.agent} className="dk-ch-tree__kid">
-                  {agentRow(k, 1)}
+                  {node(k, depth + 1)}
                 </div>
               ))}
             </div>
           )}
         </div>
       );
-    });
+    };
+    return roots.map((r) => node(r, 0));
   };
   const agentRow = (c: AgentChat, depth = 0) => {
     const unread = unreadOf(c);
@@ -537,7 +578,7 @@ export function ChatsPage({
           onClose={() => setForwarding(null)}
           onForward={(to, note) => {
             const l = forwarding;
-            const fwd: Forwarded = { by: l.m.from === "me" ? "You" : l.c.agent, harness: l.m.from === "me" ? undefined : l.c.harness, where: current.kind === "group" ? `#${current.g.name}` : current.kind === "person" ? current.name : l.c.agent, day: l.m.day, at: l.m.at, text: l.m.text };
+            const fwd: Forwarded = { by: senderOf(l.m, l.c).name, face: senderOf(l.m, l.c).face, harness: senderOf(l.m, l.c).harness, where: current.kind === "group" ? `#${current.g.name}` : current.kind === "person" ? current.name : l.c.agent, day: l.m.day, at: l.m.at, text: l.m.text };
             const at = new Date().toTimeString().slice(0, 5);
             // Each one gets it in their chat: a team's, an agent's, or yours with a person
             setSent((all) => {
@@ -668,7 +709,6 @@ function ForwardDialog({
     setAt(0);
     setListOpen(false);
   };
-  const me = line.m.from === "me";
   const icon = (t: Target) =>
     t.kind === "person" ? (
       <img className="dk-ch-fwd__face" src={faceOf(t.name)} alt="" />
@@ -749,14 +789,8 @@ function ForwardDialog({
         <textarea className="dk-ch-fwd__note" rows={3} value={note} placeholder="Add a message, if you like" aria-label="Add a message" onChange={(e) => setNote(e.target.value)} />
         <div className="dk-ch-fwd__orig">
           <div className="dk-ch-fwd__who">
-            {me ? (
-              <img className="dk-ch-fwd__face" src={faceOf(ME)} alt="" />
-            ) : (
-              <span className="dk-ch-fwd__logo">
-                <HarnessLogo source={line.c.harness} />
-              </span>
-            )}
-            <span className="dk-ch-fwd__by">{me ? "You" : line.c.agent}</span>
+            <SenderFace m={line.m} c={line.c} face="dk-ch-fwd__face" logo="dk-ch-fwd__logo" />
+            <span className="dk-ch-fwd__by">{senderOf(line.m, line.c).name}</span>
             <span className="dk-ch-fwd__when">
               {line.m.day === "Today" ? "" : `${line.m.day}, `}
               {line.m.at}
@@ -837,15 +871,16 @@ function Conversation({
   const [muted, setMuted] = useState(false);
   const [copied, setCopied] = useState(false);
   const title = group ? pick.g.name : pick.c.agent;
-  // A group's stream: every agent's messages, in time order; yours appear once
+  // A group's stream: every agent's messages and what people write to the team, in time order; yours appear once
+  const talk = pick.kind === "group" ? pick.g.talk : undefined;
   const lines: Line[] = useMemo(() => {
     const seen = new Set<string>();
-    const all = members
-      .flatMap((c) => c.messages.map((m) => ({ m, c, isNew: fresh.has(m.id) })))
+    const all = [...members.flatMap((c) => c.messages.map((m) => ({ m, c }))), ...(talk ?? []).map((m) => ({ m, c: members[0]! }))]
+      .map((l) => ({ ...l, isNew: fresh.has(l.m.id) }))
       .filter((l) => (l.m.from === "me" ? !seen.has(l.m.id) && seen.add(l.m.id) : true))
       .sort((a, b) => order(a.m).localeCompare(order(b.m)));
     return [...all, ...sent.map((m) => ({ m, c: members[0]!, isNew: false }))];
-  }, [members, fresh, sent]);
+  }, [members, talk, fresh, sent]);
   const firstNew = lines.findIndex((l) => l.isNew);
   const end = useRef<HTMLDivElement>(null);
   const newLine = useRef<HTMLDivElement>(null);
@@ -869,6 +904,23 @@ function Conversation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
   const requests = members.flatMap((c) => waitingFor(c.agent).map((r) => ({ r, c })));
+  const newest = lines[lines.length - 1];
+  // Whether the requests are below what you see
+  const waits = useRef<HTMLDivElement>(null);
+  const [waitsBelow, setWaitsBelow] = useState(false);
+  useEffect(() => {
+    const el = waits.current;
+    if (!el) return setWaitsBelow(false);
+    // A sliver at the edge doesn't count as seen
+    const see = new IntersectionObserver(([e]) => setWaitsBelow(!e!.isIntersecting && e!.boundingClientRect.top > (e!.rootBounds?.top ?? 0)), { root: el.closest(".dk-ch-scroll"), rootMargin: "0px 0px -40px 0px" });
+    see.observe(el);
+    return () => see.disconnect();
+  }, [requests.length, tab]);
+  const toWaits = () => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    waits.current?.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    waits.current?.focus({ preventScroll: true });
+  };
   const done = members.flatMap((c) => decided(c.agent));
   const working = members.filter((c) => c.presence === "working");
   const one = pick.kind === "agent" ? pick.c : undefined;
@@ -1041,13 +1093,23 @@ function Conversation({
       ) : (
       <>
       <div className="dk-ib-detail__scroll dk-ch-scroll">
-        <div className="dk-ch-stream" role="log" aria-label={`Chat: ${title}`}>
+        {/* What waits for you sits at the end of the chat; while it's out of sight, this says so and goes there */}
+        {!!requests.length && waitsBelow && (
+          <div className="dk-ch-needs">
+            <button type="button" className="dk-ch-needs__go" onClick={toWaits}>
+              <span className="dk-ch-needsdot" aria-hidden="true" />
+              {requests.length} waiting for you
+              <ArrowDown size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        <div className="dk-ch-stream" data-needs={requests.length ? "" : undefined} role="log" aria-label={`Chat: ${title}`}>
           {lines.map((l, i) => {
             const prev = lines[i - 1];
             const newDay = !prev || prev.m.day !== l.m.day;
             const isNew = i === firstNew;
-            const sender = l.m.from === "me" ? "me" : l.c.agent;
-            const prevSender = prev && (prev.m.from === "me" ? "me" : prev.c.agent);
+            const sender = senderOf(l.m, l.c).key;
+            const prevSender = prev && senderOf(prev.m, prev.c).key;
             // Messages in a row from the same sender share one name line, as in Slack
             const joined = !newDay && !isNew && prevSender === sender;
             return (
@@ -1084,9 +1146,13 @@ function Conversation({
               </span>
             </div>
           ))}
-          {requests.map(({ r }) => (
-            <Waiting key={r.id} r={r} showAgent={group && lines[lines.length - 1]?.c.agent !== r.agent} openInbox={openInbox} />
-          ))}
+          {!!requests.length && (
+            <div className="dk-ch-waits" ref={waits} tabIndex={-1} role="group" aria-label="Waiting for you">
+              {requests.map(({ r }) => (
+                <Waiting key={r.id} r={r} showAgent={group && !(newest?.m.from === "agent" && newest.c.agent === r.agent)} openInbox={openInbox} />
+              ))}
+            </div>
+          )}
           {(group ? working : members).map((c) => (
             <div key={c.agent} className="dk-ch-live" data-presence={c.presence}>
               {c.presence === "working" ? (
@@ -1152,7 +1218,11 @@ const LINK = /https?:\/\/|\b[\w-]+\.(?:com|app|dev|io)\b/i;
 
 /** Every chat's messages, for a search outside the one you're in */
 const ALL_HITS: Hit[] = [
-  ...GROUPS.flatMap((g) => g.chats.flatMap((c) => c.messages.map((m) => ({ key: `g:${g.id}`, where: `#${g.name}`, m, c })))),
+  ...GROUPS.flatMap((g) =>
+    [...g.chats.flatMap((c) => c.messages.map((m) => ({ m, c }))), ...(g.talk ?? []).map((m) => ({ m, c: g.chats[0]! }))]
+      .sort((a, b) => order(a.m).localeCompare(order(b.m)))
+      .map((l) => ({ key: `g:${g.id}`, where: `#${g.name}`, ...l })),
+  ),
   ...DIRECT_CHATS.flatMap((c) => c.messages.map((m) => ({ key: `a:${c.agent}`, where: c.agent, m, c }))),
 ].filter((h, i, all) => all.findIndex((x) => x.key === h.key && x.m.id === h.m.id) === i);
 
@@ -1191,9 +1261,9 @@ function ChatSearch({
   const any = !!q || on.has("me") || on.has("agents") || on.has("link");
   const hits = any
     ? pool
-        .filter((h) => !q || h.m.text.toLowerCase().includes(q) || (h.m.from !== "me" && h.c.agent.toLowerCase().includes(q)))
+        .filter((h) => !q || h.m.text.toLowerCase().includes(q) || (h.m.from !== "me" && senderOf(h.m, h.c).name.toLowerCase().includes(q)))
         .filter((h) => !on.has("me") || h.m.from === "me")
-        .filter((h) => !on.has("agents") || h.m.from !== "me")
+        .filter((h) => !on.has("agents") || h.m.from === "agent")
         .filter((h) => !on.has("link") || LINK.test(h.m.text))
         .reverse()
         .slice(0, 30)
@@ -1282,16 +1352,10 @@ function ChatSearch({
               onMouseEnter={() => setAt(i)}
               onClick={() => open(h.key, h.m.id)}
             >
-              {h.m.from === "me" ? (
-                <img className="dk-ch-msg__avatar" src={faceOf(ME)} alt="" />
-              ) : (
-                <span className="dk-ch-msg__logo">
-                  <HarnessLogo source={h.c.harness} />
-                </span>
-              )}
+              <SenderFace m={h.m} c={h.c} face="dk-ch-msg__avatar" logo="dk-ch-msg__logo" />
               <span className="dk-ch-search__body">
                 <span className="dk-ch-search__who">
-                  <span className="dk-ch-search__name">{h.m.from === "me" ? "You" : h.c.agent}</span>
+                  <span className="dk-ch-search__name">{senderOf(h.m, h.c).name}</span>
                   <span className="dk-ch-search__when">
                     {h.m.day} {h.m.at}
                   </span>
@@ -1663,7 +1727,7 @@ function TeamSessions({
         {asTree(members).map(({ c, depth }) => {
           const s = sessionOf(c.agent);
           return (
-            <li key={c.agent} className="dk-ch-work" data-depth={depth || undefined}>
+            <li key={c.agent} className="dk-ch-work" data-depth={depth || undefined} style={{ "--dk-depth": Math.min(depth, 4) } as CSSProperties}>
               <span className="dk-ch-face">
                 <HarnessLogo source={c.harness} />
                 <span className={`dk-ch-presence is-${c.presence}`} aria-hidden="true" />
@@ -2107,6 +2171,7 @@ function MessageRow({
   onThread?: () => void;
 }) {
   const me = l.m.from === "me";
+  const sender = senderOf(l.m, l.c);
   const last = replies?.at(-1);
   const marks = useContext(Marks);
   const mine = marks?.reactions[l.m.id] ?? [];
@@ -2122,12 +2187,8 @@ function MessageRow({
         <span className="dk-ch-msg__gutter" aria-hidden="true">
           {l.m.at}
         </span>
-      ) : me ? (
-        <img className="dk-ch-msg__avatar" src={faceOf(ME)} alt="" />
       ) : (
-        <span className="dk-ch-msg__logo">
-          <HarnessLogo source={l.c.harness} />
-        </span>
+        <SenderFace m={l.m} c={l.c} face="dk-ch-msg__avatar" logo="dk-ch-msg__logo" />
       )}
       <div className="dk-ch-msg__body">
         {!joined && (
@@ -2135,13 +2196,13 @@ function MessageRow({
             {me ? (
               <span className="dk-ch-msg__name">You</span>
             ) : (
-              // In a group, an agent's name opens its own chat
-              <button type="button" className="dk-ch-msg__name" disabled={!group || !select} onClick={() => select?.(`a:${l.c.agent}`)}>
-                {l.c.agent}
+              // In a group, an agent's or a teammate's name opens your chat with them
+              <button type="button" className="dk-ch-msg__name" disabled={!group || !select} title={sender.name} onClick={() => select?.(sender.key)}>
+                {sender.name}
               </button>
             )}
             <span className="dk-ch-msg__at">{l.m.at}</span>
-            {!me && marks?.sessionOf(l.c.agent) && (
+            {l.m.from === "agent" && marks?.sessionOf(l.c.agent) && (
               // Which session it came from: open it to see the work behind the message
               <button type="button" className="dk-ch-msg__session" data-tip="Open session" onClick={() => marks.openSession(marks.sessionOf(l.c.agent)!.id)}>
                 <Layers size={12} aria-hidden="true" />
@@ -2184,7 +2245,7 @@ function MessageRow({
                   <HarnessLogo source={l.m.fwd.harness} />
                 </span>
               ) : (
-                <img className="dk-ch-fwd__face" src={faceOf(ME)} alt="" />
+                <img className="dk-ch-fwd__face" src={faceOf(l.m.fwd.face ?? ME)} alt="" />
               )}
               <span className="dk-ch-fwd__by">{l.m.fwd.by}</span>
               <span className="dk-ch-fwd__when">
@@ -2208,12 +2269,13 @@ function MessageRow({
         {!!replies?.length && last && (
           <button type="button" className="dk-ch-replies" aria-expanded={active} onClick={onThread}>
             <span className="dk-ch-replies__faces" aria-hidden="true">
-              {replies.some((r) => r.from === "me") && <img src={faceOf(ME)} alt="" />}
-              {replies.some((r) => r.from === "agent") && (
-                <span className="dk-ch-replies__logo">
-                  <HarnessLogo source={l.c.harness} />
-                </span>
-              )}
+              {/* Who's in the thread, each once */}
+              {replies
+                .filter((r, i) => replies.findIndex((x) => senderOf(x, l.c).key === senderOf(r, l.c).key) === i)
+                .slice(0, 3)
+                .map((r) => (
+                  <SenderFace key={senderOf(r, l.c).key} m={r} c={l.c} logo="dk-ch-replies__logo" />
+                ))}
             </span>
             <span className="dk-ch-replies__count">
               {replies.length} {replies.length === 1 ? "reply" : "replies"}
@@ -2262,11 +2324,13 @@ function MessageRow({
 /** The thread, beside the chat as in Slack: the message on top, its replies under a count line, and a
     composer that answers in the thread */
 function ThreadPanel({ line, where, tall, resizer, replies, onClose, onSend, mentions }: { line: Line; where: string; tall: boolean; resizer: ReactNode; replies: ChatMessage[]; onClose: () => void; onSend: (d: Draft) => void; mentions: Mention[] }) {
-  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    // Only the thread scrolls: scrollIntoView would also push the page sideways while the panel slides in
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [replies.length]);
-  const sender = (m: ChatMessage) => (m.from === "me" ? "me" : line.c.agent);
+  const sender = (m: ChatMessage) => senderOf(m, line.c).key;
   return (
     <aside className="dk-ch-thread" aria-label="Thread">
       {resizer}
@@ -2284,7 +2348,7 @@ function ThreadPanel({ line, where, tall, resizer, replies, onClose, onSend, men
           </span>
         </div>
       </header>
-      <div className="dk-ch-thread__scroll">
+      <div className="dk-ch-thread__scroll" ref={list}>
         <MessageRow l={line} joined={false} group={false} />
         <div className="dk-ch-thread__count" role="separator">
           <span>
@@ -2294,7 +2358,6 @@ function ThreadPanel({ line, where, tall, resizer, replies, onClose, onSend, men
         {replies.map((m, i) => (
           <MessageRow key={m.id} l={{ m, c: line.c, isNew: false }} joined={i > 0 && sender(replies[i - 1]!) === sender(m) && replies[i - 1]!.day === m.day} group={false} />
         ))}
-        <div ref={end} />
       </div>
       <SlackComposer placeholder="Reply in thread" onSend={onSend} mentions={mentions} />
     </aside>

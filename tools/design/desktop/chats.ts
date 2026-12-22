@@ -3,14 +3,15 @@
 // Khaliq's agent mapped on 22.12.: one message shape for people and agents (sender, text, time), unread per
 // conversation, an agent's status from its presence (working/idle, what it's doing, repo and branch) –
 // not a message – and "needs your input" from the owner inbox (here: inbox.ts, so both pages agree).
-// No cost, no "spawned by", no person-to-person chats: the back end has none of these yet.
+// Teams hold people and agents in one conversation (a Relaycast channel; Khaliq, 22.12.: easy to back).
 import { DATA_MODE, ME, type DesktopSession, type Status } from "./model";
 
 export type Presence = "working" | "idle" | "ended";
 export type ChatMessage = {
   id: string;
-  /** "me" for you; otherwise the agent */
-  from: "me" | "agent";
+  /** "me" for you, "person" for a teammate (named in `by`), otherwise the agent whose chat it's in */
+  from: "me" | "agent" | "person";
+  by?: string;
   text: string;
   /** Day label for the separator ("Yesterday", "Today") and the time */
   day: string;
@@ -28,7 +29,7 @@ export type ChatMessage = {
 export type SessionRef = { agent: string; harness: string; title: string; session?: string };
 export type Attachment = { name: string; size: string; image?: string };
 /** The forwarded original: who sent it, where and when, and what it said */
-export type Forwarded = { by: string; harness?: string; where: string; day: string; at: string; text: string };
+export type Forwarded = { by: string; face?: string; harness?: string; where: string; day: string; at: string; text: string };
 export type AgentChat = {
   agent: string;
   harness: string;
@@ -55,9 +56,14 @@ export type WorkGroup = {
   /** The people in it besides its agents: you and your teammates (Florian, 22.12.: teams hold both) */
   people: string[];
   chats: AgentChat[];
+  /** What people write in the team itself, not to one agent. An agent's reply in its thread is the owner's */
+  talk?: ChatMessage[];
 };
 
 const m = (id: string, from: ChatMessage["from"], day: string, at: string, text: string, replies?: ChatMessage[]): ChatMessage => ({ id, from, text, day, at, replies });
+
+/** A teammate's message */
+const p = (id: string, by: string, day: string, at: string, text: string, replies?: ChatMessage[]): ChatMessage => ({ id, from: "person", by, text, day, at, replies });
 
 const DEMO: WorkGroup[] = [
   {
@@ -65,6 +71,14 @@ const DEMO: WorkGroup[] = [
     group: "platform",
     name: "Upload reliability",
     people: [ME, "Leo Martin", "Jonas Weber"],
+    talk: [
+      p("ut1", "Leo Martin", "Yesterday", "16:44", "This also blocks my release branch. Two of my runs failed on it today."),
+      p("ut2", "Jonas Weber", "Today", "08:52", "Jitter sounds good to me. We saw every client reconnect in the same second last week.", [
+        p("ut2r1", "Leo Martin", "Today", "08:55", "Same here, right after the broker restart."),
+        m("ut2r2", "me", "Today", "08:58", "Good to know. I'll look at the request."),
+      ]),
+      p("ut3", "Leo Martin", "Today", "09:13", "Nice, I'll rebase as soon as it's merged."),
+    ],
     chats: [
       {
         agent: "fix-tests",
@@ -123,6 +137,18 @@ const DEMO: WorkGroup[] = [
         ],
       },
       {
+        agent: "flake-runner",
+        harness: "codex",
+        role: "contributor",
+        spawnedBy: "sync-tests",
+        presence: "idle",
+        repo: "relay-desktop",
+        branch: "fix/sync-test-waits",
+        lastSeen: "2 min ago",
+        unread: 0,
+        messages: [m("fr1", "agent", "Today", "09:26", "First sync test: 20 of 20 runs pass. Handed the result to sync-tests.")],
+      },
+      {
         agent: "ci-logs",
         harness: "codex",
         role: "contributor",
@@ -143,6 +169,7 @@ const DEMO: WorkGroup[] = [
     group: "platform",
     name: "Edge cache rollout",
     people: [ME, "Tom Baker"],
+    talk: [p("ec1", "Tom Baker", "Yesterday", "14:26", "I can test the asset pages once it's on staging.")],
     chats: [
       {
         agent: "edge-builder",
@@ -167,6 +194,10 @@ const DEMO: WorkGroup[] = [
     group: "design",
     name: "Settings search",
     people: [ME, "Sara Kim", "Aiko Tanaka"],
+    talk: [
+      p("se1", "Sara Kim", "Yesterday", "10:22", "Can it also find settings by what they do? People rarely know the exact name."),
+      p("se2", "Aiko Tanaka", "Today", "07:52", "Tried it on the branch. Jumping to the row feels right."),
+    ],
     chats: [
       {
         agent: "settings-builder",
@@ -224,6 +255,10 @@ const WORST: WorkGroup[] = [
     group: "platform",
     name: "Northwind Industries – multipart upload reliability and reconnect hardening, phase two",
     people: [ME, "Maximilian Alexander von Hohenberg-Schwarzenstein", "Leo Martin", "Jonas Weber", "Tom Baker", "Diego Ruiz", "Felix Braun"],
+    talk: [
+      p("wt1", "Maximilian Alexander von Hohenberg-Schwarzenstein", "Today", "19:58", "The staging broker restarts at noon, so runs that overlap with it will fail for a reason that has nothing to do with this change."),
+      p("wt2", "Leo Martin", "Today", "19:59", "ok"),
+    ],
     chats: [
       {
         ...DEMO[0]!.chats[0]!,
@@ -239,7 +274,15 @@ const WORST: WorkGroup[] = [
       },
     ],
   },
-  ...DEMO,
+  // Agents that start agents, five levels deep
+  {
+    ...DEMO[0]!,
+    chats: [
+      ...DEMO[0]!.chats,
+      ...["flake-runner", "deep-1", "deep-2"].map((by, i): AgentChat => ({ ...DEMO[0]!.chats[3]!, agent: `deep-${i + 1}`, spawnedBy: by, messages: [] })),
+    ],
+  },
+  ...DEMO.slice(1),
 ];
 
 export const GROUPS: WorkGroup[] = DATA_MODE === "empty" ? [] : DATA_MODE === "worst" ? WORST : DATA_MODE === "one" ? [{ ...DEMO[0]!, chats: [DEMO[0]!.chats[0]!] }] : DEMO;
@@ -255,6 +298,7 @@ const SESSION_TITLES: Record<string, string> = {
   "fix-tests": "Fix flaky upload tests",
   "broker-backoff": "Broker reconnect backoff",
   "sync-tests": "Replace the sleeps in the sync tests",
+  "flake-runner": "Run the sync tests 20 times",
   "ci-logs": "Collect upload failures from CI",
   "edge-builder": "Edge cache for staging",
   "settings-builder": "Settings search",
