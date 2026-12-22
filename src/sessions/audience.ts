@@ -186,9 +186,12 @@ const final = (error: unknown) =>
 
 type Read = { state: AudienceState; partial: boolean };
 
-/** A share-answer refusal that asking again soon won't change: a 4xx other than a stale directory. */
+/** 4xx answers that say "not now" rather than "no": they take the back-off, not the count. */
+const TEMPORARY = new Set([408, 409, 425, 429]);
+
+/** A share-answer refusal that asking again soon won't change: a 4xx other than a temporary one (a stale directory, a timeout, a rate limit). */
 const lasting = (error: unknown) =>
-  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.code !== "directory_stale";
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && !TEMPORARY.has(error.status) && error.code !== "directory_stale";
 
 async function read(workspaceId: string, sessionId: string): Promise<Read> {
   let policy = (await sessionAccessApi.get(workspaceId, sessionId)).access;

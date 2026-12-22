@@ -340,6 +340,29 @@ describe("the sessions list", () => {
     expect(calls.slice(settled).filter((call) => call.includes("/access"))).toEqual([]);
   });
 
+  it.each([
+    [429, "rate_limited"],
+    [408, "request_timeout"],
+    [409, "directory_stale"],
+  ])("backs off and retries names after a temporary %s", async (status, error) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const team = policy({ groups: [{ gid: 101, perm: "r" }] });
+    let recovered = false;
+    serve({
+      "GET /v1/workspaces/w/sessions": list(["mine"]),
+      [`GET ${access("mine")}`]: json({ access: team }),
+      [`GET ${access("mine")}/groups`]: () => recovered
+        ? Response.json({ access: team, groups: [share(DESIGN, 101, "Design")] })
+        : Response.json({ error, message: "Not now." }, { status }),
+    });
+    page();
+    const row = await rowOf("mine");
+    await within(row).findByLabelText("Sharing: Shared with 1 group");
+    recovered = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(await within(row).findByLabelText("Sharing: Shared with Design")).toBeVisible();
+  });
+
   it("asks a failing share answer once across rows, then names them after the back-off", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
     const ids = ["team-a", "team-b", "team-c", "team-d", "team-e"];
