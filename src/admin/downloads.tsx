@@ -349,7 +349,7 @@ function navigatorHints(): PlatformHints {
   };
 }
 
-function useDetectedPlatform(override: DetectedPlatform | undefined): DetectedPlatform {
+export function useDetectedPlatform(override: DetectedPlatform | undefined): DetectedPlatform {
   const [detected, setDetected] = useState<DetectedPlatform>(
     () => override ?? detectPlatform(navigatorHints()),
   );
@@ -382,7 +382,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function productName(): string {
+export function productName(): string {
   const name = branding().productName;
   return /desktop$/i.test(name) ? name : `${name} Desktop`;
 }
@@ -399,7 +399,10 @@ function useDownload(resolve: Resolve, asset: FeedAsset, navigate: (url: string)
     setFailure(null);
     try {
       const url = await resolve(asset);
-      if (new URL(url).protocol !== "https:") throw new Error("The download link was not secure.");
+      // https, or this site's own path (the public page's anonymous downloads).
+      const target = new URL(url, window.location.origin);
+      if (target.protocol !== "https:" && !(url.startsWith("/") && target.origin === window.location.origin))
+        throw new Error("The download link was not secure.");
       navigate(url);
     } catch (error) {
       setFailure(
@@ -752,6 +755,85 @@ function isGithubReleasesPage(value: string): boolean {
 }
 
 /**
+ * Stable/beta (and profile) choice: a radio group with one Tab stop, where
+ * the arrow keys, Home and End move the choice.
+ */
+export function ReleasePicker(props: {
+  releases: ReadonlyArray<{ key: string; label: string }>;
+  current: string;
+  onChoose: (key: string) => void;
+}) {
+  const { releases, current, onChoose } = props;
+  return (
+    <div
+      className={s.channels}
+      role="radiogroup"
+      aria-label="Release"
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+        const at = releases.findIndex((release) => release.key === current);
+        const next =
+          event.key === "Home" ? 0
+          : event.key === "End" ? releases.length - 1
+          : event.key in step ? (at + step[event.key]! + releases.length) % releases.length
+          : -1;
+        if (next === -1) return;
+        event.preventDefault();
+        onChoose(releases[next]!.key);
+        event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+      }}
+    >
+      {releases.map((release) => (
+        <button
+          key={release.key}
+          type="button"
+          role="radio"
+          aria-checked={release.key === current}
+          tabIndex={release.key === current ? 0 : -1}
+          className={s.channel}
+          onClick={() => onChoose(release.key)}
+        >
+          {release.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One release's recommended download and every installer with its checksum,
+ * for the public /downloads page (direct links, no signed-URL request).
+ */
+export function ReleaseDownloads(props: {
+  manifest: FeedManifest;
+  /** The asset's direct https link. */
+  urlFor: (asset: FeedAsset) => string | undefined;
+  badge: string | null;
+  detected: DetectedPlatform;
+  navigate: (url: string) => void;
+}) {
+  const { urlFor } = props;
+  const resolve: Resolve = async (asset) => {
+    const url = urlFor(asset);
+    if (!url) throw new Error("This download is not available.");
+    return url;
+  };
+  return (
+    <div className={s.stack}>
+      <Recommended
+        resolve={resolve}
+        badge={props.badge}
+        manifest={props.manifest}
+        detected={props.detected}
+        navigate={props.navigate}
+      />
+      <AllDownloads resolve={resolve} manifest={props.manifest} navigate={props.navigate} />
+    </div>
+  );
+}
+
+/**
  * Desktop downloads, shown on Settings > Workspace below "Connect your
  * agents" (there is no separate Downloads page; #/downloads redirects there).
  */
@@ -802,39 +884,7 @@ export function DesktopDownloads(props: {
         {current && (
           <div className={s.stack}>
             {releases.length > 1 && (
-              <div
-                className={s.channels}
-                role="radiogroup"
-                aria-label="Release"
-                onKeyDown={(event) => {
-                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                  const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-                  const at = releases.findIndex((release) => release.key === current.key);
-                  const next =
-                    event.key === "Home" ? 0
-                    : event.key === "End" ? releases.length - 1
-                    : event.key in step ? (at + step[event.key]! + releases.length) % releases.length
-                    : -1;
-                  if (next === -1) return;
-                  event.preventDefault();
-                  setChosen(releases[next]!.key);
-                  event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-                }}
-              >
-                {releases.map((release) => (
-                  <button
-                    key={release.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={release.key === current.key}
-                    tabIndex={release.key === current.key ? 0 : -1}
-                    className={s.channel}
-                    onClick={() => setChosen(release.key)}
-                  >
-                    {release.label}
-                  </button>
-                ))}
-              </div>
+              <ReleasePicker releases={releases} current={current.key} onChoose={setChosen} />
             )}
             {current.source && <SourceNote source={current.source} />}
             <Recommended

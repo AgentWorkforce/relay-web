@@ -15,7 +15,7 @@ type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Handler = (call: Call) => { status?: number; body?: unknown } | undefined;
 
 let calls: Call[] = [];
-let role: "owner" | "admin" | "member" = "owner";
+let role: "owner" | "admin" | "member" | "guest" = "owner";
 let envRows: Array<Record<string, unknown>> = [];
 let extra: Handler | null = null;
 
@@ -210,6 +210,29 @@ it("members see read-only settings and no API tokens section", async () => {
   const nav = screen.getByRole("navigation", { name: "Settings" });
   expect(within(nav).queryByText("API tokens")).not.toBeInTheDocument();
   expect(within(nav).getByText("Connections")).toBeInTheDocument();
+});
+
+it("guests see only their own preferences, and nothing is fetched about the workspace", async () => {
+  role = "guest";
+  render(<Settings section="members" />);
+  expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeVisible();
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Appearance", "Account"]);
+  expect(calls.filter((call) => /\/(?:workspaces|organizations)\//.test(call.path))).toEqual([]);
+});
+
+it("a guest in the member list is shown, and owners can assign the role", async () => {
+  extra = ({ method, path }) =>
+    path === "/cloud/api/v1/organizations/o1/memberships" && method === "GET"
+      ? { body: { memberships: [
+          { userId: "u1", email: "me@acme.test", name: "Me", role: "owner" },
+          { userId: "u3", email: "gus@acme.test", name: "Gus", role: "guest" },
+        ] } }
+      : path === "/cloud/api/v1/organizations/o1/invitations" ? { body: { invitations: [] } } : undefined;
+  render(<Settings section="members" />);
+  const select = await screen.findByLabelText("Role for gus@acme.test");
+  expect(select).toHaveValue("guest");
+  expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Guest", "Member", "Admin", "Owner"]);
 });
 
 it("settings has no Integrations section: integrations connect just in time", async () => {
@@ -411,7 +434,7 @@ it("owners invite by email; a link to copy is shown when email is not configured
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin", "Owner"]);
+  ).toEqual(["Guest", "Member", "Admin", "Owner"]);
   fireEvent.change(
     within(dialog).getByPlaceholderText("colleague@example.com"),
     {
@@ -566,7 +589,7 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin"]);
+  ).toEqual(["Guest", "Member", "Admin"]);
   unmount();
 
   role = "member";
@@ -579,6 +602,44 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
   expect(
     screen.queryByRole("button", { name: "Invite member" }),
   ).not.toBeInTheDocument();
+});
+
+it("admins change a member to guest and back, invite a guest, and create a guest's reset link", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const invites = extra!;
+  let beaRole = "member";
+  extra = (call) => {
+    if (call.path !== "/cloud/api/v1/organizations/o1/memberships") return invites(call);
+    if (call.method === "POST") {
+      beaRole = (call.body as { role: string }).role;
+      return { body: {} };
+    }
+    return { body: { memberships: [
+      { userId: "u1", email: "me@acme.test", name: "Me", role },
+      { userId: "u2", email: "b@acme.test", name: "Bea", role: beaRole },
+    ] } };
+  };
+  render(<Settings section="members" />);
+  const roleOf = () => screen.findByLabelText("Role for b@acme.test");
+  for (const next of ["guest", "member", "guest"]) {
+    fireEvent.change(await roleOf(), { target: { value: next } });
+    await waitFor(async () => expect(await roleOf()).toHaveValue(next));
+    expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "b@acme.test", name: "Bea", role: next });
+  }
+
+  const bea = screen.getByTestId("member-b@acme.test");
+  fireEvent.click(await within(bea).findByRole("button", { name: "Reset link" }));
+  expect(await screen.findByText(/Password reset link for b@acme.test/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByPlaceholderText("colleague@example.com"), { target: { value: "gus@acme.test" } });
+  fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "guest" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  const pending = await screen.findByTestId("invite-gus@acme.test");
+  expect(within(pending).getByText(/guest • invited by Me/)).toBeInTheDocument();
+  expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "gus@acme.test", role: "guest" });
 });
 
 it("invite errors from the API are shown in the dialog", async () => {
@@ -637,6 +698,215 @@ it("the retired #/downloads link lands on Settings > Workspace with the download
   // Following the same retired link again is rewritten again.
   window.location.hash = "#/downloads";
   await waitFor(() => expect(window.location.hash).toBe("#/settings/workspace"));
+});
+
+/** Records location.replace (a sign-in redirect) while every other read stays live. */
+function captureRedirects() {
+  const real = window.location;
+  const replace = vi.fn();
+  const live = {} as Location;
+  for (const key of ["href", "origin", "host", "hostname", "protocol", "pathname", "search", "hash"] as const)
+    Object.defineProperty(live, key, { get: () => real[key] });
+  Object.assign(live, { replace, assign: vi.fn(), reload: vi.fn() });
+  vi.spyOn(window, "location", "get").mockReturnValue(live);
+  return replace;
+}
+
+const STABLE_RELEASE = {
+  version: "2026.12.20",
+  published_at: "2026-12-20T10:00:00Z",
+  notes: "",
+  key_id: "k1",
+  envelope: {},
+  assets: [
+    ["Agent-Relay-arm64.dmg", "macOS", "arm64", "image"],
+    ["Agent-Relay-x64.dmg", "macOS", "x64", "image"],
+    ["Agent-Relay-Setup-x64.exe", "Windows", "x64", "setup"],
+    ["Agent-Relay-Setup-arm64.exe", "Windows", "arm64", "setup"],
+    ["agent-relay_amd64.deb", "Linux", "x64", "deb"],
+    ["agent-relay-x64.tar.gz", "Linux", "x64", "tarball"],
+  ].map(([name, platform, arch, kind], index) => ({
+    id: `a_${index}`,
+    name,
+    platform,
+    arch,
+    kind,
+    size: 50_000_000 + index,
+    sha256: `${index}`.repeat(64),
+    // What prod answers: the catalog is read under /cloud/api.
+    download_path: `/cloud/api/v1/desktop/site-downloads/site/assets/a_${index}`,
+  })),
+};
+const PUBLIC_RELEASES = {
+  profiles: [{ id: "site", asset_prefix: "Agent-Relay", channels: { stable: STABLE_RELEASE, beta: null } }],
+};
+
+it("a signed-out visit to /downloads shows the site's installers with checksums and never redirects", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: "/cloud/api", loginPath: "/login" };
+  extra = (call) =>
+    call.path === "/cloud/api/v1/desktop/site-downloads"
+      ? { body: PUBLIC_RELEASES }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: /^Download /, level: 1 })).toBeInTheDocument();
+    for (const name of STABLE_RELEASE.assets.map((asset) => asset.name))
+      expect(await screen.findByText(name)).toBeInTheDocument();
+    expect(screen.getAllByText("SHA-256").length).toBeGreaterThanOrEqual(6);
+    expect(screen.getByText("0".repeat(64))).toBeInTheDocument();
+    // A download is relaycontrol's anonymous asset route under the API base.
+    fireEvent.click(screen.getByRole("button", { name: "Download agent-relay_amd64.deb" }));
+    await waitFor(() =>
+      expect(window.location.assign).toHaveBeenCalledWith("/cloud/api/v1/desktop/site-downloads/site/assets/a_4"),
+    );
+    // The anonymous list is read without the session cookie.
+    const listCall = calls.find((call) => call.path.endsWith("/v1/desktop/site-downloads"))!;
+    expect(listCall.init.credentials).toBe("omit");
+    // Let the signed-out session read settle: still no redirect, no rewrite, no workspace card.
+    await waitFor(() => expect(calls.some((call) => call.path === "/cloud/api/v1/auth/whoami")).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/downloads");
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByText(/no Desktop downloads for this workspace/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Workspace", level: 1 })).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["/api", "/cloud/api"],
+  ["/cloud/api", "/cloud/api"],
+  ["/api", "/api"],
+  ["/cloud/api", "/api"],
+])("a download_path under %s, with apiBasePath %s, opens the asset under the API base exactly once", async (prefix, apiBase) => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: apiBase, loginPath: "/login" };
+  const assets = STABLE_RELEASE.assets.map((asset) => ({
+    ...asset,
+    download_path: `${prefix}/v1/desktop/site-downloads/site/assets/${asset.id}`,
+  }));
+  extra = (call) =>
+    call.path === `${apiBase}/v1/desktop/site-downloads`
+      ? { body: { profiles: [{ id: "site", asset_prefix: "Agent-Relay", channels: { stable: { ...STABLE_RELEASE, assets }, beta: null } }] } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  captureRedirects();
+  try {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download agent-relay_amd64.deb" }));
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledTimes(1));
+    const href = vi.mocked(window.location.assign).mock.calls[0]![0] as string;
+    expect(href).toBe(`${apiBase}/v1/desktop/site-downloads/site/assets/a_4`);
+    expect(href).not.toContain("/cloud/cloud");
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["an error", { status: 500, body: { error: "boom" } }],
+  ["no releases", { status: 200, body: { profiles: [] } }],
+  ["a missing endpoint", { status: 404, body: { error: "not_found" } }],
+])("signed-out /downloads with %s says downloads aren't available yet, without redirecting", async (_label, answer) => {
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads") ? answer : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByText(/Desktop downloads aren.t available yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/for this workspace/)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("a signed-in visit to /downloads keeps the workspace downloads card below the site list", async () => {
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads") ? { body: PUBLIC_RELEASES } : undefined;
+  window.history.replaceState(null, "", "/downloads");
+  try {
+    render(<App />);
+    expect(await screen.findByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Download /, level: 2 })).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("on /downloads, a session that ends later only hides the workspace card, never redirects", async () => {
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads")
+      ? { body: PUBLIC_RELEASES }
+      : call.path.startsWith("/cloud/api/v1/desktop/")
+        ? { status: 401, body: { error: "unauthorized" } }
+        : undefined;
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((call) => call.path.startsWith("/cloud/api/v1/desktop/"))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /^Download /, level: 2 })).toBeNull());
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("the public release picker is one Tab stop and moves with the arrow keys", async () => {
+  const beta = { ...STABLE_RELEASE, version: "2026.12.21", assets: STABLE_RELEASE.assets.slice(0, 1) };
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads")
+      ? { body: { profiles: [{ ...PUBLIC_RELEASES.profiles[0]!, channels: { stable: STABLE_RELEASE, beta } }] } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  captureRedirects();
+  try {
+    render(<App />);
+    const group = await screen.findByRole("radiogroup", { name: "Release" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.map((radio) => radio.textContent)).toEqual(["Stable · 2026.12.20", "Beta · 2026.12.21"]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1]);
+    fireEvent.keyDown(radios[0]!, { key: "ArrowRight" });
+    await waitFor(() => expect(radios[1]).toHaveAttribute("aria-checked", "true"));
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0]);
+    expect(document.activeElement).toBe(radios[1]);
+    expect(screen.queryByText("Agent-Relay-x64.dmg")).toBeNull();
+    fireEvent.keyDown(radios[1]!, { key: "Home" });
+    await waitFor(() => expect(radios[0]).toHaveAttribute("aria-checked", "true"));
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["/", ""],
+  ["/", "#/settings/workspace"],
+  ["/", "#/flows"],
+])("a signed-out visit to %s%s still goes to relaycontrol's /login, never the in-app card", async (path, hash) => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", loginPath: "/login" };
+  extra = () => ({ status: 401, body: { error: "unauthorized" } });
+  window.history.replaceState(null, "", `${path}${hash}`);
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(`/login?next=${encodeURIComponent(`${path}${hash}`)}`),
+    );
+    for (const [href] of replace.mock.calls) expect(String(href)).not.toContain("#/sign-in");
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
 });
 
 it("#/operator lands on Sessions while the Operator view is off, and never reads its data", async () => {

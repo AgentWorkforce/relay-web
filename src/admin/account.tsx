@@ -3,6 +3,7 @@
 // working SMTP. Other sessions are signed out; this one stays.
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchLoginConfig, type LoginConfig } from "../sign-in/api";
+import { useSignOut } from "../auth/sign-out";
 import { adminApi, ApiError } from "./api";
 import type { SignInMethods } from "./contracts";
 import { message, useLoad } from "./use-load";
@@ -191,6 +192,36 @@ export function AccountSection(props: { email?: string | null }) {
             </div>
           </form>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Settings > Account: sign this browser out (other sessions stay signed in). */
+export function SignOutSection() {
+  const { signOut, busy, error } = useSignOut();
+  return (
+    <Card aria-labelledby="account-sign-out-title">
+      <CardHeader>
+        <CardTitle id="account-sign-out-title">Sign out</CardTitle>
+        <CardDescription>
+          Sign out of this browser. Your other sessions stay signed in.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {error && (
+          <p
+            role="alert"
+            className="rounded-md border border-[var(--status-danger)] bg-[var(--status-danger-soft)] p-3 text-sm text-[var(--status-danger)]"
+          >
+            {error}
+          </p>
+        )}
+        <div>
+          <Button variant="outline" disabled={busy} onClick={() => void signOut()}>
+            {busy ? "Signing out…" : "Sign out"}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

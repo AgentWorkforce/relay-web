@@ -1,0 +1,470 @@
+{
+ "operations": {
+  "GET /v1/workspaces/{workspaceId}/session-shares": {
+   "response": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "shares",
+     "nextCursor"
+    ],
+    "properties": {
+     "shares": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/SessionShare"
+      }
+     },
+     "nextCursor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "POST /v1/workspaces/{workspaceId}/session-shares": {
+   "request": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "sessionId",
+     "source"
+    ],
+    "properties": {
+     "sessionId": {
+      "type": "string",
+      "minLength": 1
+     },
+     "source": {
+      "type": "string",
+      "minLength": 1
+     },
+     "expiresInDays": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30,
+      "default": 7
+     },
+     "preview": {
+      "type": "boolean",
+      "default": true
+     }
+    }
+   },
+   "response": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "share",
+     "url"
+    ],
+    "properties": {
+     "share": {
+      "$ref": "#/$defs/SessionShare"
+     },
+     "url": {
+      "type": "string",
+      "format": "uri"
+     }
+    }
+   }
+  },
+  "DELETE /v1/workspaces/{workspaceId}/session-shares/{shareId}": {},
+  "POST /v1/session-shares/claim": {
+   "request": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "token"
+    ],
+    "properties": {
+     "token": {
+      "type": "string",
+      "minLength": 43,
+      "maxLength": 43
+     }
+    }
+   },
+   "response": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "received"
+    ],
+    "properties": {
+     "received": {
+      "$ref": "#/$defs/ReceivedSessionShare"
+     }
+    }
+   }
+  },
+  "GET /v1/session-shares/received": {
+   "response": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "shares",
+     "nextCursor"
+    ],
+    "properties": {
+     "shares": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/ReceivedSessionShare"
+      }
+     },
+     "nextCursor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "GET /v1/session-shares/received/{shareId}": {
+   "response": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "received",
+     "shortSummary",
+     "longSummary",
+     "analysis"
+    ],
+    "properties": {
+     "received": {
+      "$ref": "#/$defs/ReceivedSessionShare"
+     },
+     "shortSummary": {
+      "$ref": "#/$defs/SessionShareSummary"
+     },
+     "longSummary": {
+      "$ref": "#/$defs/SessionShareSummary"
+     },
+     "analysis": {
+      "$ref": "#/$defs/SessionShareAnalysis"
+     }
+    }
+   }
+  },
+  "DELETE /v1/session-shares/received/{shareId}": {},
+  "GET /v1/session-shares/received/{shareId}/events": {
+   "response": {
+    "$ref": "#/$defs/SessionShareEventPage"
+   }
+  }
+ },
+ "schemas": {
+  "SessionShare": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "sessionId",
+    "source",
+    "title",
+    "createdAt",
+    "expiresAt",
+    "revokedAt",
+    "status",
+    "openCount",
+    "lastOpenedAt",
+    "savedBy"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "sessionId": {
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "title": {
+     "type": "null"
+    },
+    "createdAt": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "expiresAt": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "revokedAt": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "status": {
+     "enum": [
+      "active",
+      "expired",
+      "revoked"
+     ]
+    },
+    "openCount": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "lastOpenedAt": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "savedBy": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "userId",
+       "name",
+       "savedAt"
+      ],
+      "properties": {
+       "userId": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "savedAt": {
+        "type": "string",
+        "format": "date-time"
+       }
+      }
+     }
+    },
+    "preview": {
+     "type": "boolean"
+    }
+   }
+  },
+  "ReceivedSessionShare": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "title",
+    "source",
+    "sharedBy",
+    "sharedAt",
+    "savedAt",
+    "expiresAt",
+    "status"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "format": "uuid"
+    },
+    "title": {
+     "type": "null"
+    },
+    "source": {
+     "type": "string"
+    },
+    "sharedBy": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name"
+     ],
+     "properties": {
+      "name": {
+       "type": "string"
+      }
+     }
+    },
+    "sharedAt": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "savedAt": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "expiresAt": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "status": {
+     "enum": [
+      "active",
+      "expired",
+      "revoked"
+     ]
+    }
+   }
+  },
+  "SessionShareSummary": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "status"
+   ],
+   "properties": {
+    "status": {
+     "const": "not_available"
+    }
+   }
+  },
+  "SessionShareAnalysis": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "status"
+   ],
+   "properties": {
+    "status": {
+     "const": "not_available"
+    }
+   }
+  },
+  "SessionShareEventPage": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "events",
+    "error",
+    "nextCursor",
+    "uploadState"
+   ],
+   "properties": {
+    "events": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "eventId",
+       "ts",
+       "source"
+      ],
+      "properties": {
+       "eventId": {
+        "type": "string"
+       },
+       "ts": {
+        "type": "string",
+        "format": "date-time"
+       },
+       "source": {
+        "type": "string"
+       },
+       "type": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "role": {
+        "type": "string"
+       },
+       "actorName": {
+        "type": "string"
+       },
+       "actorRole": {
+        "type": "string"
+       },
+       "content": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "contentTruncated": {
+        "type": "boolean"
+       },
+       "toolName": {
+        "type": "string"
+       },
+       "toolStatus": {
+        "type": "string"
+       },
+       "messageId": {
+        "type": "string"
+       },
+       "toolUseId": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "error": {
+     "const": false
+    },
+    "nextCursor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "uploadState": {
+     "const": "unknown"
+    },
+    "incomplete": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "reason"
+     ],
+     "properties": {
+      "reason": {
+       "enum": [
+        "session_partial",
+        "session_partial_unbounded"
+       ]
+      }
+     }
+    }
+   }
+  },
+  "SessionShareError": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "error"
+   ],
+   "properties": {
+    "error": {
+     "enum": [
+      "invalid_request",
+      "unauthorized",
+      "not_session_owner",
+      "credential_refused",
+      "insufficient_scope",
+      "personal_sign_in_required",
+      "csrf_rejected",
+      "not_found",
+      "session_not_uploaded",
+      "unverifiable_origin",
+      "too_large",
+      "workspace_not_verified",
+      "share_not_available",
+      "share_expired",
+      "share_revoked",
+      "share_generation_changed",
+      "rate_limited",
+      "session_shares_unavailable",
+      "share_unsupported"
+     ]
+    },
+    "message": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

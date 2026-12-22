@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  harnessName,
   projectLabel,
   promptLabel,
   recordedHandle,
@@ -139,6 +140,16 @@ it("shortens project paths and remotes, keeping the full value for tooltips", ()
   });
 });
 
+it.each([
+  "ssh://git@github.com/AgentWorkforce/cloud.git",
+  "ssh://git@github.com:2222/AgentWorkforce/cloud.git",
+  "ssh://github.com/AgentWorkforce/cloud.git",
+])("labels an SSH repository as owner/repo: %s", repoUrl => {
+  const row = sessionRow({ sessionId: "s", source: "codex", catalog: { repoUrl } });
+  expect(projectLabel(row)).toEqual({ name: "AgentWorkforce/cloud", detail: repoUrl });
+  expect(sessionTitle(row)).toBe("AgentWorkforce/cloud · s");
+});
+
 it("colors harnesses with brand.css tokens", async () => {
   const { toolColor } = await import("./data");
   expect(toolColor("claude-terminal")).toBe("var(--harness-claude)");
@@ -194,4 +205,9 @@ it("cuts a very long id at a separator with an ellipsis, never mid-word", () => 
   expect(id[kept.length]).toMatch(/[-_.:/]/);
   // No separator to cut at: a plain prefix, still marked as cut.
   expect(shortSessionId("x".repeat(40))).toBe(`${"x".repeat(31)}…`);
+});
+
+it("names Grok Bot sessions, in the Grok colour family", () => {
+  expect(harnessName("grok-bot")).toBe("Grok Bot");
+  expect(harnessName("grok")).toBe("Grok");
 });

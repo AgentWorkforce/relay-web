@@ -12,8 +12,6 @@ import {
 } from "./api";
 
 // Dark values match the device page; light values follow the same roles.
-const secondaryAction =
-  "inline-flex min-h-10 items-center justify-center rounded-md border border-[#b6c4d0] bg-transparent px-4 text-sm font-medium text-[#111827] transition-colors hover:bg-[#eef2f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2f6f9f] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#496174] dark:text-[#e8f0f7] dark:hover:bg-[#24394b] dark:active:bg-[#1c3041] dark:focus-visible:outline-[#80bfe5]";
 const inputClass =
   "mt-2 w-full rounded-md border border-[#b6c4d0] bg-white px-4 py-2.5 text-sm text-[#111827] outline-none transition-colors placeholder:text-[#6b7280] focus:border-[#2f6f9f] focus-visible:ring-2 focus-visible:ring-[#2f6f9f]/30 dark:border-[#30485e] dark:bg-[#101c29] dark:text-[#e8f0f7] dark:placeholder:text-[#8298aa] dark:focus:border-[#80bfe5] dark:focus-visible:ring-[#80bfe5]/30";
 const labelClass = "block text-sm font-medium text-[#4b5563] dark:text-[#a9bdce]";
@@ -33,13 +31,6 @@ function viewHref(view: SignInView, { next, invite }: Target): string {
   const query = new URLSearchParams({ next });
   if (invite) query.set("invite", invite);
   return `#/${view}?${query}`;
-}
-
-/** The browser sign-in routes redeem a pending invite themselves, so carry it. */
-function providerHref(provider: "oidc" | "microsoft", { next, invite }: Target): string {
-  const query = new URLSearchParams({ next });
-  if (invite) query.set("invite", invite);
-  return `/login/${provider}/start?${query}`;
 }
 
 function errorMessage(failure: unknown): string {
@@ -80,327 +71,6 @@ function EmailField(props: {
         className={inputClass}
       />
     </div>
-  );
-}
-
-const ASK_FOR_RESET_LINK =
-  "Forgot your password? Ask an owner or admin of your organization for a password reset link.";
-/** An older relaycontrol cannot create reset links: point people to an admin without promising one. */
-const ASK_FOR_HELP = "Forgot your password? Ask an owner or admin of your organization for help.";
-
-/**
- * Login answered 403 password_change_required: the password was a temporary
- * one an owner or admin set. The person chooses their own (current + new),
- * which signs them in. No email is involved.
- */
-function ChangeTemporaryPasswordForm(props: {
-  email: string;
-  current: string;
-  policy: { min_length: number; max_length: number } | null;
-  onDone: () => void;
-  onCancel: () => void;
-}) {
-  const [current, setCurrent] = useState(props.current);
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  /** Editing a field clears a stale error. */
-  const edited = (set: (value: string) => void) => (value: string) => {
-    set(value);
-    setError("");
-  };
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (password !== confirm) {
-      setError("The new passwords do not match.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      await signInApi.changeTemporary(props.email, current, password);
-      props.onDone();
-    } catch (failure) {
-      setError(errorMessage(failure));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-4" aria-label="Choose your password">
-      <p role="status" className={mutedClass}>
-        You signed in with a temporary password. Choose your own password to
-        continue
-        {props.policy
-          ? ` (${props.policy.min_length} to ${props.policy.max_length} characters)`
-          : ""}
-        .
-      </p>
-      {/* For password managers: which account this password belongs to. */}
-      <input type="hidden" name="username" autoComplete="username" value={props.email} readOnly />
-      <div>
-        <label htmlFor="change-current" className={labelClass}>
-          Current password
-        </label>
-        <input
-          id="change-current"
-          type="password"
-          required
-          value={current}
-          onChange={(event) => edited(setCurrent)(event.target.value)}
-          disabled={busy}
-          autoComplete="current-password"
-          className={inputClass}
-        />
-      </div>
-      <div>
-        <label htmlFor="change-new" className={labelClass}>
-          New password
-        </label>
-        <input
-          id="change-new"
-          type="password"
-          required
-          // No maxLength: the browser counts UTF-16 units and would cut a valid
-          // passphrase; relaycontrol counts code points and explains a refusal.
-          minLength={props.policy?.min_length}
-          value={password}
-          onChange={(event) => edited(setPassword)(event.target.value)}
-          disabled={busy}
-          autoComplete="new-password"
-          className={inputClass}
-        />
-      </div>
-      <div>
-        <label htmlFor="change-confirm" className={labelClass}>
-          Confirm new password
-        </label>
-        <input
-          id="change-confirm"
-          type="password"
-          required
-          value={confirm}
-          onChange={(event) => edited(setConfirm)(event.target.value)}
-          disabled={busy}
-          autoComplete="new-password"
-          className={inputClass}
-        />
-      </div>
-      {error && <ErrorLine text={error} />}
-      <button type="submit" disabled={busy} className={`${primaryAction} w-full`}>
-        {busy ? "Saving…" : "Set password and sign in"}
-      </button>
-      <p className={mutedClass}>
-        {/* Leaving cannot undo a change already sent, so wait for its answer. */}
-        <button type="button" className={linkClass} onClick={props.onCancel} disabled={busy}>
-          Back to sign in
-        </button>
-      </p>
-    </form>
-  );
-}
-
-function PasswordForm(props: {
-  target: Target;
-  navigate: (url: string) => void;
-  primary: boolean;
-  /** Register and reset email links (false: SMTP is not configured). */
-  selfService: boolean;
-  /** relaycontrol serves invite set-password (login-config invite_password_setup). */
-  invitePassword: boolean;
-  /** Owners and admins can create reset links (login-config password_reset_links). */
-  resetLinks: boolean;
-  policy: { min_length: number; max_length: number } | null;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  /** Set when login answered password_change_required. */
-  const [mustChange, setMustChange] = useState<{ email: string; current: string } | null>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await signInApi.login(email, password);
-      props.navigate(props.target.next);
-    } catch (failure) {
-      if (failure instanceof SignInError && failure.code === "password_change_required") {
-        setMustChange({ email, current: password });
-        setPassword("");
-        setBusy(false);
-        return;
-      }
-      setError(errorMessage(failure));
-      if (failure instanceof SignInError && failure.code === "invalid_credentials")
-        setPassword("");
-      setBusy(false);
-    }
-  }
-
-  if (mustChange) {
-    return (
-      <ChangeTemporaryPasswordForm
-        email={mustChange.email}
-        current={mustChange.current}
-        policy={props.policy}
-        onDone={() => props.navigate(props.target.next)}
-        onCancel={() => setMustChange(null)}
-      />
-    );
-  }
-
-  // The JSON route takes no invite; relaycontrol's form route redeems it
-  // (and handles a temporary password itself).
-  const invite = props.target.invite;
-  const formProps = invite
-    ? { method: "post", action: "/login/password" }
-    : { onSubmit: submit };
-
-  return (
-    <form {...formProps} className="space-y-4">
-      {invite && (
-        <>
-          <input type="hidden" name="next" value={props.target.next} />
-          <input type="hidden" name="invite" value={invite} />
-        </>
-      )}
-      <EmailField
-        id="sign-in-email"
-        value={email}
-        onChange={setEmail}
-        autoComplete="username"
-      />
-      <div>
-        <label htmlFor="sign-in-password" className={labelClass}>
-          Password
-        </label>
-        <input
-          id="sign-in-password"
-          type="password"
-          name="password"
-          required
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="current-password"
-          className={inputClass}
-        />
-      </div>
-      {error && <ErrorLine text={error} />}
-      <button
-        type="submit"
-        disabled={busy}
-        className={`${props.primary ? primaryAction : secondaryAction} w-full`}
-      >
-        {busy ? "Signing in…" : "Sign in with password"}
-      </button>
-      {props.selfService ? (
-        <p className={`${mutedClass} flex flex-wrap justify-between gap-x-4`}>
-          <a href={viewHref("forgot-password", props.target)} className={linkClass}>
-            Forgot password?
-          </a>
-          <a href={viewHref("register", props.target)} className={linkClass}>
-            Create a password
-          </a>
-        </p>
-      ) : (
-        <p className={mutedClass}>
-          {props.resetLinks ? ASK_FOR_RESET_LINK : ASK_FOR_HELP}
-          {invite && props.invitePassword && (
-            <>
-              {" "}
-              <a href={viewHref("register", props.target)} className={linkClass}>
-                New here? Choose a password
-              </a>
-            </>
-          )}
-        </p>
-      )}
-    </form>
-  );
-}
-
-/** A native POST: relaycontrol renders the "check your email" page itself. */
-function EmailLinkForm({ target }: { target: Target }) {
-  const [email, setEmail] = useState("");
-  return (
-    <form method="post" action="/login/email" className="space-y-4">
-      <input type="hidden" name="next" value={target.next} />
-      {target.invite && (
-        <input type="hidden" name="invite" value={target.invite} />
-      )}
-      <EmailField
-        id="email-link-email"
-        value={email}
-        onChange={setEmail}
-        autoComplete="email"
-      />
-      <button type="submit" className={`${secondaryAction} w-full`}>
-        Email me a sign-in link
-      </button>
-    </form>
-  );
-}
-
-function Divider() {
-  return (
-    <div className="my-5 flex items-center gap-3 text-xs text-[#4b5563] dark:text-[#a9bdce]">
-      <span className="flex-1 border-t border-[#d7e0e8] dark:border-[#30485e]" />
-      or
-      <span className="flex-1 border-t border-[#d7e0e8] dark:border-[#30485e]" />
-    </div>
-  );
-}
-
-function SignInMethods(props: {
-  config: LoginConfig;
-  target: Target;
-  navigate: (url: string) => void;
-}) {
-  const { config, target } = props;
-  const emailLink = config.methods.includes("email_link");
-  const microsoft = config.microsoft ?? null;
-  return (
-    <>
-      {config.oidc && (
-        <>
-          <a href={providerHref("oidc", target)} className={`${primaryAction} w-full`}>
-            Continue with {config.oidc.displayName}
-          </a>
-          <Divider />
-        </>
-      )}
-      {microsoft && (
-        <>
-          <a
-            href={providerHref("microsoft", target)}
-            className={`${config.oidc ? secondaryAction : primaryAction} w-full`}
-          >
-            Continue with {microsoft.displayName}
-          </a>
-          <Divider />
-        </>
-      )}
-      <PasswordForm
-        target={target}
-        navigate={props.navigate}
-        primary={!config.oidc && !microsoft}
-        selfService={config.password_self_service !== false}
-        invitePassword={config.invite_password_setup === true}
-        resetLinks={config.password_reset_links === true}
-        policy={config.password_policy}
-      />
-      {emailLink && (
-        <>
-          <Divider />
-          <EmailLinkForm target={target} />
-        </>
-      )}
-    </>
   );
 }
 
@@ -567,9 +237,10 @@ function NoEmailNotice(props: { text: string; backHref: string }) {
 }
 
 /**
- * Self-hosted sign-in when the install offers passwords. Any other install
- * (or a server without the login config) goes straight to relaycontrol's
- * `/login`, which stays the page for every other method and operator sign-in.
+ * The password pages relaycontrol's `/login` links to: register (with an
+ * invite) and forgot password, when the install offers passwords. `#/sign-in`
+ * (old links) and any install without passwords or the login config go
+ * straight to `/login`, the one sign-in page for every method.
  */
 export function SignInPage(props: {
   view: SignInView;
@@ -583,17 +254,23 @@ export function SignInPage(props: {
   const [config, setConfig] = useState<LoginConfig | null>(null);
 
   useEffect(() => {
+    // Signing in itself is relaycontrol's /login page (every method, the
+    // temporary-password change and invites); only register and forgot
+    // password, which /login links to, render here.
+    if (view === "sign-in") {
+      navigate(serverLoginHref(next, invite));
+      return;
+    }
     const attempt = new AbortController();
     void fetchLoginConfig(attempt.signal).then((loaded) => {
       if (attempt.signal.aborted) return;
       if (loaded?.methods.includes("password")) setConfig(loaded);
-      else navigate(serverLoginHref(next));
+      else navigate(serverLoginHref(next, invite));
     });
     return () => attempt.abort();
-  }, [navigate, next]);
+  }, [navigate, next, invite, view]);
 
-  const target = { next, invite };
-  const backHref = viewHref("sign-in", target);
+  const backHref = serverLoginHref(next, invite);
   const policy = config?.password_policy;
   const selfService = config?.password_self_service !== false;
   // Only a relaycontrol that says so serves these; an older one keeps the
@@ -666,9 +343,6 @@ export function SignInPage(props: {
               Loading…
             </p>
           )}
-          {config && view === "sign-in" && (
-            <SignInMethods config={config} target={target} navigate={navigate} />
-          )}
           {config && view === "register" && invite && invitePassword && (!selfService || inviteDirect) && (
             <InvitePasswordForm
               target={{ next, invite }}
@@ -732,13 +406,6 @@ export function SignInPage(props: {
             />
           )}
         </section>
-        {config && view === "sign-in" && (
-          <p className={`${mutedClass} mt-6`}>
-            <a href={serverLoginHref(next)} className={linkClass}>
-              Other sign-in options
-            </a>
-          </p>
-        )}
       </main>
     </div>
   );

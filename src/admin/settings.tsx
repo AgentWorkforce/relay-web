@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi, canManage, SignedOut } from "./api";
-import { AccountSection } from "./account";
+import { AccountSection, SignOutSection } from "./account";
 import { CodingAgentsSection } from "./coding-agents";
 import { RemoteAgentsSection } from "./remote-agents";
 import { DesktopDownloads } from "./downloads";
@@ -158,19 +158,23 @@ export function Settings(props: {
 
   const manage = context ? canManage(context.currentOrganization.role) : false;
   const owner = context?.currentOrganization.role === "owner";
+  // relaycontrol refuses a guest every workspace and organization read.
+  const guest = context?.currentOrganization.role === "guest";
   // The counts (`usage`) and the per-person view (`usage_people`) are gated
   // independently; either one opens the owner-only Usage page.
   const peopleAllowed = capabilities.usage_people && owner;
   const usageAllowed = (capabilities.usage || capabilities.usage_people) && owner;
   const visible = SETTINGS_SECTIONS.filter(
     (item) =>
-      (manage || !item.adminOnly) && (item.id !== "usage" || usageAllowed),
+      (manage || !item.adminOnly) &&
+      (item.id !== "usage" || usageAllowed) &&
+      (!guest || item.group === "Preferences"),
   );
   // A direct #/settings/usage link stays on Usage so a refusal is explicit.
   const active: SettingsSectionId =
-    props.section === "usage"
+    props.section === "usage" && !guest
       ? "usage"
-      : (visible.find((item) => item.id === props.section)?.id ?? "workspace");
+      : (visible.find((item) => item.id === props.section)?.id ?? (guest ? "account" : "workspace"));
   const shown = visible.filter((item) =>
     item.label.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -268,7 +272,12 @@ export function Settings(props: {
                   <DesktopDownloads />
                 </>
               )}
-              {active === "account" && <AccountSection email={context.user.email} />}
+              {active === "account" && (
+                <>
+                  <AccountSection email={context.user.email} />
+                  <SignOutSection />
+                </>
+              )}
               {active === "connections" && (
                 // Hosted SettingsPageView connections slot: one padded column.
                 // Hosted's "Free runs with Agent Relay tokens" card (Agent
@@ -361,6 +370,8 @@ export function Settings(props: {
                     canManage={manage}
                   />
                   <MembersSection
+                    key={context.currentWorkspace.id}
+                    workspaceId={context.currentWorkspace.id}
                     organizationId={context.currentOrganization.id}
                     organizationName={context.currentOrganization.name}
                     viewerRole={context.currentOrganization.role}

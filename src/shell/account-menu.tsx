@@ -1,11 +1,12 @@
 // Ported from hosted Cloud (app/dashboard/_components/workspace-switcher.tsx).
 // Self-host differences: relaycontrol signs a person into one workspace and
-// has no workspace switch, create, or sign-out endpoint, so the menu lists the
-// current workspace and links to its settings. The Radix dropdown is a small
+// has no workspace switch or create endpoint, so the menu lists the current
+// workspace, links to its settings and signs this browser out. The Radix dropdown is a small
 // disclosure (no menu keyboard contract) with the same classes; on narrow
 // screens it opens above the trigger to stay inside the drawer.
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, LifeBuoy, Settings2, Users2 } from "lucide-react";
+import { Check, LifeBuoy, LogOut, Settings2, Users2 } from "lucide-react";
+import { useSignOut } from "../auth/sign-out";
 import { branding } from "./branding";
 import styles from "./workspace-switcher.module.css";
 
@@ -59,6 +60,7 @@ export function AccountMenu({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const signOut = useSignOut();
 
   useEffect(() => {
     if (!open) return;
@@ -162,6 +164,21 @@ export function AccountMenu({
               <LifeBuoy size={18} aria-hidden="true" />
               Support
             </a>
+          )}
+          <div role="separator" className={`${styles.separator} h-px`} />
+          <button
+            type="button"
+            className={`${styles.item} flex w-full items-center text-left text-sm`}
+            disabled={signOut.busy}
+            onClick={() => void signOut.signOut()}
+          >
+            <LogOut size={18} aria-hidden="true" />
+            {signOut.busy ? "Signing out…" : "Sign out"}
+          </button>
+          {signOut.error && (
+            <p role="alert" className="px-2.5 pb-2 text-sm text-[var(--status-danger)]">
+              {signOut.error}
+            </p>
           )}
         </div>
       )}

@@ -81,6 +81,17 @@ function stub(route: Route, ...given: [capability?: unknown]) {
         },
       });
     }
+    if (url === "/cloud/api/v1/workspaces/w1/directory/groups") {
+      const metadata = {
+        state: "active", member_count: 3,
+        created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
+      };
+      return Response.json({ groups: [
+        { ...metadata, id: firstGroup, display_name: "Engineering" },
+        { ...metadata, id: secondGroup, display_name: "Support" },
+        { ...metadata, id: "809bc13c-8506-4fed-a596-f7908112bafa", display_name: null },
+      ] });
+    }
     const call = {
       method: init?.method ?? "GET",
       url,
@@ -706,4 +717,366 @@ it("disables Cancel while a reset is pending", async () => {
   expect(
     await panel.findByText("Session access reset to the installation defaults."),
   ).toBeInTheDocument();
+});
+
+const GROUPS = `${ACCESS}/groups`;
+const firstGroup = "11111111-1111-4111-8111-111111111111";
+const secondGroup = "22222222-2222-4222-8222-222222222222";
+
+function groupPage(ids: string[], version = 3) {
+  const groups = ids.map((groupId) => ({
+    groupId,
+    gid: groupId === firstGroup ? 101 : 102,
+    perm: "r",
+    state: "active",
+  }));
+  return Response.json({ access: { ...current, version, groups }, groups });
+}
+
+it("uses the server's labels and sends only one group ID per share or removal", async () => {
+  const { calls, fetch } = stub(({ url, method }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (url !== GROUPS) return;
+    if (method === "GET") return groupPage([firstGroup]);
+    if (method === "POST") return groupPage([firstGroup, secondGroup], 4);
+    if (method === "DELETE") return groupPage([secondGroup], 5);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
+  type(view.getByLabelText("Workspace group"), secondGroup);
+  const share = view.getByRole("button", { name: "Share read access" });
+  fireEvent.click(share);
+  fireEvent.click(share);
+  expect(await view.findByText("shared with Support")).toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "Remove share for Engineering" }));
+  await view.findByText("Group share removed.");
+  expect(view.queryByText("shared with Engineering")).toBeNull();
+  expect(view.getByText("shared with Support")).toBeInTheDocument();
+  expect(view.getByText("5")).toBeInTheDocument();
+  expect(view.getByText("640")).toBeInTheDocument();
+  expect(writes(calls)).toEqual([
+    { method: "POST", url: GROUPS, body: { groupId: secondGroup } },
+    { method: "DELETE", url: GROUPS, body: { groupId: firstGroup } },
+  ]);
+  for (const [, init] of fetch.mock.calls.filter(([, init]) => init?.body)) {
+    expect(init).toMatchObject({ credentials: "same-origin", headers: { "Content-Type": "application/json" } });
+  }
+});
+
+it.each([
+  [409, "directory_stale", /directory changed/i],
+  [503, "directory_unavailable", /temporarily unavailable/i],
+  [404, "unknown_group", /workspace group is unavailable/i],
+  [404, "group_directory_unavailable", /workspace group is unavailable/i],
+])("keeps shares on %s %s without retrying", async (status, code, message) => {
+  const { calls } = stub(({ url, method }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    return method === "GET" ? groupPage([firstGroup]) : failure(status, code);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  type(await view.findByLabelText("Workspace group"), secondGroup);
+  fireEvent.click(view.getByRole("button", { name: "Share read access" }));
+  expect(await view.findByRole("alert")).toHaveTextContent(message);
+  expect(view.getByText("shared with Engineering")).toBeInTheDocument();
+  expect(view.queryByText("shared with Support")).toBeNull();
+  expect(writes(calls)).toHaveLength(1);
+});
+
+it("drops the policy if group access is denied after the initial admin read", async () => {
+  stub(({ url }) => url === ACCESS ? Response.json({ access: current }) : failure(403, "not_access_admin"));
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByRole("alert")).toHaveTextContent(/not a session access administrator/);
+  expect(view.queryByText("640")).toBeNull();
+  expect(view.queryByLabelText("Workspace group")).toBeNull();
+});
+
+it("retains the ordinary editor on installations without group sharing", async () => {
+  stub(({ url }) => url === ACCESS ? Response.json({ access: current }) : failure(404, "not_found"));
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByText("Edit access")).toBeEnabled();
+  expect(view.queryByLabelText("Workspace group")).toBeNull();
+});
+
+it("reloads authoritative labels after a lost DELETE response without resending", async () => {
+  let removed = false;
+  const { calls } = stub(({ method, url }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (method === "DELETE") {
+      removed = true;
+      throw new TypeError("Connection lost");
+    }
+    return removed ? groupPage([secondGroup], 4) : groupPage([firstGroup, secondGroup]);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  fireEvent.click(await view.findByRole("button", { name: "Remove share for Engineering" }));
+  await view.findByText(/The change may have been applied/);
+  expect(await view.findByText("4")).toBeInTheDocument();
+  expect(view.queryByText("shared with Engineering")).toBeNull();
+  expect(view.getByText("shared with Support")).toBeInTheDocument();
+  expect(writes(calls)).toHaveLength(1);
+});
+
+it("shows retired names from the session without requesting directory details", async () => {
+  const { calls } = stub(({ url }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (url === GROUPS) return Response.json({ access: current, groups: [
+      { groupId: firstGroup, display_name: "Former team", perm: "r", gid: 101, state: "tombstoned" },
+    ] });
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  await view.findByText("shared with Former team");
+  await view.findByRole("option", { name: "Support" });
+  expect(calls.some(call => call.url.includes("/directory/groups/"))).toBe(false);
+});
+
+it("uses only the workspace member collection GET for named and unnamed picker options", async () => {
+  const { fetch } = stub(({ url }) => {
+    if (url === ACCESS) return Response.json({ access: current });
+    if (url === GROUPS) return groupPage([]);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const view = within(await openPanel());
+  expect(await view.findByRole("option", { name: "Engineering" })).toHaveValue(firstGroup);
+  const unnamed = "809bc13c-8506-4fed-a596-f7908112bafa";
+  expect(view.getByRole("option", { name: unnamed })).toHaveValue(unnamed);
+  expect(fetch.mock.calls.filter(([url]) => url.includes("/directory/"))
+    .map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([
+    ["/cloud/api/v1/workspaces/w1/directory/groups", "GET"],
+  ]);
+});
+
+// The card's viewer is the caller's own powers (Control's `viewer`, from
+// relaygate #78). Only an installation operator resets or reads history.
+const card = (viewer: unknown, access: unknown = current) =>
+  Response.json({ access, viewer });
+
+function viewerStub(viewer: unknown, history?: () => Response) {
+  return stub(({ url, method }) => {
+    if (url === ACCESS && method === "GET") return card(viewer);
+    if (url === ACCESS && method === "PATCH") {
+      return Response.json({ access: { ...current, members: [], version: 4 } });
+    }
+    if (url === GROUPS && method === "GET") return groupPage([firstGroup]);
+    if (url.startsWith(`${ACCESS}/history`) && history) return history();
+  });
+}
+
+it("offers an installation operator reset, history, sharing and adding", async () => {
+  viewerStub("admin", () => Response.json({ rows: [], nextAfter: null }));
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openPanel();
+  const view = within(dialog);
+  expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Reset to defaults" })).toBeEnabled();
+  expect(view.getByRole("button", { name: "Share read access" })).toBeInTheDocument();
+  expect(view.queryByText(/As a workspace administrator/)).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Show history" }));
+  expect(await view.findByText("No changes recorded.")).toBeInTheDocument();
+  await openEditor(dialog);
+  expect(view.getByLabelText("Add member by email")).toBeInTheDocument();
+  expect(view.getByLabelText("Add group by id")).toBeInTheDocument();
+  expect(view.getByLabelText("Label")).toBeEnabled();
+});
+
+it("offers the owner editing and sharing, but not reset or history", async () => {
+  const { calls } = viewerStub("owner");
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openPanel();
+  const view = within(dialog);
+  expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
+  expect(view.getByLabelText("Workspace group")).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Share read access" })).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Remove share for Engineering" })).toBeInTheDocument();
+  expect(view.queryByRole("button", { name: "Reset to defaults" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Show history" })).toBeNull();
+  expect(view.queryByText(/As a workspace administrator/)).toBeNull();
+  await openEditor(dialog);
+  expect(view.getByLabelText("Add member by email")).toBeInTheDocument();
+  // Team sharing goes through Share read access, not a raw group id.
+  expect(view.queryByLabelText("Add group by id")).toBeNull();
+  expect(view.queryByRole("button", { name: "Add group" })).toBeNull();
+  expect(calls.some((call) => call.url.includes("/history"))).toBe(false);
+});
+
+// The owner's card: a non-read person grant, a read person grant, a policy
+// group (100) and a non-read directory grant (101, Engineering).
+const ownerAccess = {
+  ...current,
+  groups: [{ gid: 100, perm: "rw" }, { gid: 101, perm: "rw" }],
+  members: [
+    current.members[0],
+    { userId: "u3", email: "viewer@example.test", name: null, perm: "r", member: true },
+  ],
+};
+
+function ownerStub() {
+  return stub(({ url, method }) => {
+    if (url === ACCESS && method === "GET") return card("owner", ownerAccess);
+    if (url === ACCESS && method === "PATCH") return failure(403, "not_access_admin");
+    if (url === GROUPS && method === "GET") {
+      return Response.json({
+        access: ownerAccess,
+        groups: [{ groupId: firstGroup, gid: 101, perm: "rw", state: "active" }],
+      });
+    }
+  });
+}
+
+const optionsOf = (view: ReturnType<typeof within>, name: string) =>
+  within(view.getByLabelText(name)).getAllByRole("option").map((option) => option.getAttribute("value"));
+
+it("offers the owner only what relaygate lets an owner change", async () => {
+  const { calls } = ownerStub();
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openEditor(await openPanel());
+  const view = within(dialog);
+  expect(view.getByLabelText("Label")).toBeDisabled();
+  expect(view.getByText("Only an installation operator can change the label.")).toBeInTheDocument();
+  // A new person grant is read only.
+  expect(optionsOf(view, "Permission for the new member")).toEqual(["r"]);
+  // A grant other than read is locked; a read grant may be removed.
+  expect(view.getByLabelText("Permission for reader@example.test")).toBeDisabled();
+  expect(view.queryByRole("button", { name: "Remove reader@example.test" })).toBeNull();
+  expect(optionsOf(view, "Permission for viewer@example.test")).toEqual(["r"]);
+  expect(view.getByRole("button", { name: "Remove viewer@example.test" })).toBeEnabled();
+  // A policy group may be reduced or removed; a non-read directory grant is locked.
+  expect(optionsOf(view, "Permission for group 100")).toEqual(["r", "w", "rw"]);
+  expect(view.getByRole("button", { name: "Remove group 100" })).toBeEnabled();
+  expect(view.getByLabelText("Permission for group 101")).toBeDisabled();
+  expect(view.queryByRole("button", { name: "Remove group 101" })).toBeNull();
+  expect(view.getAllByText("Only an installation operator can change this entry.")).toHaveLength(2);
+
+  // A widened mode, or a changed owner digit, is refused before sending.
+  type(view.getByLabelText("Reason (required)"), "tighten");
+  for (const mode of ["660", "644", "440"]) {
+    type(view.getByLabelText("Mode"), mode);
+    save(dialog);
+    expect(view.getByRole("alert").textContent).toMatch(/Mode may only clear group or other bits/);
+  }
+  // Nothing changed: not sent.
+  type(view.getByLabelText("Mode"), "640");
+  save(dialog);
+  expect(view.getByRole("alert").textContent).toMatch(/Nothing has changed/);
+  expect(writes(calls)).toHaveLength(0);
+
+  // A new member is added read only.
+  type(view.getByLabelText("Add member by email"), "new@example.test");
+  fireEvent.click(view.getByRole("button", { name: "Add member" }));
+  expect(optionsOf(view, "Permission for new@example.test")).toEqual(["r"]);
+  fireEvent.click(view.getByRole("button", { name: "Remove viewer@example.test" }));
+  save(dialog);
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  expect(writes(calls)[0]!.body).toMatchObject({
+    mode: "640",
+    label: "team",
+    members: [
+      { email: "reader@example.test", perm: "rw" },
+      { email: "new@example.test", perm: "r" },
+    ],
+  });
+  // relaygate's refusal stays beside the form: the owner may still read the card.
+  expect(await view.findByText(/relaygate refused this change/)).toBeInTheDocument();
+  expect(view.queryByText(/not a session access administrator/)).toBeNull();
+  expect(view.getByRole("button", { name: "Save access" })).toBeInTheDocument();
+});
+
+it("offers a workspace administrator only removing and reducing", async () => {
+  const { calls } = viewerStub("narrower");
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openPanel();
+  const view = within(dialog);
+  expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
+  expect(
+    view.getByText(
+      "As a workspace administrator you can remove or reduce access here. Only the owner or an installation operator can share.",
+    ),
+  ).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Remove share for Engineering" })).toBeEnabled();
+  expect(view.queryByLabelText("Workspace group")).toBeNull();
+  expect(view.queryByRole("button", { name: "Share read access" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Reset to defaults" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Show history" })).toBeNull();
+
+  fireEvent.click(view.getByRole("button", { name: "Remove or reduce access" }));
+  expect(view.queryByLabelText("Add member by email")).toBeNull();
+  expect(view.queryByRole("button", { name: "Add member" })).toBeNull();
+  expect(view.queryByLabelText("Add group by id")).toBeNull();
+  expect(view.queryByRole("button", { name: "Add group" })).toBeNull();
+  expect(view.getByLabelText("Label")).toBeDisabled();
+  // An rw grant may drop to r or w; an r grant may only stay r (or be removed).
+  expect(optionsOf(view, "Permission for reader@example.test")).toEqual(["r", "w", "rw"]);
+  expect(optionsOf(view, "Permission for group 101")).toEqual(["r"]);
+  expect(view.getByText("Only an installation operator can change the label.")).toBeInTheDocument();
+
+  // Widening the mode, or changing the owner digit, is refused before sending.
+  for (const mode of ["660", "644", "440"]) {
+    type(view.getByLabelText("Mode"), mode);
+    type(view.getByLabelText("Reason (required)"), "tighten");
+    save(dialog);
+    expect(view.getByRole("alert").textContent).toMatch(/Mode may only clear group or other bits/);
+  }
+  type(view.getByLabelText("Mode"), "640");
+  save(dialog);
+  expect(view.getByRole("alert").textContent).toMatch(/Nothing has changed/);
+  expect(writes(calls)).toHaveLength(0);
+
+  type(view.getByLabelText("Mode"), "600");
+  fireEvent.click(view.getByRole("button", { name: "Remove reader@example.test" }));
+  save(dialog);
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  expect(writes(calls)[0]).toMatchObject({
+    method: "PATCH",
+    url: ACCESS,
+    body: { mode: "600", label: "team", members: [], reason: "tighten", expectedVersion: 3 },
+  });
+});
+
+it("shows relaygate's refusal of a workspace administrator's change beside the form", async () => {
+  const { calls } = stub(({ url, method }) => {
+    if (url === ACCESS && method === "GET") return card("narrower");
+    if (url === ACCESS && method === "PATCH") return failure(403, "not_access_admin");
+    if (url === GROUPS && method === "GET") return groupPage([firstGroup]);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openPanel();
+  const view = within(dialog);
+  fireEvent.click(await view.findByRole("button", { name: "Remove or reduce access" }));
+  type(view.getByLabelText("Mode"), "600");
+  type(view.getByLabelText("Reason (required)"), "tighten");
+  save(dialog);
+  expect(await view.findByText(/relaygate refused this change/)).toBeInTheDocument();
+  expect(view.queryByText(/not a session access administrator/)).toBeNull();
+  expect(view.getByLabelText("Mode")).toHaveValue("600");
+  expect(writes(calls)).toHaveLength(1);
+});
+
+it.each([
+  ["missing", undefined],
+  ["null", null],
+  ["unknown", "deny"],
+])("keeps every action when the viewer is %s, and says plainly who reads history", async (_name, viewer) => {
+  viewerStub(viewer, () => failure(403, "not_access_admin"));
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openPanel();
+  const view = within(dialog);
+  expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Reset to defaults" })).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Share read access" })).toBeInTheDocument();
+  expect(view.queryByText(/As a workspace administrator/)).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Show history" }));
+  const note = await view.findByText(
+    "Access history is available to installation operators only.",
+  );
+  expect(note).not.toHaveAttribute("role");
+  expect(view.queryByText(/not a session access administrator/)).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByText("No changes recorded.")).toBeNull();
+  await openEditor(dialog);
+  expect(view.getByLabelText("Add member by email")).toBeInTheDocument();
 });

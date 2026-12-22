@@ -5,6 +5,7 @@
 // the runtime appPath.
 type RuntimeConfig = {
   appPath?: unknown;
+  apiBasePath?: unknown;
   loginPath?: unknown;
   sessionVisualizations?: unknown;
   sessionReadApi?: unknown;
@@ -57,28 +58,46 @@ export function appPath(): string {
   return withSlashes(import.meta.env.BASE_URL || "/");
 }
 
-/** relaycontrol's own sign-in page, returning to `next`. */
-export function serverLoginHref(next: string): string {
+/** Where relaycontrol's API is mounted (no trailing slash): `/cloud/api` unless configured. */
+export function apiBasePath(): string {
+  const configured = sameOriginPath(runtimeConfig().apiBasePath);
+  return configured?.replace(/\/+$/, "") || "/cloud/api";
+}
+
+/**
+ * relaycontrol's own sign-in page, returning to `next`. A pending invite
+ * rides along: `/login` redeems it after any sign-in method.
+ */
+export function serverLoginHref(next: string | null, invite: string | null = null): string {
   const configured = runtimeConfig().loginPath;
   const login =
     typeof configured === "string" && configured.startsWith("/")
       ? (sameOriginPath(configured) ?? "/login")
       : "/login";
-  return `${login}?next=${encodeURIComponent(next)}`;
+  // Parsed, so a configured query keeps its own parameters and a fragment
+  // stays last (the server must receive next and invite).
+  const url = new URL(login, "https://relay.invalid");
+  // null: sign-in without a return page, even one in a configured loginPath.
+  if (next === null) url.searchParams.delete("next");
+  else url.searchParams.set("next", next);
+  if (invite) url.searchParams.set("invite", invite);
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**
- * Sign-in URL that returns to `next` (defaults to the current page). A
- * self-hosted install on the standard `/login` starts at the app's sign-in
- * page, which falls through to `/login` unless passwords are enabled. Hosted
- * builds and custom login paths go to the configured page directly.
+ * Sign-in URL that returns to `next` (defaults to the current page): always
+ * relaycontrol's server-rendered login page, which offers every configured
+ * method (SSO, Microsoft, password, temporary-password change, invites).
  */
 export function loginHref(
   next = `${window.location.pathname}${window.location.search}${window.location.hash}`,
 ): string {
-  if (runtimeConfig().loginPath === "/login")
-    return `${appPath()}#/sign-in?next=${encodeURIComponent(next)}`;
   return serverLoginHref(next);
+}
+
+/** The sign-in page after signing out: no `next`, so nobody returns to the previous person's page. */
+export function signedOutLoginHref(): string {
+  return serverLoginHref(null);
 }
 
 /** Missing or malformed runtime flags keep the standard conversation view. */

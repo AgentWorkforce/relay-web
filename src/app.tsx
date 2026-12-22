@@ -7,6 +7,7 @@ import { USAGE_RANGES, type UsageRange } from "./admin/usage";
 import { isDownloadsPath } from "./admin/downloads";
 import { appPath, approvalsViewEnabled, operatorViewEnabled } from "./app-path";
 import { DevicePage } from "./device/DevicePage";
+import { PublicDownloadsPage } from "./downloads/PublicDownloadsPage";
 import { userCodeFromHash } from "./device/api";
 import { SignInPage } from "./sign-in/SignInPage";
 import { signInRoute } from "./sign-in/api";
@@ -16,6 +17,9 @@ import { ChiefPage } from "./chief/chief-page";
 import { ApprovalRequestPage } from "./approvals/ApprovalRequestPage";
 import { InboxPage } from "./approvals/InboxPage";
 import { approvalRoute } from "./approvals/api";
+import { ConnectPage } from "./connect/ConnectPage";
+import { connectRoute, takeKeepSecret } from "./connect/route";
+import { SignInNote } from "./connect/SignInNote";
 import {
   ProductCapabilitiesProvider,
   ProductFeature,
@@ -34,9 +38,9 @@ function usageDays(value?: string): UsageRange | undefined {
   return USAGE_RANGES.find((range) => range === days);
 }
 
-/** The retired Downloads page: `#/downloads` or the `/downloads` path. */
+/** The retired in-app Downloads link, `#/downloads` (the `/downloads` path is the public page). */
 function isDownloadsLink(hash: string): boolean {
-  return hash === "#/downloads" || (!hash && isDownloadsPath(window.location.pathname));
+  return hash === "#/downloads";
 }
 
 /** `#/operator` or `#/approvals` (with or without a query) while that view is off. */
@@ -54,6 +58,7 @@ function isHiddenViewLink(hash: string): boolean {
  * so following the same old link again is rewritten again.
  */
 function currentHash(notify = false): string {
+  takeKeepSecret();
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
   }
@@ -79,6 +84,8 @@ function route(hash: string) {
     return { page: "operator" as const, path: "", section: "" };
   if (featureHash === "#/approvals" && approvalsViewEnabled())
     return { page: "approvals" as const, path: "", section: "" };
+  const connect = connectRoute(featureHash);
+  if (connect) return { page: "connect" as const, path: connect.connectId ?? "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
   // Device approval (relaycontrol redirects verification_uri here).
@@ -112,6 +119,8 @@ function chrome(current: ReturnType<typeof route>) {
     return { rail: "Agents" as const, label: "Operator" };
   if (current.page === "approvals")
     return { rail: "Agents" as const, label: "Needs your input" };
+  if (current.page === "connect")
+    return { rail: "Agents" as const, label: "Connect" };
   if (current.page === "chief")
     return { rail: "Chief" as const, label: "Chief" };
   if (current.page === "flows") {
@@ -132,10 +141,10 @@ function chrome(current: ReturnType<typeof route>) {
   }
   if (current.page === "settings")
     return { rail: "Settings" as const, label: "Settings" };
+  const view = parseRoute(window.location).view;
   return {
     rail: "Agents" as const,
-    label:
-      parseRoute(window.location).view === "session" ? "Session" : "Sessions",
+    label: view === "session" ? "Session" : view === "shared" ? "Shared session" : "Sessions",
   };
 }
 
@@ -155,6 +164,8 @@ export function App() {
       window.removeEventListener("popstate", update);
     };
   }, []);
+  // The public Desktop downloads page: open signed out, never redirects to sign in.
+  if (!hash && isDownloadsPath(window.location.pathname)) return <PublicDownloadsPage />;
   const signIn = signInRoute(hash);
   if (signIn) return <SignInPage key={signIn.next} {...signIn} />;
   // The approve link relay-control hands out is a path, not a hash route:
@@ -178,7 +189,7 @@ export function App() {
   return (
     <ProductCapabilitiesProvider>
       {/* Operator has no page-view analytics value yet; it is not counted as Sessions. */}
-      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" ? { page: null } : {})}>
+      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" || current.page === "connect" ? { page: null } : {})}>
         {current.page === "chief" && (
           <ProductFeature feature="chief">
             <ChiefPage path={current.path} />
@@ -198,6 +209,11 @@ export function App() {
         )}
         {current.page === "operator" && <OperatorPage />}
         {current.page === "approvals" && <InboxPage />}
+        {current.page === "connect" && (
+          <ProductFeature feature="connect" signInNote={<SignInNote connectId={current.path} />}>
+            <ConnectPage key={current.path} connectId={current.path || null} />
+          </ProductFeature>
+        )}
         {current.page === "sessions" && <Dashboard />}
       </Shell>
     </ProductCapabilitiesProvider>

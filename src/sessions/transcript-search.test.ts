@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { listSessions } from "./api";
-import { matchExcerpt, rankTranscriptHits } from "./transcript-search";
+import { sessionRow } from "./data";
+import { matchExcerpt, mergeTranscriptHits, rankTranscriptHits } from "./transcript-search";
 
 const WS = "w1";
 const signal = () => new AbortController().signal;
@@ -79,7 +80,11 @@ it("unions transcript and metadata matches: transcript sessions ranked first wit
   expect(page.items.map((row) => row.sessionId)).toEqual(["hit-a", "hit-b", "meta-1", "meta-2"]);
   const [a, b, meta1, meta2] = page.items;
   // Two matches outrank one; ties go to the newest match.
-  expect(a!.search).toEqual({ snippet: "started the sandbox E2E run on main", matchedBy: ["transcript"] });
+  expect(a!.search).toEqual({
+    snippet: "started the sandbox E2E run on main",
+    matchedBy: ["transcript"],
+    eventId: "hit-a-2026-12-05T00:00:00.000Z",
+  });
   expect(a!.lastTs).toBe("2026-12-05T00:00:00.000Z");
   // A session in both keeps its metadata row and gains the excerpt.
   expect(meta1!.title).toBe("meta meta-1");
@@ -123,4 +128,40 @@ it("ignores malformed matches and builds a one-line excerpt around the query", (
   expect(excerpt.startsWith("…") && excerpt.endsWith("…")).toBe(true);
   expect(excerpt.length).toBeLessThanOrEqual(162);
   expect(matchExcerpt("   ", "x")).toBeNull();
+});
+
+it("a hit opens at the event its excerpt came from, and a merged row carries it only for a transcript excerpt", () => {
+  const hits = rankTranscriptHits(
+    [
+      match("s1", "2026-12-01T00:00:01Z", "", { eventId: "first-no-text" }),
+      match("s1", "2026-12-01T00:00:02Z", "the needle is here", { eventId: "with-text" }),
+      match("s1", "2026-12-01T00:00:03Z", "needle again", { eventId: "later" }),
+      match("s2", "2026-12-01T00:00:04Z", "", { eventId: "only-event" }),
+    ],
+    "needle",
+  );
+  // s2's only match has no excerpt, so it opens at the session's top.
+  expect(hits.map((hit) => [hit.sessionId, hit.eventId])).toEqual([["s1", "with-text"], ["s2", null]]);
+  const merged = mergeTranscriptHits(
+    { items: [sessionRow(metaRow("s2", { search: { snippet: "meta snippet", matchedBy: ["title"] } }))], nextCursor: null } as never,
+    hits,
+  );
+  expect(merged.items.map((row) => [row.sessionId, row.search?.eventId ?? null])).toEqual([["s1", "with-text"], ["s2", null]]);
+});
+
+it("a tool result never becomes a deep link, and a row without an excerpt opens at the top", () => {
+  const hits = rankTranscriptHits(
+    [
+      match("t1", "2026-12-01T00:00:01Z", "needle in output", { eventId: "result-1", kind: "tool_result" }),
+      match("t2", "2026-12-01T00:00:02Z", "needle in output", { eventId: "result-2", kind: "session_event", actorRole: "tool_result" }),
+      match("t3", "2026-12-01T00:00:03Z", "", { eventId: "empty" }),
+    ],
+    "needle",
+  );
+  // One match each, so newest first.
+  expect(hits.map((hit) => [hit.sessionId, hit.excerpt !== null, hit.eventId])).toEqual([
+    ["t3", false, null], ["t2", true, null], ["t1", true, null],
+  ]);
+  const merged = mergeTranscriptHits({ items: [], nextCursor: null } as never, hits);
+  expect(merged.items.every((row) => (row.search?.eventId ?? null) === null)).toBe(true);
 });

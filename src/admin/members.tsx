@@ -5,6 +5,7 @@
 // shown once, so "Copy link" issues a fresh one.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { DirectoryGroups } from "./directory-groups";
 import { adminApi } from "./api";
 import type {
   EmailDelivery,
@@ -30,6 +31,7 @@ const ROLE_LABEL: Record<Role, string> = {
   owner: "Owner",
   admin: "Admin",
   member: "Member",
+  guest: "Guest",
 };
 
 const selectClass =
@@ -43,7 +45,9 @@ function initials(member: { name?: string | null; email: string }) {
 
 /** Roles the viewer may hand out: only owners grant owner. */
 function assignable(viewer: Role): Role[] {
-  return viewer === "owner" ? ["member", "admin", "owner"] : ["member", "admin"];
+  return viewer === "owner"
+    ? ["guest", "member", "admin", "owner"]
+    : ["guest", "member", "admin"];
 }
 
 type LinkNotice = {
@@ -93,6 +97,7 @@ function baseDeliveryText(notice: LinkNotice): string {
 }
 
 export function MembersSection(props: {
+  workspaceId?: string;
   organizationId: string;
   organizationName: string;
   currentUserId: string;
@@ -189,11 +194,11 @@ export function MembersSection(props: {
   /** An admin may not change, or remove, an owner. */
   const mayManage = (member: Member) =>
     props.canManage && (props.viewerRole === "owner" || member.role !== "owner");
-  /** Owners for anyone; admins only for members (relaycontrol's rule). */
+  /** Owners for anyone; admins only for members and guests (relaycontrol's rule). */
   const mayResetPassword = (member: Member) =>
     props.canManage &&
     methods.data?.passwordResetLinks === true &&
-    (props.viewerRole === "owner" || member.role === "member");
+    (props.viewerRole === "owner" || member.role === "member" || member.role === "guest");
 
   // Open invites only (the API lists those); an expired one can be renewed.
   const pending = (invites.data ?? []).filter(
@@ -249,6 +254,9 @@ export function MembersSection(props: {
             link={resetLink}
             onDismiss={() => setResetLink(null)}
           />
+        )}
+        {props.canManage && props.workspaceId && members.data && !members.error && (
+          <DirectoryGroups key={props.workspaceId} workspaceId={props.workspaceId} members={members.data} />
         )}
         {members.data && members.data.length > 0 && (
           <ul

@@ -13,11 +13,15 @@ import { Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
+import { SessionAudienceBadge } from "./audience-badge";
+import { invalidateAudience } from "./audience";
 import { WorkspaceViewSlot } from "../shell/view-slots";
 import { SignedOut } from "../api/client";
 import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
 import { useLoad } from "./use-load";
-import { isSessionInaccessible, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
+import { isSessionInaccessible, missingTurnPointers, panelFailure, UPLOADING_RETRY_MS, type PanelFailure } from "./panel-state";
+import { isContinuation, splitChildren } from "./related-sessions";
+import { WorkstreamRail } from "./WorkstreamRail";
 import { PanelNotice } from "./PanelNotice";
 import {
   sessionCatalog,
@@ -54,6 +58,7 @@ import { formatSessionDuration } from "./model/session-timing";
 import { backHref, graphHref, onLinkClick, sessionHref } from "./route";
 import { DeleteSession } from "./DeleteSession";
 import { SessionAccess } from "./SessionAccess";
+import { ShareSession } from "./share/SharePanel";
 import { Transcript } from "./Transcript";
 import { sessionVisualizationsEnabled } from "../app-path";
 import { TraceWaterfall } from "./visualizations/trace-waterfall";
@@ -309,6 +314,7 @@ export function SessionView({
   }, [loaded, extraEvents, extraTurns]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
+  const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
   const analyticsAccount = useShellAccount();
   const analyticsUser = analyticsAccount?.user.id;
   const analyticsWorkspace = analyticsAccount?.currentWorkspace?.id;
@@ -329,20 +335,28 @@ export function SessionView({
     if (signedOut) onSignedOut?.();
   }, [signedOut, onSignedOut]);
   const notice = (panel: Panel, className = "") => {
-    const failure = failures[panel];
+    const waiting = panel === "turns" && emptyEvents ? missingTurnPointers(turnsLoad.error) : null;
+    const failure = waiting ?? failures[panel];
+    // Events can arrive after an empty first read, independently of turns.
+    // Never discard displayed or paginated history when retrying turns.
+    const retry = () => {
+      if (panel === "turns" && emptyEvents)
+        retryPanel("events");
+      retryPanel(panel);
+    };
     return failure ? (
       <PanelNotice
-        key={panelKey(panel)}
+        key={`${panelKey(panel)}:${waiting ? "waiting" : "default"}`}
         failure={failure}
-        {...noticeCopy(panel, failure)}
-        onRetry={() => retryPanel(panel)}
+        {...(waiting ? { title: "Session history isn’t available yet", message: "No transcript or recorded replies were found in this workspace." } : noticeCopy(panel, failure))}
+        onRetry={retry}
         onAutoRetry={() => {
           const budget = `${panel}:${failure.kind}`;
           setAutoRetries((value) => {
             const counts = value?.key === key ? value.counts : {};
             return { key, counts: { ...counts, [budget]: (counts[budget] ?? 0) + 1 } };
           });
-          retryPanel(panel);
+          retry();
         }}
         autoRetry={
           (autoRetries?.key === key ? autoRetries.counts[`${panel}:${failure.kind}`] ?? 0 : 0) <
@@ -723,9 +737,10 @@ export function SessionView({
                     {harnessName(source)}
                   </span>
                   <GroupBadge group={data.catalog?.group ?? null} />
+                  <SessionAudienceBadge workspaceId={workspaceId} sessionId={sessionId} />
                 </div>
               </div>
-              <div className="flex items-start gap-2">
+              <div className="flex flex-wrap items-start gap-2">
                 {visualizations && <ButtonLink variant="ghost" size="sm" href={graphHref(workspaceId, { sessionId, source })} onClick={onLinkClick}><Network data-icon="inline-start" /> Work graph</ButtonLink>}
                 <Button
                   variant="ghost"
@@ -738,10 +753,17 @@ export function SessionView({
                   Details
                 </Button>
                 {resume && <CopyResumeCommand command={resume} />}
+                <ShareSession
+                  workspaceId={workspaceId}
+                  sessionId={sessionId}
+                  source={source}
+                  onSignedOut={onSignedOut}
+                />
                 <SessionAccess
                   workspaceId={workspaceId}
                   sessionId={sessionId}
                   onSignedOut={onSignedOut}
+                  onChanged={() => invalidateAudience(workspaceId, sessionId)}
                 />
                 <DeleteSession
                   workspaceId={workspaceId}
@@ -791,6 +813,7 @@ export function SessionView({
               {overviewList}
               {notice("timing")}
               {notice("catalog")}
+              <WorkstreamRail workspaceId={workspaceId} sessionId={sessionId} source={source} active={showDetails} />
               {data.catalog?.parents.length || data.catalog?.children.length ? (
                 <section className="subagents" aria-label="Related sessions">
                   {data.catalog.parents.map((edge) => (
@@ -799,14 +822,24 @@ export function SessionView({
                       href={sessionHref(edge.parentSessionId, source, null, null, workspaceId)}
                       onClick={onLinkClick}
                     >
-                      ↑ Parent session
+                      {isContinuation(edge) ? "↑ Continues" : "↑ Parent session"}
                     </a>
                   ))}
-                  {data.catalog.children.length > 0 && (
+                  {/* A continuation (a Grok Bot's next week) is the same conversation, not a subagent. */}
+                  {splitChildren(data.catalog.children).continuations.map((edge) => (
+                      <a
+                        key={`n:${edge.childSessionId}`}
+                        href={sessionHref(edge.childSessionId, source, null, null, workspaceId)}
+                        onClick={onLinkClick}
+                      >
+                        Continued in →
+                      </a>
+                    ))}
+                  {splitChildren(data.catalog.children).subagents.length > 0 && (
                     <>
                       <h2>Subagents</h2>
                       <ul>
-                        {data.catalog.children.map((edge) => (
+                        {splitChildren(data.catalog.children).subagents.map((edge) => (
                           <li key={`c:${edge.childSessionId}`}>
                             <a
                               href={sessionHref(edge.childSessionId, source, null, null, workspaceId)}
