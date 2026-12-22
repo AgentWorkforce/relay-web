@@ -5,7 +5,8 @@
 // api/client.ts), whatever apiBasePath says. Control's CSRF check takes a
 // cookie-authenticated write only as same-origin JSON, so the request mirrors
 // the dashboard's other writes (admin/api.ts `call`).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Account } from "../api/contracts";
 import { analytics } from "../analytics";
 import { getAccount, SignedOut } from "../api/client";
 import { loginHref, redirectBrowser, signedOutLoginHref } from "../app-path";
@@ -57,14 +58,33 @@ export function useSignOut() {
   return { signOut: run, busy, error };
 }
 
+/** Who a page rendered for: the user and workspace ids, or null before the account loaded. */
+export type RenderedFor = { userId: string; workspaceId: string | null } | null;
+
+function sameIdentity(rendered: RenderedFor, account: Account): boolean {
+  return (
+    rendered !== null &&
+    rendered.userId === account.user.id &&
+    rendered.workspaceId === (account.currentWorkspace?.id ?? null)
+  );
+}
+
 /**
  * Every signed-in document guards a back/forward-cache restore: it may hold
- * a person's data after they signed out (from this page or a later one). The
- * page hides at once and shows again only if the session check still answers
- * for a signed-in person; a 401 goes to sign-in, any other failure reloads
- * (a fresh load runs the normal session check).
+ * a person's data after they signed out (from this page or a later one), or
+ * after someone else signed in or the workspace changed. The page hides at
+ * once and shows again only if the session check answers for the same user
+ * and workspace it rendered with; a 401 goes to sign-in, and any other
+ * answer (another person or workspace, an account it never loaded, a failed
+ * check) reloads, so a fresh load runs the normal session check.
  */
-export function useRestoreGuard() {
+export function useRestoreGuard(renderedFor: RenderedFor) {
+  const rendered = useRef(renderedFor);
+  const userId = renderedFor?.userId ?? null;
+  const workspaceId = renderedFor?.workspaceId ?? null;
+  useEffect(() => {
+    rendered.current = userId === null ? null : { userId, workspaceId };
+  }, [userId, workspaceId]);
   useEffect(() => {
     let request: AbortController | null = null;
     const root = document.documentElement;
@@ -75,8 +95,13 @@ export function useRestoreGuard() {
       const current = new AbortController();
       request = current;
       getAccount(current.signal).then(
-        () => {
-          if (!current.signal.aborted) root.style.visibility = "";
+        (account) => {
+          if (current.signal.aborted) return;
+          if (sameIdentity(rendered.current, account)) root.style.visibility = "";
+          else {
+            analytics.stop();
+            window.location.reload();
+          }
         },
         (error: unknown) => {
           if (current.signal.aborted) return;

@@ -39,7 +39,6 @@ export function Shell({
 }) {
   const [account, setAccount] = useState<Account | null>(null);
   const { capabilities } = useProductCapabilities();
-  useRestoreGuard();
   useEffect(() => {
     const request = new AbortController();
     getAccount(request.signal).then(
@@ -55,6 +54,7 @@ export function Shell({
   const userName = account?.user.name || "Your account";
   const userId = account?.user.id;
   const workspaceId = account?.currentWorkspace?.id;
+  useRestoreGuard(userId ? { userId, workspaceId: workspaceId ?? null } : null);
   const analyticsPage: AnalyticsPage | null = page !== undefined ? page
     : rail === "Agents" ? "sessions"
     : rail === "Flows" ? "flows"

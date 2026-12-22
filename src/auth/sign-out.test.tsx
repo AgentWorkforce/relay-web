@@ -22,6 +22,8 @@ const ACCOUNT = {
   user: { id: "u1", name: "Khaliq Gant" },
   currentWorkspace: { id: "w1", name: "Acme" },
 };
+/** Who the fake Control's session cookie belongs to now. */
+let account: typeof ACCOUNT = ACCOUNT;
 
 function serve() {
   vi.stubGlobal(
@@ -36,7 +38,7 @@ function serve() {
         return new Response(null, { status: logoutStatus });
       }
       if (!signedIn) return new Response(JSON.stringify({ error: "unauthenticated" }), { status: 401 });
-      if (path === "/cloud/api/auth/session") return Response.json(ACCOUNT);
+      if (path === "/cloud/api/auth/session") return Response.json(account);
       return new Response(null, { status: 404 });
     }),
   );
@@ -71,6 +73,7 @@ function restoreFromBackForwardCache() {
 beforeEach(() => {
   seen = [];
   signedIn = true;
+  account = ACCOUNT;
   logoutStatus = 204;
   captureRedirects();
   serve();
@@ -198,6 +201,48 @@ it("shows a restored document again when its session is still valid", async () =
   expect(document.documentElement.style.visibility).toBe("hidden");
   await waitFor(() => expect(document.documentElement.style.visibility).toBe(""));
   expect(replace).not.toHaveBeenCalled();
+});
+
+for (const [label, switched] of [
+  ["another person signed in", { ...ACCOUNT, user: { id: "u2", name: "Someone Else" } }],
+  ["the same person in another workspace", { ...ACCOUNT, currentWorkspace: { id: "w2", name: "Other" } }],
+] as const) {
+  it(`keeps a restored document hidden and reloads when ${label}`, async () => {
+    // Page A rendered as u1 in w1.
+    render(
+      <Shell rail="Agents" label="Sessions">
+        <p>Private session from A</p>
+      </Shell>,
+    );
+    await screen.findByRole("button", { name: "Account and workspaces: Khaliq Gant" });
+    // Sign out, then the cookie now belongs to a different identity.
+    fireEvent.click(within(openMenu()).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
+    replace.mockClear();
+    signedIn = true;
+    account = switched;
+
+    act(() => restoreFromBackForwardCache());
+    expect(document.documentElement.style.visibility).toBe("hidden");
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(document.documentElement.style.visibility).toBe("hidden");
+    expect(replace).not.toHaveBeenCalled();
+  });
+}
+
+it("keeps a restored document hidden and reloads when it never loaded its account", async () => {
+  // A's account read failed, so the page cannot know whom it rendered for.
+  signedIn = false;
+  render(
+    <Shell rail="Agents" label="Sessions">
+      <p>Private session from A</p>
+    </Shell>,
+  );
+  await act(async () => {});
+  signedIn = true;
+  act(() => restoreFromBackForwardCache());
+  await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  expect(document.documentElement.style.visibility).toBe("hidden");
 });
 
 it("Back to a fresh load of a signed-in page after sign-out shows no data: the session check's 401 goes to /login", async () => {
