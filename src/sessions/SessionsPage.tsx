@@ -86,6 +86,8 @@ import { WorkspaceViewSlot } from "../shell/view-slots";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
+import { SessionAudienceBadge } from "./audience-badge";
+import { refreshAudiences, useAudiencesReady } from "./audience";
 import { SessionSearch } from "./SessionSearch";
 import { SessionsSkeleton } from "./SessionsSkeleton";
 import { SharedTab } from "./share/SharedWithMe";
@@ -533,6 +535,10 @@ function SessionList({
   onSignedOut: () => void;
 }) {
   const [reload, setReload] = useState(0);
+  // Refresh and Retry read the sharing labels again too.
+  useEffect(() => {
+    if (reload) refreshAudiences(workspaceId);
+  }, [reload, workspaceId]);
   const [appended, setAppended] = useState<{
     key: string;
     rows: SessionRow[];
@@ -776,6 +782,8 @@ function SessionList({
     visible.length === 0 &&
     lastVisible.rows.length > 0;
   const displayed = pendingPick ? lastVisible.rows : visible;
+  // Sessions whose sharing label is on screen, so a row's link names only a label that exists.
+  const sharing = useAudiencesReady(workspaceId, displayed.map((row) => row.sessionId));
   const selectedRows = displayed.filter((row) => selected.has(sessionKey(row)));
   const selectRows = (targets: SessionRow[], checked: boolean) => {
     setCopyStatus("");
@@ -1037,6 +1045,7 @@ function SessionList({
                 const title = sessionTitle(row);
                 const subtitle = sessionSubtitle(row);
                 const subtitleId = `session-caption-${encodeURIComponent(sessionKey(row))}`;
+                const sharingId = `session-sharing-${encodeURIComponent(sessionKey(row))}`;
                 const project = projectLabel(row);
                 const isShared = shared.has(sessionKey(row));
                 const key = sessionActivity(row, now);
@@ -1095,7 +1104,7 @@ function SessionList({
                         onClick={onLinkClick}
                         title={title}
                         aria-label={[title, isShared && "Shared", row.shortSummary].filter(Boolean).join(". ")}
-                        aria-describedby={subtitle ? subtitleId : undefined}
+                        aria-describedby={[subtitle && subtitleId, sharing.has(row.sessionId) && sharingId].filter(Boolean).join(" ") || undefined}
                         className={`${styles.sessionLink} flex min-w-0 items-center gap-2 font-medium`}
                       >
                         <span className={styles.sessionTitle}>
@@ -1110,6 +1119,16 @@ function SessionList({
                                 Shared
                               </span>
                             )}
+                            {/* On the title's line, so a row never changes height for it. */}
+                            <SessionAudienceBadge
+                              workspaceId={workspaceId}
+                              sessionId={row.sessionId}
+                              lazy
+                              link={isShared}
+                              id={sharingId}
+                              wrapperClassName="max-w-[50%] shrink-0"
+                              className="px-2 py-0 text-[10px] leading-4"
+                            />
                           </span>
                           {row.shortSummary && (
                             <span className="block truncate text-xs font-normal text-muted-foreground" title={row.shortSummary}>

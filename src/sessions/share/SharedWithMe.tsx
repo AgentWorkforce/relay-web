@@ -4,6 +4,7 @@ import { SignedOut } from "../../api/client";
 import { Button } from "../../shell/ui";
 import { dateTime, harnessName, shortDate } from "../data";
 import { HarnessIcon } from "../harness-icon";
+import { SharedWithYouBadge } from "../audience-badge";
 import { onLinkClick, sharedHref } from "../route";
 import styles from "../sessions.module.css";
 import { SessionsSkeleton } from "../SessionsSkeleton";
@@ -149,8 +150,11 @@ function SharedRow({
         >
           <HarnessIcon source={row.source} className="size-4.5 shrink-0" />
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className={`line-clamp-1 break-all font-medium ${row.status === "active" ? "" : "text-muted-foreground"}`}>
-              {title}
+            <span className="flex min-w-0 items-center gap-2">
+              <span className={`line-clamp-1 break-all font-medium ${row.status === "active" ? "" : "text-muted-foreground"}`}>
+                {title}
+              </span>
+              <SharedWithYouBadge sharedBy={row.sharedBy.name || null} className="shrink-0 px-2 py-0 text-[10px]" />
             </span>
             <span className="text-xs text-muted-foreground">
               {step === "idle" ? (

@@ -13,6 +13,8 @@ import { Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
+import { SessionAudienceBadge } from "./audience-badge";
+import { invalidateAudience } from "./audience";
 import { WorkspaceViewSlot } from "../shell/view-slots";
 import { SignedOut } from "../api/client";
 import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
@@ -735,6 +737,7 @@ export function SessionView({
                     {harnessName(source)}
                   </span>
                   <GroupBadge group={data.catalog?.group ?? null} />
+                  <SessionAudienceBadge workspaceId={workspaceId} sessionId={sessionId} />
                 </div>
               </div>
               <div className="flex flex-wrap items-start gap-2">
@@ -760,6 +763,7 @@ export function SessionView({
                   workspaceId={workspaceId}
                   sessionId={sessionId}
                   onSignedOut={onSignedOut}
+                  onChanged={() => invalidateAudience(workspaceId, sessionId)}
                 />
                 <DeleteSession
                   workspaceId={workspaceId}
