@@ -47,6 +47,8 @@ type SessionAccessProps = {
   workspaceId: string;
   sessionId: string;
   onSignedOut?: () => void;
+  /** After every write attempt: the access may have changed, whatever the answer said. */
+  onChanged?: () => void;
 };
 
 export function SessionAccess(props: SessionAccessProps) {
@@ -114,6 +116,7 @@ function SessionAccessControl({
   workspaceId,
   sessionId,
   onSignedOut,
+  onChanged,
 }: SessionAccessProps) {
   const [hidden, setHidden] = useState(false);
   const [step, setStep] = useState<Step>("closed");
@@ -335,6 +338,7 @@ function SessionAccessControl({
     } finally {
       inFlight.current = false;
       if (mounted.current) setBusy(false);
+      onChanged?.();
     }
   }
 

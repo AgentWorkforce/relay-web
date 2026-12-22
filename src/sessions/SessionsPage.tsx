@@ -86,6 +86,7 @@ import { WorkspaceViewSlot } from "../shell/view-slots";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
+import { SessionAudienceBadge } from "./audience-badge";
 import { SessionSearch } from "./SessionSearch";
 import { SessionsSkeleton } from "./SessionsSkeleton";
 import { SharedTab } from "./share/SharedWithMe";
@@ -1121,20 +1122,23 @@ function SessionList({
                           </span>
                         </span>
                       </a>
-                      {(row.group ||
-                        row.parentSessionIds.length > 0 ||
-                        row.childSessionCount > 0) && (
-                        <span className="relative z-10 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                          <GroupBadge group={row.group} className="px-2 py-0 text-[10px]" />
-                          {row.parentSessionIds.length > 0 && <span>Subagent</span>}
-                          {row.childSessionCount > 0 && (
-                            <span>
-                              {row.childSessionCount}{" "}
-                              {row.childSessionCount === 1 ? "subagent" : "subagents"}
-                            </span>
-                          )}
-                        </span>
-                      )}
+                      {/* Hidden while empty: the sharing label shows only once read, and only to whoever may read the access. */}
+                      <span className="relative z-10 mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden">
+                        <GroupBadge group={row.group} className="px-2 py-0 text-[10px]" />
+                        <SessionAudienceBadge
+                          workspaceId={workspaceId}
+                          sessionId={row.sessionId}
+                          lazy
+                          className="min-w-0 px-2 py-0 text-[10px]"
+                        />
+                        {row.parentSessionIds.length > 0 && <span>Subagent</span>}
+                        {row.childSessionCount > 0 && (
+                          <span>
+                            {row.childSessionCount}{" "}
+                            {row.childSessionCount === 1 ? "subagent" : "subagents"}
+                          </span>
+                        )}
+                      </span>
                       {row.search?.snippet && (
                         <span className="relative z-10 mt-1 block truncate text-xs text-muted-foreground">
                           {row.search.snippet}

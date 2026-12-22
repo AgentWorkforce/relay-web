@@ -1,0 +1,312 @@
+// Who a session is shared with, in a few words: "Private", "Shared with
+// Design", "Shared with 2 people". Read from the session access card's own
+// routes, which relaygate answers only for the session's owner or a session
+// access administrator. Anyone else gets 403, so the label is hidden for them.
+//
+// The sessions list carries no audience, so each visible row asks for its own:
+// answers are cached, at most a few requests run at once, and a row that
+// scrolled away before its turn never asks.
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { ApiError } from "../admin/api";
+import { useProductCapabilities } from "../features/product-capabilities";
+import { sessionAccessApi, type AccessPolicy, type GroupAnswer } from "./access-api";
+
+/** Who besides the owner (and the owner's own agents) may read the session. */
+export type Audience = {
+  /** Workspace directory groups (teams) by name, in policy order. */
+  teams: string[];
+  /** Other groups that read it: unnamed, not directory groups, or names unavailable. */
+  groups: number;
+  /** Current members with a per-person read grant. */
+  people: number;
+  /** The mode's "other" digit lets everyone else read it. */
+  everyone: boolean;
+};
+
+/** What a directory share answer says about one gid. */
+export type GroupName =
+  | { kind: "team"; name: string }
+  | { kind: "group" }
+  | { kind: "retired" };
+
+const reads = (perm: string) => perm === "r" || perm === "rw";
+const readBit = (digit: string | undefined) => digit === "4" || digit === "6";
+
+/**
+ * The audience of one policy. `names` maps the gids a directory share answer
+ * named; a gid it does not know counts as an unnamed group.
+ */
+export function audienceOf(
+  policy: Pick<AccessPolicy, "mode" | "gid" | "groups" | "members">,
+  names: ReadonlyMap<number, GroupName> = new Map(),
+): Audience {
+  const teams: string[] = [];
+  let groups = 0;
+  const gids = new Set<number>();
+  for (const group of policy.groups) {
+    if (!reads(group.perm) || gids.has(group.gid)) continue;
+    gids.add(group.gid);
+    const name = names.get(group.gid);
+    if (name?.kind === "retired") continue;
+    if (name?.kind === "team") teams.push(name.name);
+    else groups += 1;
+  }
+  // The owning group reads through the mode's middle digit.
+  if (policy.gid !== null && readBit(policy.mode[1]) && !gids.has(policy.gid)) groups += 1;
+  const people = new Set(
+    policy.members
+      .filter((grant) => grant.member && reads(grant.perm))
+      .map((grant) => grant.userId),
+  ).size;
+  return { teams, groups, people, everyone: readBit(policy.mode[2]) };
+}
+
+const count = (value: number, one: string, many: string) =>
+  `${value} ${value === 1 ? one : many}`;
+
+const sentence = (parts: string[]) =>
+  parts.length < 2
+    ? (parts[0] ?? "")
+    : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+
+/**
+ * The visible label (`text`, the first team name and "+N more") and the full
+ * one for `aria-label` and `title` (`full`, every team named).
+ */
+export function audienceText(audience: Audience): {
+  shared: boolean;
+  text: string;
+  full: string;
+} {
+  if (audience.everyone) {
+    return { shared: true, text: "Shared with everyone", full: "Shared with everyone" };
+  }
+  const rest = [
+    audience.groups ? count(audience.groups, "group", "groups") : null,
+    audience.people ? count(audience.people, "person", "people") : null,
+  ].filter((part): part is string => part !== null);
+  const [first, ...more] = audience.teams;
+  if (first === undefined && !rest.length) {
+    return { shared: false, text: "Private", full: "Private: only the owner can read this session" };
+  }
+  const compact = first === undefined ? rest : [more.length ? `${first} +${more.length} more` : first, ...rest];
+  return {
+    shared: true,
+    text: `Shared with ${sentence(compact)}`,
+    full: `Shared with ${sentence([...audience.teams, ...rest])}`,
+  };
+}
+
+export type AudienceState =
+  | { status: "loading" }
+  | { status: "ready"; audience: Audience }
+  | { status: "hidden" };
+
+const LOADING: AudienceState = { status: "loading" };
+const HIDDEN: AudienceState = { status: "hidden" };
+/** At most this many access reads run at once. */
+export const AUDIENCE_CONCURRENCY = 4;
+/** An answer is read again after this long, when next shown. */
+const FRESH_MS = 2 * 60_000;
+/** A read that failed for now (offline, unavailable) is tried again after this long. */
+const RETRY_MS = 30_000;
+
+type Entry = { state: AudienceState; until: number; stale: boolean };
+
+const entries = new Map<string, Entry>();
+const listeners = new Map<string, Set<() => void>>();
+/** How many shown labels want each key read; a key nobody wants is skipped. */
+const interest = new Map<string, number>();
+/** Queued or running reads, by key. */
+const pending = new Set<string>();
+/** Keys invalidated while their read was running: that answer is already old. */
+const again = new Set<string>();
+const queue: string[] = [];
+let running = 0;
+/** Bumped by resetAudienceCache, so a read from before it settles nothing. */
+let generation = 0;
+/** Per workspace: gid to what a directory share answer said about it. */
+const names = new Map<string, Map<number, GroupName>>();
+/** Per workspace: the share answer being read, which names gids for every row. */
+const naming = new Map<string, Promise<void>>();
+/** Workspaces where no session's access can be read: nothing more is asked. */
+const unconfigured = new Set<string>();
+/** Control's refusals that hold for every session in the workspace, not just this one. */
+const WORKSPACE_REFUSALS = new Set(["session_access_not_configured", "forbidden", "handoff_not_exchanged"]);
+
+const keyOf = (workspaceId: string, sessionId: string) => JSON.stringify([workspaceId, sessionId]);
+
+function notify(key: string) {
+  for (const listener of listeners.get(key) ?? []) listener();
+}
+
+function namesOf(workspaceId: string) {
+  let known = names.get(workspaceId);
+  if (!known) names.set(workspaceId, (known = new Map()));
+  return known;
+}
+
+function learn(known: Map<number, GroupName>, answer: GroupAnswer) {
+  for (const group of answer.access.groups) known.set(group.gid, { kind: "group" });
+  for (const share of answer.groups) {
+    known.set(
+      share.gid,
+      share.state !== "active"
+        ? { kind: "retired" }
+        : share.display_name
+          ? { kind: "team", name: share.display_name }
+          : { kind: "group" },
+    );
+  }
+}
+
+/** A refusal that stands until access changes (403, 404): the label stays hidden. */
+const final = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500;
+
+async function read(workspaceId: string, sessionId: string): Promise<AudienceState> {
+  let policy = await sessionAccessApi.get(workspaceId, sessionId);
+  const known = namesOf(workspaceId);
+  const unnamed = () => policy.groups.some((group) => reads(group.perm) && !known.has(group.gid));
+  // Only the share answer names directory groups, and it costs Control a
+  // directory publish, so it is asked only for gids no earlier answer named,
+  // one at a time per workspace: rows sharing a team wait for one answer.
+  for (let waiting = naming.get(workspaceId); waiting && unnamed(); waiting = naming.get(workspaceId)) {
+    await waiting;
+  }
+  if (unnamed()) {
+    const asking = sessionAccessApi
+      .groups(workspaceId, sessionId, new AbortController().signal)
+      .then((answer) => {
+        learn(known, answer);
+        policy = answer.access;
+      })
+      // Names unavailable (an older Control, or the directory is down):
+      // those groups are counted, not named.
+      .catch(() => undefined)
+      .finally(() => {
+        if (naming.get(workspaceId) === asking) naming.delete(workspaceId);
+      });
+    naming.set(workspaceId, asking);
+    await asking;
+  }
+  return { status: "ready", audience: audienceOf(policy, known) };
+}
+
+function settle(key: string, state: AudienceState, wait: number) {
+  entries.set(key, { state, until: Date.now() + wait, stale: again.delete(key) });
+}
+
+function pump() {
+  while (running < AUDIENCE_CONCURRENCY && queue.length) {
+    const key = queue.shift()!;
+    // Nobody shows it any more (scrolled away, navigated off): don't ask.
+    if (!interest.get(key)) {
+      pending.delete(key);
+      again.delete(key);
+      continue;
+    }
+    const [workspaceId, sessionId] = JSON.parse(key) as [string, string];
+    const started = generation;
+    running += 1;
+    read(workspaceId, sessionId)
+      .then(
+        (state) => started === generation && settle(key, state, FRESH_MS),
+        (error: unknown) => {
+          if (started !== generation) return;
+          if (error instanceof ApiError && WORKSPACE_REFUSALS.has(error.code)) unconfigured.add(workspaceId);
+          // Signed out, offline or unavailable: hidden for now, asked again later.
+          settle(key, HIDDEN, final(error) ? FRESH_MS : RETRY_MS);
+        },
+      )
+      .finally(() => {
+        running -= 1;
+        if (started === generation) {
+          pending.delete(key);
+          notify(key);
+        }
+        pump();
+      });
+  }
+}
+
+/** Ask for this key while the returned function has not been called. */
+function want(workspaceId: string, sessionId: string): () => void {
+  const key = keyOf(workspaceId, sessionId);
+  interest.set(key, (interest.get(key) ?? 0) + 1);
+  const release = () => {
+    const left = (interest.get(key) ?? 1) - 1;
+    if (left > 0) interest.set(key, left);
+    else interest.delete(key);
+  };
+  if (pending.has(key)) return release;
+  if (unconfigured.has(workspaceId)) {
+    entries.set(key, { state: HIDDEN, until: Infinity, stale: false });
+    notify(key);
+    return release;
+  }
+  pending.add(key);
+  queue.push(key);
+  pump();
+  return release;
+}
+
+/**
+ * Read this session's access again, for example after it changed. A label on
+ * screen keeps its old text until the new answer arrives.
+ */
+export function invalidateAudience(workspaceId: string, sessionId: string) {
+  const key = keyOf(workspaceId, sessionId);
+  if (pending.has(key)) again.add(key);
+  const entry = entries.get(key);
+  if (entry) entries.set(key, { ...entry, stale: true });
+  notify(key);
+}
+
+/** For tests: forget every answer and name. Reads still running are dropped. */
+export function resetAudienceCache() {
+  generation += 1;
+  entries.clear();
+  names.clear();
+  naming.clear();
+  unconfigured.clear();
+  interest.clear();
+  again.clear();
+  queue.length = 0;
+  pending.clear();
+}
+
+function subscribe(key: string, listener: () => void) {
+  let set = listeners.get(key);
+  if (!set) listeners.set(key, (set = new Set()));
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (!set.size) listeners.delete(key);
+  };
+}
+
+/**
+ * This session's audience, read once `visible` is true and only where the
+ * session access capability is on. Hidden whenever access can't be read.
+ */
+export function useSessionAudience(
+  workspaceId: string,
+  sessionId: string,
+  visible = true,
+): AudienceState {
+  const { status, capabilities } = useProductCapabilities();
+  const enabled = status === "ready" && capabilities.session_access === true;
+  const key = keyOf(workspaceId, sessionId);
+  const entry = useSyncExternalStore(
+    useCallback((listener: () => void) => subscribe(key, listener), [key]),
+    () => entries.get(key),
+  );
+  useEffect(() => {
+    if (!enabled || !visible) return;
+    if (entry && !entry.stale && Date.now() < entry.until) return;
+    return want(workspaceId, sessionId);
+  }, [enabled, visible, workspaceId, sessionId, entry]);
+  if (!enabled) return HIDDEN;
+  return entry?.state ?? LOADING;
+}

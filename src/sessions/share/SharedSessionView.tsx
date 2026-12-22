@@ -21,6 +21,7 @@ import { AnalysisContent } from "../analysis/AnalysisContent";
 import { decodeAnalysis } from "../analysis/contract";
 import { dateTime, harnessName } from "../data";
 import { HarnessIcon } from "../harness-icon";
+import { SharedWithYouBadge } from "../audience-badge";
 import { buildTranscript } from "../model/transcript-cells";
 import { mergeReplay } from "../model/replay-model";
 import { listHref, onLinkClick } from "../route";
@@ -207,6 +208,7 @@ function SharedSession({
             <HarnessIcon source={share.source} className="size-4" fallback={false} />
             {harnessName(share.source)}
           </span>
+          <SharedWithYouBadge sharedBy={share.sharedBy.name || null} />
           <span className="break-words">Shared by {share.sharedBy.name || "someone"}</span>
           <span>
             Access ends <time dateTime={share.expiresAt}>{dateTime(share.expiresAt)}</time>
