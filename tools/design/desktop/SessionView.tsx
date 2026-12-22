@@ -1,7 +1,8 @@
 // One session: the transcript as in the browser app (SessionChat), with the desktop app's controls beside
 // it – open it where it runs, take over or end an agent that was started for you, who can reach it
 // (messages, agent name) and who can see it (upload). A started agent gets a composer under its chat.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { ArrowUp, Check, Copy, Globe, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Waypoints, X } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import type { Overview } from "../operator/model";
@@ -54,9 +55,121 @@ export function SessionView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  useEffect(() => {
-    if (asking) chat.current?.querySelector<HTMLInputElement>(".dk-inask__field")?.focus();
+  // The ask line folds in and out with transforms only (FLIP): the layout changes once, then what moved glides
+  // from where it was. It sticks to the top of the pane. At the top of the chat it pushes the transcript down;
+  // scrolled further down it slides over the text and the transcript stays exactly where you were reading
+  const askWrap = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  const fold = useRef<{ anims: Animation[]; closing: boolean; before: number[] | null; over: boolean }>({ anims: [], closing: false, before: null, over: false });
+  const wasAsking = useRef(false);
+  const pane = () => chat.current?.closest<HTMLElement>(".ui-as-main") ?? null;
+  // What sits under the ask line in the chat and moves with it (not the absolutely placed unfold button)
+  const movers = () => {
+    const wrap = askWrap.current;
+    if (!wrap || !chat.current) return [];
+    return [...chat.current.children].filter(
+      (el): el is HTMLElement =>
+        el instanceof HTMLElement && !!(wrap.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) && !/absolute|fixed|sticky/.test(getComputedStyle(el).position),
+    );
+  };
+  const tops = (els: HTMLElement[]) => els.map((el) => el.getBoundingClientRect().top);
+  /** The height the ask line takes in the chat, its overlap with the padding above left out */
+  const askHeight = () => {
+    const wrap = askWrap.current!;
+    return wrap.offsetHeight + parseFloat(getComputedStyle(wrap).marginTop);
+  };
+  const playFold = (els: HTMLElement[], deltas: number[], open: boolean) => {
+    const inner = askWrap.current!.firstElementChild as HTMLElement;
+    const running = fold.current;
+    const timing = { duration: open ? 320 : 260, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" as const };
+    // The line slides in from under the title bar by its own height, so it and the transcript move as one piece
+    const shut = { translate: `0 ${-askHeight()}px`, opacity: 0 };
+    const whole = { translate: "0 0", opacity: 1 };
+    const anims = els.flatMap((el, i) =>
+      Math.abs(deltas[i]) >= 1 ? [el.animate([{ translate: `0 ${open ? deltas[i] : 0}px` }, { translate: `0 ${open ? 0 : deltas[i]}px` }], timing)] : [],
+    );
+    anims.push(inner.animate(open ? [shut, whole] : [whole, shut], timing));
+    running.anims = anims;
+    running.closing = !open;
+    Promise.all(anims.map((a) => a.finished)).then(
+      () => {
+        // Closing ends by taking it out of the layout, in the frame the motion lets go, so nothing jumps
+        if (running.closing) {
+          const scroller = pane();
+          const to = scroller && running.over ? scroller.scrollTop - askHeight() : null;
+          flushSync(() => setShown(false));
+          if (scroller && to !== null) scroller.scrollTop = to;
+        }
+        anims.forEach((a) => a.cancel());
+        running.anims = [];
+      },
+      () => {},
+    );
+  };
+  useLayoutEffect(() => {
+    // Only a real change folds – not the first render, nor React running effects twice in development
+    if (wasAsking.current === asking) return;
+    wasAsking.current = asking;
+    const running = fold.current;
+    // Turned around mid-way: play the same motion back
+    if (running.anims.length) {
+      running.closing = !asking;
+      running.anims.forEach((a) => a.reverse());
+      return;
+    }
+    const wrap = askWrap.current;
+    if (!wrap) return void setShown(asking);
+    const scroller = pane();
+    const els = movers();
+    if (asking) {
+      // Opening: note where things are, put it in the layout, then (below) glide them from there
+      running.over = !!scroller && scroller.scrollTop > 40;
+      running.before = tops(els);
+      setShown(true);
+      return;
+    }
+    const at = scroller?.scrollTop ?? 0;
+    const height = askHeight();
+    running.over = at > height + 40;
+    const before = tops(els);
+    wrap.hidden = true;
+    if (scroller && running.over) scroller.scrollTop = at - height;
+    const after = tops(els);
+    wrap.hidden = false;
+    // Measuring may have clamped the scroll position (at the end of the chat): put it back
+    if (scroller) scroller.scrollTop = at;
+    playFold(els, after.map((a, i) => a - before[i]), false);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) running.anims.forEach((a) => a.finish());
   }, [asking]);
+  useLayoutEffect(() => {
+    const before = fold.current.before;
+    if (!shown || !before) return;
+    fold.current.before = null;
+    const scroller = pane();
+    if (scroller && fold.current.over) scroller.scrollTop += askHeight();
+    const els = movers();
+    const after = tops(els);
+    playFold(els, before.map((b, i) => b - after[i]), true);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) fold.current.anims.forEach((a) => a.finish());
+  }, [shown]);
+  // An answer makes the ask line taller: scrolled down, it grows over the transcript instead of pushing it away
+  useLayoutEffect(() => {
+    const wrap = askWrap.current;
+    if (!shown || !wrap) return;
+    let height = wrap.offsetHeight;
+    const grown = new ResizeObserver(() => {
+      const by = wrap.offsetHeight - height;
+      height += by;
+      const scroller = pane();
+      if (by && scroller && !wrap.hidden && !fold.current.anims.length && scroller.scrollTop > 40) scroller.scrollTop += by;
+    });
+    grown.observe(wrap);
+    return () => grown.disconnect();
+  }, [shown]);
+  // Without preventScroll the browser jumps the pane to the field in the middle of the motion
+  useEffect(() => {
+    if (asking && shown) chat.current?.querySelector<HTMLInputElement>(".dk-inask__field")?.focus({ preventScroll: true });
+  }, [asking, shown]);
   useEffect(() => { setName(s.agentName); }, [s.agentName]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [sent.length]);
 
@@ -243,12 +356,16 @@ export function SessionView({
       {panel.open && <PanelResizer value={panel.width} min={DETAILS.min} max={DETAILS.max} initial={DETAILS.default} onChange={panel.setWidth} label="Resize session details" />}
 
       <div className="dk-session__chat" ref={chat}>
-        {asking && (
-          <div
-            className="dk-session__ask"
-            onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLInputElement).value && setAsking(false)}
-          >
-            {ask}
+        {/* Stays mounted (it keeps its answer) and folds in and out – see the fold above. Closed, it's out of
+            the tab order */}
+        {ask && (
+          <div className="dk-session__askwrap" ref={askWrap} hidden={!shown} inert={!asking}>
+            <div
+              className="dk-session__ask"
+              onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLInputElement).value && setAsking(false)}
+            >
+              {ask}
+            </div>
           </div>
         )}
         {request}
@@ -263,7 +380,7 @@ export function SessionView({
         >
           <SidebarLeftIcon size={16} aria-hidden="true" />
         </button>
-        <SessionChat data={data} id={s.id} />
+        <SessionChat data={data} id={s.item.id} />
         {/* Demo 4, beat 2: Acme's agent pulled it in – one quiet line, no notification */}
         {desktopDemo() && s.agentName === DEMO_AGENT && <PulledLine />}
         {sent.length > 0 && (

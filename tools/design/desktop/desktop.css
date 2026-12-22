@@ -95,6 +95,28 @@ body {
   --dk-material: rgb(10 21 32 / 0.8);
   --dk-backdrop: blur(40px) saturate(180%);
 }
+/* The blurred wallpaper only shows through the sidebar – the content side is solid. So the blur sits on a layer
+   behind the sidebar alone: on the whole window, Chrome re-blurred all of it on every frame anything inside
+   moved, and motion on the content side stuttered (22.12.) */
+.dk-shell .ui-as-app.ui-as-app {
+  background: none !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  isolation: isolate;
+}
+.dk-shell .ui-as-app::before {
+  content: "";
+  /* Placed in the sidebar's grid column, so it is exactly as wide as the sidebar – and gone when it folds */
+  position: absolute;
+  grid-column: 1 / 2;
+  grid-row: 1 / -1;
+  inset: 0;
+  z-index: -1;
+  background: var(--dk-material);
+  -webkit-backdrop-filter: var(--dk-backdrop);
+  backdrop-filter: var(--dk-backdrop);
+  pointer-events: none;
+}
 /* Traffic lights in the top-left corner, over the shell's header; the workspace name moves right of them */
 .dk-lights {
   position: absolute;
@@ -447,7 +469,7 @@ body {
   padding: 0 var(--dk-space-1-5) 0 var(--dk-space-4);
   border-radius: var(--dk-radius-lg);
   background: var(--aui-surface, #182231);
-  box-shadow: 0 0 0 1px var(--v2-line), 0 12px 32px rgb(0 0 0 / 0.35);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 4px 12px -4px rgb(0 0 0 / 0.32);
   font-size: var(--dk-text-sm);
   animation: dk-bulk-in 180ms cubic-bezier(0.2, 0, 0, 1);
 }
@@ -1526,7 +1548,7 @@ body {
   padding: var(--dk-space-1-5) var(--dk-space-3);
   border-radius: var(--dk-radius-lg);
   background: var(--aui-surface, #182231);
-  box-shadow: 0 0 0 1px var(--v2-line), 0 16px 40px rgb(0 0 0 / 0.3);
+  box-shadow: 0 0 0 1px var(--v2-line), 0 4px 12px -4px rgb(0 0 0 / 0.32);
   font-size: var(--dk-text-sm);
   animation: dk-bulk-in 140ms cubic-bezier(0.2, 0, 0, 1);
 }
@@ -2970,7 +2992,8 @@ body {
   padding: 0 var(--dk-space-1) 0 var(--dk-space-2-5);
   border-radius: var(--dk-radius-md);
   box-shadow: inset 0 0 0 1px var(--v2-line);
-  background: var(--aui-surface, #fff);
+  /* A light blue fill sets the Orchestrator's field apart from search and message fields (Florian, 22.12.) */
+  background: color-mix(in srgb, var(--ar-blue) 10%, var(--aui-surface, #fff));
 }
 .dk-inask__bar[data-focus] {
   box-shadow:
@@ -3014,29 +3037,6 @@ body {
 .dk-window .dk-inask .dk-orch__send {
   position: static;
   flex: none;
-}
-.dk-inask__suggest {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--dk-space-1-5);
-}
-.dk-window .dk-inask__suggest > button {
-  display: inline-flex;
-  justify-content: flex-start;
-  max-width: 100%;
-  padding: var(--dk-space-1) var(--dk-space-2-5);
-  border: 0;
-  border-radius: var(--dk-radius-full);
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--v2-line);
-  color: var(--ar-ink);
-  font: inherit;
-  font-size: var(--dk-text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-.dk-window .dk-inask__suggest > button:hover {
-  background: var(--v2-hover);
 }
 .dk-inask__card {
   display: grid;
@@ -5427,4 +5427,3122 @@ p.dk-ib-empty--detail {
 }
 .dk-shell .ui-as-side .dk-chats__more {
   color: var(--ar-faint);
+}
+
+/* The composer's field never shows its own ring: the composer as a whole shows focus (one stroke per control) */
+.dk-composer textarea:is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.dk-composer:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--ar-blue) 16%, transparent),
+    0 8px 24px rgb(0 0 0 / 0.08);
+}
+
+/* ---------- Chats (22.12.): the Slack-style page. Beside the app menu one column like Slack's sidebar
+   (Groups, Agents: plain one-line rows), right of it the chat, full width, as in Slack. No threads yet ---------- */
+.dk-window[data-page="chats"] main.dk-page {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 100%;
+  overflow: hidden;
+  align-content: stretch !important;
+  grid-template-rows: minmax(0, 1fr);
+}
+.dk-window[data-page="chats"] main.dk-page > .dk-ask[hidden] {
+  display: none;
+}
+.dk-ch {
+  position: relative;
+  grid-template-columns: var(--v2s-w, 260px) minmax(0, 1fr);
+}
+/* The resizer sits on the column's edge and takes no grid cell */
+.dk-ch > .v2s-resizer {
+  grid-column: 1;
+  grid-row: 1;
+}
+.dk-ch:has(.v2s-resizer[data-dragging]) {
+  cursor: col-resize;
+  user-select: none;
+}
+.dk-ch-space-wrap {
+  display: block;
+  margin: var(--dk-space-2) var(--dk-space-2) 0;
+}
+/* The group you're in, at the top of the column like Slack's workspace name; the search sits under it */
+.dk-ch-side {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.dk-ch-space {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--dk-space-2);
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-space:hover,
+.dk-ch-space[aria-expanded="true"] {
+  background: var(--v2-hover);
+}
+.dk-ch-space > svg {
+  flex-shrink: 0;
+  color: var(--ar-faint);
+}
+.dk-ch-space__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The web app's group mark: its icon on a tint of its colour */
+.dk-ch .gp-mark,
+.ui-dropdown .gp-mark,
+[role="menu"] .gp-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--dk-radius-sm);
+}
+/* A section's icon; hovering or focusing the head swaps it for the fold arrow */
+.dk-ch-section__icon {
+  display: inline-grid;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+.dk-ch-section__icon > svg {
+  grid-area: 1 / 1;
+}
+.dk-ch-section__fold,
+.dk-ch-section:is(:hover, :focus-visible) .dk-ch-section__kind {
+  visibility: hidden;
+}
+.dk-ch-section:is(:hover, :focus-visible) .dk-ch-section__fold {
+  visibility: visible;
+}
+.dk-ch-sections {
+  gap: var(--dk-space-3);
+  padding: var(--dk-space-1) var(--dk-space-2) var(--dk-space-4);
+}
+.dk-ch-group {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.dk-ch-section {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--dk-space-1);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-section:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ch-section svg {
+  flex-shrink: 0;
+  color: var(--ar-faint);
+}
+/* One group or agent: icon, name, then what's new – one line, like the app's own sidebar rows */
+.dk-ch-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--dk-space-2);
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--dk-space-2) 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-item:hover {
+  background: var(--v2-hover);
+}
+.dk-ch-item[aria-current="true"] {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+.dk-ch-item[data-unread] {
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+.dk-ch-item[data-ended] .dk-ch-item__name {
+  color: var(--ar-faint);
+}
+.dk-ch-item__icon {
+  flex-shrink: 0;
+  color: var(--ar-faint);
+}
+.dk-ch-item__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A circle for one digit; more digits grow it into a pill */
+.dk-ch-badge {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--dk-space-1);
+  border-radius: var(--dk-radius-full);
+  background: var(--ar-blue);
+  color: #fff;
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+/* Something waits for you here: a small amber dot, the full request is in the chat */
+.dk-ch-needsdot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--v2-amber);
+}
+/* The agent's logo with its presence dot in the corner */
+.dk-ch-face {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+.dk-ch-face > .dk-ch-presence {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  box-shadow: 0 0 0 2px var(--dk-ch-bg);
+}
+.dk-ch-presence {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.dk-ch-presence.is-working {
+  background: var(--v2-green);
+}
+.dk-ch-presence.is-idle {
+  background: var(--dk-ch-bg);
+  box-shadow: inset 0 0 0 1.5px var(--ar-faint);
+}
+.dk-ch-face > .dk-ch-presence.is-idle {
+  box-shadow:
+    inset 0 0 0 1.5px var(--ar-faint),
+    0 0 0 2px var(--dk-ch-bg);
+}
+.dk-ch-presence.is-ended {
+  opacity: 0.5;
+}
+
+/* ---- The chat: header, stream, composer, as in Slack ---- */
+/* The chat sits on its own, slightly lighter surface so it stands out from the columns, as Slack's white
+   chat does (Florian, 22.12.). Dark: the fields/hover step of the scale, not white. Light: the chat stays
+   white and the Groups and Agents column takes the sidebar's tone instead */
+.dk-ch {
+  --dk-ch-bg: var(--aui-surface, #fff);
+}
+.dk-ch-detail {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--dk-ch-bg);
+}
+[data-theme="dark"] .dk-ch-detail {
+  --dk-ch-bg: #142436;
+}
+[data-theme="light"] .dk-ch-side {
+  --dk-ch-bg: #f6f9fc;
+  background: var(--dk-ch-bg);
+}
+/* Slack's channel header: the name row, and for a team a row of tabs under it */
+.dk-ch-head {
+  display: grid;
+  min-width: 0;
+  padding: 0 var(--dk-space-5);
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-head__row {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  height: 52px;
+}
+.dk-ch-head[data-tabs] .dk-ch-head__row {
+  height: 48px;
+}
+/* The name is a button: it opens the details, as in Slack */
+.dk-ch-head__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-width: 0;
+  height: 32px;
+  margin-left: calc(-1 * var(--dk-space-2));
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.dk-ch-head__name:hover {
+  background: var(--v2-hover);
+}
+.dk-ch-head__chev {
+  flex-shrink: 0;
+  color: var(--ar-faint);
+}
+.dk-ch-head__muted {
+  color: var(--ar-faint);
+}
+.dk-ch-head__hash {
+  flex-shrink: 0;
+  color: var(--ar-muted);
+}
+.dk-ch-head__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-head__meta {
+  flex-shrink: 0;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-head__end {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.dk-ch-members {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 28px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-muted);
+  font: inherit;
+  cursor: pointer;
+  font-size: var(--dk-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.dk-ch-members__faces {
+  display: inline-flex;
+}
+.dk-ch-members__faces > .o-logo {
+  border-radius: var(--dk-radius-sm);
+  box-shadow: 0 0 0 2px var(--dk-ch-bg);
+}
+.dk-ch-members__faces > .o-logo + .o-logo {
+  margin-left: -5px;
+}
+.dk-ch-head__open,
+.dk-ch-wait__more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-ch-head__open:hover,
+.dk-ch-wait__more:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ch-scroll {
+  /* A short chat sits at the bottom, by the composer, as in Slack; a long one scrolls (margin-top: auto,
+     not align-content: end, which would push the top out of reach) */
+  display: flex;
+  flex-direction: column;
+}
+.dk-ch-stream {
+  display: grid;
+  align-content: start;
+  margin-top: auto;
+  padding: var(--dk-space-2) 0 var(--dk-space-3);
+}
+/* Day: a line across with a pill on it */
+.dk-ch-day {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: var(--dk-space-4) 0 var(--dk-space-2);
+}
+.dk-ch-day::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--v2-line);
+}
+.dk-ch-day > span {
+  position: relative;
+  padding: 0 var(--dk-space-3);
+  border-radius: var(--dk-radius-full);
+  background: var(--dk-ch-bg);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  line-height: 24px;
+}
+/* "New": a red line with its word at the right end, as in Slack */
+.dk-ch-new {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  margin: var(--dk-space-2) 0;
+  padding-right: var(--dk-space-5);
+  color: var(--status-danger);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+}
+.dk-ch-new::before {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--status-danger) 60%, transparent);
+}
+/* A message: full width, a soft fill on hover */
+.dk-ch-msg {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: var(--dk-space-2-5);
+  padding: var(--dk-space-2) var(--dk-space-5) var(--dk-space-1);
+}
+.dk-ch-msg:hover {
+  background: var(--v2-hover);
+}
+.dk-ch-msg[data-joined] {
+  padding-top: var(--dk-space-0-5);
+}
+.dk-ch-msg__avatar,
+.dk-ch-msg__logo {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dk-radius-md);
+}
+.dk-ch-msg__avatar {
+  object-fit: cover;
+}
+.dk-ch-msg__logo {
+  display: grid;
+  place-items: center;
+  background: var(--v2-fill);
+}
+.dk-ch-msg__logo .o-logo {
+  transform: scale(1.15);
+}
+/* A joined message shows its time in the gutter on hover only */
+.dk-ch-msg__gutter {
+  padding-top: 2px;
+  color: transparent;
+  font-size: var(--dk-text-xs);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dk-ch-msg:hover .dk-ch-msg__gutter {
+  color: var(--ar-faint);
+}
+.dk-ch-msg__body {
+  min-width: 0;
+}
+.dk-ch-msg__who {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dk-space-2);
+  min-width: 0;
+}
+.dk-ch-msg__name {
+  display: block;
+  min-width: 0;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.dk-ch-msg__name:not(:disabled) {
+  cursor: pointer;
+}
+button.dk-ch-msg__name:not(:disabled):hover {
+  text-decoration: underline;
+}
+button.dk-ch-msg__name:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.dk-ch-msg__at {
+  flex-shrink: 0;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-msg__text {
+  margin: 0;
+  font-size: var(--dk-text-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+/* Requests, decisions and what agents are doing: indented to the message text */
+.dk-ch-wait,
+.dk-ch-decided,
+.dk-ch-live {
+  margin-left: calc(var(--dk-space-5) + 32px + var(--dk-space-2-5));
+  margin-right: var(--dk-space-5);
+}
+.dk-ch-wait {
+  display: grid;
+  gap: var(--dk-space-2);
+  max-width: 560px;
+  margin-top: var(--dk-space-3);
+  padding: var(--dk-space-4);
+  border-radius: var(--dk-radius-lg);
+  background: color-mix(in srgb, var(--ar-blue) 12%, var(--dk-ch-bg));
+}
+.dk-ch-wait__top {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-ch-wait__ago {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-wait__title {
+  margin: 0;
+  font-size: var(--dk-text-md);
+  font-weight: 500;
+  line-height: 20px;
+}
+.dk-ch-wait__effect {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  line-height: 20px;
+}
+.dk-ch-wait__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  margin-top: var(--dk-space-2);
+}
+.dk-ch-wait__more {
+  margin-left: auto;
+}
+.dk-ch-decided {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  margin-top: var(--dk-space-3);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-decided svg {
+  flex-shrink: 0;
+  color: var(--v2-green);
+}
+.dk-ch-decided > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-decided__did {
+  flex-shrink: 0;
+}
+.dk-ch-decided__what {
+  color: var(--ar-faint);
+}
+.dk-ch-live {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  margin-top: var(--dk-space-3);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-live + .dk-ch-live {
+  margin-top: var(--dk-space-1);
+}
+.dk-ch-live__who {
+  flex-shrink: 0;
+  color: var(--ar-ink);
+}
+.dk-ch-live__state {
+  flex-shrink: 0;
+}
+.dk-ch-live__doing {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-live__doing:empty {
+  display: none;
+}
+.dk-ch-live__branch {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 40%;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--ar-faint);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-live[data-presence="working"] .dk-ch-presence {
+  animation: dk-ch-pulse 2s ease-in-out infinite;
+}
+@keyframes dk-ch-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-ch-live[data-presence="working"] .dk-ch-presence {
+    animation: none;
+  }
+}
+/* An answer to a request: a see-through white on the blue card (Florian, 22.12.: not full white) */
+.dk-ch-choice {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--dk-space-3);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: rgb(255 255 255 / 0.12);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ch-choice:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+[data-theme="light"] .dk-ch-choice {
+  background: rgb(255 255 255 / 0.6);
+}
+[data-theme="light"] .dk-ch-choice:hover {
+  background: rgb(255 255 255 / 0.9);
+}
+.dk-ch-choice:focus-visible {
+  outline: 2px solid var(--ring, var(--ar-blue));
+  outline-offset: 2px;
+}
+/* The composer: a bordered box across the chat, as in Slack; the box shows focus, never the field */
+.dk-ch-composer {
+  display: grid;
+  gap: var(--dk-space-1);
+  margin: 0 var(--dk-space-5) var(--dk-space-5);
+  padding: var(--dk-space-2-5) var(--dk-space-2-5) var(--dk-space-2) var(--dk-space-3-5);
+  border-radius: var(--dk-radius-lg);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  background: var(--dk-ch-bg);
+}
+.dk-ch-composer:focus-within {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+}
+.dk-ch-composer textarea {
+  min-height: 40px;
+  max-height: 200px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: none !important;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  line-height: 20px;
+  resize: none;
+}
+.dk-ch-composer textarea::placeholder {
+  color: var(--ar-faint);
+}
+.dk-ch-composer__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-ch-composer__hint {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.dk-ch-composer:focus-within .dk-ch-composer__hint {
+  opacity: 1;
+}
+.dk-ch-composer .dk-send {
+  margin-left: auto;
+}
+
+/* ---------- Chats: threads (22.12.), as in Slack. A message's replies stay out of the stream: under it a
+   summary row opens them in a panel beside the chat, with its own composer ---------- */
+.dk-ch[data-thread] {
+  grid-template-columns: var(--v2s-w, 260px) minmax(0, 1fr) minmax(300px, 380px);
+}
+.dk-ch-thread {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--v2-line);
+  background: var(--dk-ch-bg);
+}
+[data-theme="dark"] .dk-ch-thread {
+  --dk-ch-bg: #142436;
+}
+.dk-ch-thread__head .dk-ch-head__meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-thread__scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--dk-space-2) 0 var(--dk-space-3);
+}
+/* "4 replies": a line with the count at its start */
+.dk-ch-thread__count {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-3);
+  margin: var(--dk-space-2) 0;
+  padding: 0 var(--dk-space-5);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-thread__count::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--v2-line);
+}
+/* The message whose thread is open keeps a soft fill, as in Slack */
+.dk-ch-msg {
+  position: relative;
+}
+.dk-ch-msg[data-active] {
+  background: color-mix(in srgb, var(--ar-blue) 10%, transparent);
+}
+/* Hover tools: a small floating bar at the message's top right */
+.dk-ch-msg__tools {
+  position: absolute;
+  z-index: 2;
+  top: calc(-1 * var(--dk-space-4));
+  right: var(--dk-space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+  padding: var(--dk-space-1);
+  border-radius: var(--dk-radius-md);
+  background: var(--dk-ch-bg);
+  /* A floating layer, so it keeps the (light) popover shadow */
+  box-shadow: var(--aui-shadow-popover);
+  opacity: 0;
+  pointer-events: none;
+}
+.dk-ch-msg:is(:hover, :focus-within) .dk-ch-msg__tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dk-ch-msg__tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  /* The app's button padding would push an emoji off centre in a 28px square */
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-ch-msg__tool:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+/* The thread's summary under a message: who replied, how many, when last; a frame and arrow on hover */
+.dk-ch-replies {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  width: 100%;
+  max-width: 480px;
+  height: 32px;
+  margin: var(--dk-space-1) 0 0 calc(-1 * var(--dk-space-1-5));
+  padding: 0 var(--dk-space-2) 0 var(--dk-space-1-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-replies:hover,
+.dk-ch-replies[aria-expanded="true"] {
+  background: var(--dk-ch-bg);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dk-ch-replies__faces {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--dk-space-1);
+}
+.dk-ch-replies__faces > img,
+.dk-ch-replies__logo {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--dk-radius-sm);
+}
+.dk-ch-replies__faces > img {
+  object-fit: cover;
+}
+.dk-ch-replies__logo {
+  display: grid;
+  place-items: center;
+  background: var(--v2-fill);
+}
+.dk-ch-replies__count {
+  flex-shrink: 0;
+  color: var(--ar-blue);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-ch-replies__last {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-replies__go {
+  flex-shrink: 0;
+  margin-left: auto;
+  opacity: 0;
+}
+.dk-ch-replies:hover .dk-ch-replies__go {
+  opacity: 1;
+}
+/* Narrow windows: the thread covers the chat */
+@media (max-width: 1100px) {
+  .dk-ch[data-thread] {
+    grid-template-columns: var(--v2s-w, 260px) minmax(0, 1fr);
+  }
+  .dk-ch[data-thread] .dk-ch-detail {
+    display: none;
+  }
+}
+
+/* Dropdowns and popovers: a lighter shadow than affectUI's (Florian, 22.12.) – a hairline edge and a short,
+   soft drop, in both themes. Every menu in the prototype reads --aui-shadow-popover */
+html:root {
+  --aui-shadow-popover: 0 0 0 0.5px rgba(29, 79, 122, 0.12), 0 4px 12px -4px rgba(29, 79, 122, 0.12);
+}
+html:root[data-theme="dark"],
+html:root[data-theme="dark"] .ui-as {
+  --aui-shadow-popover: 0 0 0 0.5px rgba(116, 184, 226, 0.2), 0 4px 12px -4px rgba(0, 0, 0, 0.32);
+}
+
+/* Chats: the hover bar's parts, reactions and "Saved for later" (22.12., after Slack) */
+.dk-ch-msg__tool--emoji {
+  font-size: var(--dk-text-md);
+  line-height: 1;
+}
+.dk-ch-msg__tool[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  color: var(--ar-blue);
+}
+.dk-ch-msg__toolsep {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--dk-space-1);
+  background: var(--v2-line);
+}
+/* Hovering a message fills the whole row, a step stronger on the chat's lighter surface */
+.dk-ch-msg:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--ar-ink) 5%, transparent);
+}
+.dk-ch-reacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1);
+  margin-top: var(--dk-space-1-5);
+}
+.dk-ch-react {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  height: 24px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-full);
+  background: color-mix(in srgb, var(--ar-blue) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 45%, transparent);
+  color: var(--ar-blue);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ch-react > span {
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-msg[data-saved],
+.dk-ch-msg[data-saved]:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--v2-amber) 8%, transparent);
+}
+/* The label sits over the message, its text in line with the name and the icon just left of it */
+.dk-ch-msg__saved {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  margin-left: calc(-12px - var(--dk-space-1-5));
+  color: var(--v2-amber);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+}
+
+/* Chats: header tabs, in-chat search, details dialog, a team's Sessions tab (22.12., after Slack) */
+.dk-ch-members:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ch-tabs {
+  display: flex;
+  gap: var(--dk-space-4);
+}
+.dk-ch-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ch-tab:hover,
+.dk-ch-tab[aria-selected="true"] {
+  color: var(--ar-ink);
+}
+.dk-ch-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--ar-blue);
+}
+.dk-ch-tab__count {
+  color: var(--ar-faint);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.dk-ch-find {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  height: 40px;
+  padding: 0 var(--dk-space-3) 0 var(--dk-space-5);
+  border-bottom: 1px solid var(--v2-line);
+  color: var(--ar-faint);
+}
+.dk-ch-find input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-find__count {
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dk-ch-find__none {
+  margin: var(--dk-space-6) var(--dk-space-5);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  text-align: center;
+}
+.dk-ch-detail:has(> .dk-ch-sessions) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.dk-ch-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 64px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-lg);
+  background: var(--dk-ch-bg, var(--aui-surface));
+  box-shadow: var(--aui-shadow-popover);
+  color: var(--ar-ink);
+  overflow: hidden;
+}
+[data-theme="dark"] .dk-ch-dialog {
+  --dk-ch-bg: #142436;
+}
+.dk-ch-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.dk-ch-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-4) var(--dk-space-4) var(--dk-space-2) var(--dk-space-5);
+}
+.dk-ch-dialog__head h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--dk-text-lg);
+  font-weight: 500;
+}
+.dk-ch-dialog__head h2 > svg {
+  color: var(--ar-muted);
+}
+.dk-ch-dialog__head h2 > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-dialog__tabs {
+  padding: 0 var(--dk-space-5);
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-dialog__body {
+  padding: var(--dk-space-4) var(--dk-space-5) var(--dk-space-5);
+  overflow: auto;
+}
+.dk-ch-card {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--dk-radius-lg);
+  background: color-mix(in srgb, var(--ar-ink) 4%, transparent);
+  list-style: none;
+}
+.dk-ch-card > * + * {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-ch-card__row {
+  display: grid;
+  gap: var(--dk-space-1);
+  padding: var(--dk-space-3) var(--dk-space-4);
+}
+.dk-ch-card__label {
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-ch-card__value {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-width: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-card__mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--dk-text-xs);
+  overflow-wrap: anywhere;
+}
+.dk-ch-card__link {
+  justify-self: start;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-blue);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-ch-card__link:hover {
+  text-decoration: underline;
+}
+.dk-ch-people__row {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2-5);
+  width: 100%;
+  padding: var(--dk-space-2-5) var(--dk-space-4);
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-people__row:hover {
+  background: var(--v2-hover);
+}
+li:first-child > .dk-ch-people__row {
+  border-radius: var(--dk-radius-lg) var(--dk-radius-lg) 0 0;
+}
+li:last-child > .dk-ch-people__row {
+  border-radius: 0 0 var(--dk-radius-lg) var(--dk-radius-lg);
+}
+.dk-ch-people__name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-people__role {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-people__state {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-sessions {
+  padding: var(--dk-space-4) var(--dk-space-5);
+}
+.dk-ch-work {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dk-space-3);
+  padding: var(--dk-space-3) var(--dk-space-4);
+}
+.dk-ch-work > .dk-ch-face {
+  margin-top: 2px;
+}
+.dk-ch-work__main {
+  display: grid;
+  flex: 1;
+  gap: var(--dk-space-0-5);
+  min-width: 0;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-work__top {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-ch-work__top > .dk-ch-people__state {
+  margin-left: 0;
+}
+.dk-ch-work__doing {
+  color: var(--ar-muted);
+}
+.dk-ch-work__where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-2);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-work__actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--dk-space-1);
+}
+.dk-ch-find input,
+.dk-ch-find input:focus,
+.dk-ch-find input:focus-visible {
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  appearance: none;
+}
+.dk-ch-work__where .dk-ch-card__mono {
+  overflow-wrap: normal;
+}
+.dk-ch-work__where {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.dk-ch-work__where > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-work__where > :first-child {
+  flex-shrink: 0;
+}
+
+/* Chats: the search window, as Slack's – it floats over the top of the chat (22.12.) */
+.dk-ch-detail {
+  position: relative;
+}
+.dk-ch-search {
+  position: absolute;
+  z-index: 5;
+  top: var(--dk-space-2);
+  right: var(--dk-space-3);
+  left: var(--dk-space-3);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-height: min(520px, calc(100% - 2 * var(--dk-space-2)));
+  border-radius: var(--dk-radius-lg);
+  background: var(--dk-ch-bg);
+  box-shadow: var(--aui-shadow-popover);
+  overflow: hidden;
+}
+[data-theme="dark"] .dk-ch-search {
+  background: #1a2d42;
+}
+.dk-ch-search__field {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  height: 48px;
+  padding: 0 var(--dk-space-3) 0 var(--dk-space-4);
+  color: var(--ar-faint);
+}
+.dk-ch-search__scope {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  padding: var(--dk-space-0-5) var(--dk-space-1-5);
+  border-radius: var(--dk-radius-sm);
+  background: color-mix(in srgb, var(--ar-blue) 18%, transparent);
+  color: var(--ar-blue);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-search__field input,
+.dk-ch-search__field input:focus,
+.dk-ch-search__field input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  appearance: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-md);
+}
+.dk-ch-search__clear {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-ch-search__clear:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ch-search__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1-5);
+  padding: 0 var(--dk-space-4) var(--dk-space-3);
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-search__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 28px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-ch-search__chip:hover {
+  background: var(--v2-hover);
+}
+.dk-ch-search__chip[aria-pressed="true"] {
+  background: var(--ar-blue);
+  box-shadow: none;
+  color: var(--aui-on-primary, #08111a);
+  font-weight: 500;
+}
+.dk-ch-search__results {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  padding: var(--dk-space-1-5) 0;
+  overflow: auto;
+}
+.dk-ch-search__hint {
+  margin: 0;
+  padding: var(--dk-space-4);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-search__hit {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: var(--dk-space-2-5);
+  padding: var(--dk-space-2) var(--dk-space-4);
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-search__hit[aria-selected="true"] {
+  background: var(--v2-hover);
+}
+.dk-ch-search__body {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  min-width: 0;
+}
+.dk-ch-search__who {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-search__name {
+  font-weight: 500;
+}
+.dk-ch-search__when,
+.dk-ch-search__where {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-search__where {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-search__text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.dk-ch-search__text mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--v2-amber) 32%, transparent);
+  color: var(--ar-ink);
+}
+.dk-ch-search__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-4);
+  height: 40px;
+  padding: 0 var(--dk-space-4);
+  border-top: 1px solid var(--v2-line);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-search__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+}
+.dk-ch-search__keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--dk-space-1);
+  border-radius: var(--dk-radius-sm);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-search__count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* A search hit you jumped to flashes, then fades */
+.dk-ch-msg[data-flash] {
+  animation: dk-ch-flash 1.6s ease-out;
+}
+@keyframes dk-ch-flash {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--v2-amber) 18%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-ch-msg[data-flash] {
+    animation: none;
+    background: color-mix(in srgb, var(--v2-amber) 18%, transparent);
+  }
+}
+.dk-ch-search__results {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-ch-search__hit {
+  min-width: 0;
+  white-space: normal;
+}
+
+/* Search window, brought in line with the rest of the app (22.12.): the menus' surface, 13px text like the
+   other search fields, chips like .dk-chip (stroke, muted; picked = fill and ink, no blue block),
+   shortcut keys like the main search's kbd, small radii like the other 28px controls */
+.dk-ch-search {
+  background: var(--aui-overlay, var(--dk-ch-bg));
+}
+[data-theme="dark"] .dk-ch-search {
+  background: var(--aui-overlay, #132234);
+}
+.dk-ch-search__field {
+  height: 44px;
+}
+.dk-ch-search__field input,
+.dk-ch-search__field input:focus,
+.dk-ch-search__field input:focus-visible {
+  margin: 0 !important;
+  padding: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-search__scope {
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  background: color-mix(in srgb, var(--ar-blue) 14%, transparent);
+  font-size: var(--dk-text-sm);
+  line-height: 22px;
+}
+.dk-ch-search__clear {
+  border-radius: var(--dk-radius-sm);
+}
+.dk-ch-search__chip {
+  height: 28px !important;
+  min-height: 0 !important;
+  border-radius: var(--dk-radius-sm);
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+.dk-ch-search__chip:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ch-search__chip[aria-pressed="true"] {
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 18%, transparent);
+  color: var(--ar-ink);
+  font-weight: 400;
+}
+.dk-ch-search__hint {
+  padding: var(--dk-space-3) var(--dk-space-4);
+}
+.dk-ch-search__foot {
+  height: 36px;
+  gap: var(--dk-space-3);
+}
+.dk-ch-search__keys kbd {
+  display: inline-block;
+  min-width: 0;
+  height: auto;
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-faint);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  line-height: 18px;
+}
+
+/* Chats: a team's Artifacts tab, after Slack's "Files and links" (22.12.) */
+.dk-ch-detail:has(> .dk-ch-arts) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.dk-ch-arts {
+  display: grid;
+  align-content: start;
+  gap: var(--dk-space-3);
+  padding: var(--dk-space-4) var(--dk-space-5) var(--dk-space-5);
+}
+.dk-ch-arts__search {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  height: 32px;
+  padding: 0 var(--dk-space-1) 0 var(--dk-space-2-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+  color: var(--ar-faint);
+}
+.dk-ch-arts__search:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 60%, transparent);
+}
+.dk-ch-arts__search input,
+.dk-ch-arts__search input:is(:focus, :focus-visible) {
+  flex: 1;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-arts__bar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dk-space-2);
+}
+.dk-ch-arts__chips {
+  flex: 1;
+  padding: 0;
+  border: 0;
+}
+.dk-ch-arts__section {
+  display: grid;
+  gap: var(--dk-space-2);
+}
+.dk-ch-arts__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dk-ch-arts__head h3 {
+  margin: 0;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-ch-arts__shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--dk-space-2);
+}
+.dk-ch-shot {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  min-width: 0;
+  padding: 0 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* A stand-in for the screenshot: a small window with a few bars */
+.dk-ch-shot__img {
+  display: grid;
+  align-content: start;
+  gap: var(--dk-space-1-5);
+  aspect-ratio: 16 / 10;
+  margin-bottom: var(--dk-space-1);
+  padding: var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+  background: color-mix(in srgb, var(--ar-ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dk-ch-shot__img > span {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ar-ink) 14%, transparent);
+}
+.dk-ch-shot__img > span:nth-child(1) {
+  width: 45%;
+  background: color-mix(in srgb, var(--ar-blue) 45%, transparent);
+}
+.dk-ch-shot__img > span:nth-child(2) {
+  width: 80%;
+}
+.dk-ch-shot__img > span:nth-child(3) {
+  width: 62%;
+}
+.dk-ch-shot:hover .dk-ch-shot__img {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 24%, transparent);
+}
+.dk-ch-shot__title {
+  overflow: hidden;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-shot__meta {
+  overflow: hidden;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-3);
+  min-width: 0;
+  padding: var(--dk-space-2-5) var(--dk-space-4);
+}
+.dk-ch-art:hover {
+  background: var(--v2-hover);
+}
+.dk-ch-arts__list > li:first-child {
+  border-radius: var(--dk-radius-lg) var(--dk-radius-lg) 0 0;
+}
+.dk-ch-arts__list > li:last-child {
+  border-radius: 0 0 var(--dk-radius-lg) var(--dk-radius-lg);
+}
+.dk-ch-arts__list > li:only-child {
+  border-radius: var(--dk-radius-lg);
+}
+.dk-ch-art__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dk-radius-md);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-muted);
+}
+.dk-ch-art__icon[data-state="open"] {
+  background: color-mix(in srgb, var(--v2-green) 16%, transparent);
+  color: var(--v2-green);
+}
+.dk-ch-art__icon[data-state="merged"] {
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  color: var(--ar-blue);
+}
+.dk-ch-art__main {
+  display: grid;
+  flex: 1;
+  gap: var(--dk-space-0-5);
+  min-width: 0;
+}
+.dk-ch-art__title {
+  overflow: hidden;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-art__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-art__detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-art__state {
+  flex-shrink: 0;
+  color: var(--ar-muted);
+  font-weight: 500;
+}
+.dk-ch-art__state[data-state="open"] {
+  color: var(--v2-green);
+}
+.dk-ch-art__state[data-state="merged"] {
+  color: var(--ar-blue);
+}
+.dk-ch-art__diff {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--dk-space-1);
+  font-variant-numeric: tabular-nums;
+}
+.dk-ch-art__diff .is-add {
+  color: var(--v2-green);
+}
+.dk-ch-art__diff .is-del {
+  color: var(--status-danger);
+}
+.dk-ch-art__by {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  max-width: 40%;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  white-space: nowrap;
+}
+.dk-ch-art__face {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+/* Actions on hover, over the time, as on a message */
+.dk-ch-art__tools {
+  position: absolute;
+  top: 50%;
+  right: var(--dk-space-3);
+  display: none;
+  gap: var(--dk-space-0-5);
+  padding: var(--dk-space-0-5);
+  border-radius: var(--dk-radius-md);
+  background: var(--aui-overlay, var(--dk-ch-bg));
+  box-shadow: var(--aui-shadow-popover);
+  transform: translateY(-50%);
+}
+.dk-ch-art:is(:hover, :focus-within) .dk-ch-art__tools {
+  display: flex;
+}
+/* The app's global button style centres and pads; a screenshot tile is a plain column */
+.dk-ch-shot {
+  justify-items: stretch;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 0 var(--dk-space-2) !important;
+}
+.dk-ch-shot > * {
+  justify-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
+}
+.dk-ch-shot {
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+}
+
+/* Chats: the image card's hover as a lighter fill (22.12.) */
+.dk-ch-shot__img {
+  box-shadow: none;
+  transition: background-color 120ms ease;
+}
+.dk-ch-shot:hover .dk-ch-shot__img,
+.dk-ch-shot:focus-visible .dk-ch-shot__img {
+  background: color-mix(in srgb, var(--ar-ink) 11%, transparent);
+  box-shadow: none;
+}
+
+/* Chats: every name in one colour and weight (Florian, 22.12.: no levels for unread, working, ended); what's
+   new shows as the badge, the state as an icon or tag at the right end */
+.dk-ch-item,
+.dk-ch-item[data-unread] {
+  color: var(--ar-ink);
+  font-weight: 400;
+}
+.dk-ch-item[aria-current="true"] {
+  font-weight: 500;
+}
+.dk-ch-presence.is-active {
+  background: var(--v2-green);
+}
+
+/* Chats (22.12.): the name row sits closer to the tabs, and the composer stands off the chat with a lighter
+   fill in dark mode (light mode keeps its white box on the white chat, with its stroke) */
+.dk-ch-head[data-tabs] .dk-ch-head__row {
+  height: 40px;
+  padding-top: var(--dk-space-1);
+}
+[data-theme="dark"] .dk-ch-composer {
+  background: color-mix(in srgb, var(--ar-ink) 6%, var(--dk-ch-bg));
+}
+
+/* The message actions name themselves on hover, as Slack's do: a small dark label over the button, quickly
+   and without the native title's delay (22.12.) */
+.dk-ch-msg__tool {
+  position: relative;
+}
+.dk-ch-msg__tool[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  /* Under the button: the bar sits at a message's top edge, where a label above would be cut off by the
+     chat's scroll edge on the first message */
+  top: calc(100% + var(--dk-space-1-5));
+  left: 50%;
+  z-index: 20;
+  padding: var(--dk-space-1) var(--dk-space-2);
+  border-radius: var(--dk-radius-sm);
+  background: #0b1520;
+  color: #fff;
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 80ms ease;
+}
+[data-theme="dark"] .dk-ch-msg__tool[data-tip]::after {
+  background: #e8eef5;
+  color: #0b1520;
+}
+.dk-ch-msg__tool[data-tip]:is(:hover, :focus-visible)::after {
+  opacity: 1;
+  transition-delay: 150ms;
+}
+/* The last button sits near the chat's right edge: its label ends with the button instead of centring */
+.dk-ch-msg__tool[data-tip]:last-child::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+/* Chats: forward a message, after Slack's "Forward this message" (22.12.): who it goes to (people, agents,
+   teams) as chips with a list under the field, a note, the original as a card, Copy link and Forward */
+.dk-ch-fwd {
+  width: min(560px, calc(100vw - 32px));
+}
+.dk-ch-fwd[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.dk-ch-fwd__body {
+  display: grid;
+  align-content: start;
+  gap: var(--dk-space-3);
+  padding-top: var(--dk-space-2);
+}
+.dk-ch-fwd__to {
+  position: relative;
+}
+.dk-ch-fwd__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-height: 40px;
+  padding: var(--dk-space-1-5) var(--dk-space-2-5);
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  cursor: text;
+}
+.dk-ch-fwd__field:focus-within {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+}
+.dk-ch-fwd__field input,
+.dk-ch-fwd__field input:is(:focus, :focus-visible) {
+  flex: 1;
+  min-width: 120px;
+  height: 26px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-fwd__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 26px;
+  padding: 0 var(--dk-space-0-5) 0 var(--dk-space-1);
+  border-radius: var(--dk-radius-sm);
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-ch-fwd__chip button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-xs);
+  background: none;
+  color: var(--ar-muted);
+  cursor: pointer;
+}
+.dk-ch-fwd__chip button:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ch-fwd__face {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--dk-radius-xs);
+  object-fit: cover;
+}
+.dk-ch-fwd__logo {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+.dk-ch-fwd__hash {
+  flex-shrink: 0;
+  width: 18px;
+  color: var(--ar-muted);
+}
+/* The list lies over the note and the card, as in Slack */
+.dk-ch-fwd__list {
+  position: absolute;
+  top: calc(100% + var(--dk-space-1));
+  right: 0;
+  left: 0;
+  z-index: 5;
+  max-height: 264px;
+  margin: 0;
+  padding: var(--dk-space-1);
+  overflow: auto;
+  border-radius: var(--dk-radius-md);
+  background: var(--aui-overlay, var(--aui-surface, #fff));
+  box-shadow: var(--aui-shadow-popover);
+  list-style: none;
+}
+.dk-ch-fwd__opt {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  height: 36px;
+  padding: 0 var(--dk-space-2);
+  border-radius: var(--dk-radius-sm);
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-ch-fwd__opt[aria-selected="true"] {
+  background: var(--v2-hover);
+}
+.dk-ch-fwd__name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-fwd__sub {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-fwd__opt kbd {
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-faint);
+  font: inherit;
+  font-size: var(--dk-text-xs);
+  line-height: 18px;
+}
+.dk-ch-fwd__none {
+  margin: var(--dk-space-2) 0 0;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-fwd__note {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: var(--dk-space-2-5) var(--dk-space-3);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  resize: vertical;
+}
+.dk-ch-fwd__note:focus {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--ar-blue) 16%, transparent);
+}
+.dk-ch-fwd__note::placeholder {
+  color: var(--ar-faint);
+}
+/* The original, as a card: who and when, where it was posted, the text. Also the card in the chat */
+.dk-ch-fwd__orig,
+.dk-ch-fwdcard {
+  display: grid;
+  gap: var(--dk-space-1);
+  padding: var(--dk-space-3) var(--dk-space-3-5);
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+.dk-ch-fwdcard {
+  max-width: 560px;
+  margin-top: var(--dk-space-1);
+  border-left: 3px solid var(--v2-line);
+  border-radius: 0 var(--dk-radius-md) var(--dk-radius-md) 0;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--ar-ink) 4%, transparent);
+}
+.dk-ch-fwd__who {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+}
+.dk-ch-fwd__by {
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-ch-fwd__when,
+.dk-ch-fwd__where {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-fwd__orig p,
+.dk-ch-fwdcard p {
+  margin: 0;
+  font-size: var(--dk-text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dk-ch-fwd__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-3) var(--dk-space-5);
+  border-top: 1px solid var(--v2-line);
+}
+.dk-ch-fwd__ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 32px;
+  padding: 0 var(--dk-space-3);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.dk-ch-fwd__ghost:hover {
+  background: var(--v2-hover);
+}
+/* After forwarding: a short note at the bottom, with a way to the chat it went to */
+.dk-ch-toast {
+  position: fixed;
+  bottom: var(--dk-space-6);
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  max-width: min(480px, calc(100vw - 32px));
+  padding: var(--dk-space-2) var(--dk-space-2) var(--dk-space-2) var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+  background: var(--aui-overlay, var(--aui-surface, #fff));
+  box-shadow: var(--aui-shadow-popover);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  transform: translateX(-50%);
+}
+.dk-ch-toast > svg {
+  flex-shrink: 0;
+  color: var(--v2-green);
+}
+.dk-ch-toast > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-toast > button {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* The recipient list hangs over the window's lower part, so nothing in the window may clip it; a long
+   original scrolls in its own card instead */
+.dk-ch-fwd,
+.dk-ch-fwd .dk-ch-fwd__body {
+  overflow: visible;
+}
+.dk-ch-fwd__orig p {
+  max-height: 168px;
+  overflow: auto;
+}
+
+/* Chat header (22.12.): when space is short the name stays whole and the quiet team name beside it gives
+   way first, ending in "…" (it was the other way round: "sett…" next to the full "Settings search") */
+.dk-ch-head__name {
+  /* Whole, up to most of the row; only a very long name ends in "…" */
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.dk-ch-head__row > .dk-ch-head__meta {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Thread header (22.12.): one row like the chat's – "Thread", where, close – centred; beside a team's chat
+   it is as tall as that header (name row and tabs), so the two bottom lines meet */
+.dk-ch-thread__head .dk-ch-head__row {
+  height: 52px;
+}
+.dk-ch-thread__head[data-tall] {
+  align-content: center;
+  /* name row 40 + tabs 36 + the bottom line */
+  min-height: calc(40px + 36px + 1px);
+}
+/* The search window takes the composer's fill, so the chat's two input surfaces match */
+[data-theme="dark"] .dk-ch-search {
+  background: color-mix(in srgb, var(--ar-ink) 6%, var(--dk-ch-bg));
+}
+
+/* Unread: a blue dot, the same shape as the amber "waits for you" dot, instead of a count (Florian, 22.12.:
+   one consistent marker; the count is in the tooltip) */
+.dk-ch-unreaddot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ar-blue);
+}
+
+/* The thread's width: drag its left edge, as the column's right one (22.12.). The handle sits on that edge,
+   inside the thread, and grows the thread to the left */
+.dk-ch[data-thread] {
+  /* The thread takes its width while the window has room; when it hasn't, it gives way down to 300px and the
+     chat keeps at least 320px, so nothing runs past the window */
+  grid-template-columns: var(--v2s-w, 260px) minmax(320px, 1fr) minmax(300px, var(--dk-ch-thread-w, 360px));
+}
+.dk-ch-thread {
+  position: relative;
+}
+.dk-ch-thread > .v2s-resizer {
+  left: -7px;
+}
+.dk-ch-thread:has(> .v2s-resizer[data-dragging]) {
+  user-select: none;
+}
+/* Narrow windows: the thread still covers the chat, so there is no edge to drag */
+@media (max-width: 1100px) {
+  .dk-ch[data-thread] {
+    grid-template-columns: var(--v2s-w, 260px) minmax(0, 1fr);
+  }
+  .dk-ch-thread > .v2s-resizer {
+    display: none;
+  }
+}
+
+/* Chats: people (22.12.) – the People section between Teams and Agents, a direct chat with a person, and a
+   team's members as people and agents */
+.dk-ch-item__face {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--dk-radius-xs);
+  object-fit: cover;
+}
+.dk-ch-item__tag {
+  flex-shrink: 0;
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  line-height: 18px;
+}
+.dk-ch-members__faces > img {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--dk-radius-sm);
+  box-shadow: 0 0 0 2px var(--dk-ch-bg);
+  object-fit: cover;
+}
+.dk-ch-members__faces > * + * {
+  margin-left: -5px;
+}
+/* A person's chat header is not a button (no details yet) */
+.dk-ch-head__name--static {
+  cursor: default;
+}
+.dk-ch-head__name--static:hover {
+  background: none;
+}
+.dk-ch-people__head {
+  margin: 0 0 var(--dk-space-2);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+}
+.dk-ch-people + .dk-ch-people__head {
+  margin-top: var(--dk-space-4);
+}
+.dk-ch-people__face {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--dk-radius-xs);
+  object-fit: cover;
+}
+.dk-ch-people__row:disabled {
+  cursor: default;
+}
+.dk-ch-people__row:disabled:hover {
+  background: none;
+}
+/* The start of a direct chat, as Slack's: big face, name, one line on how you know each other */
+.dk-ch-dmstart {
+  display: grid;
+  justify-items: start;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-6) var(--dk-space-5) var(--dk-space-4);
+}
+.dk-ch-dmstart img {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--dk-radius-lg);
+  object-fit: cover;
+}
+.dk-ch-dmstart h3 {
+  margin: var(--dk-space-1) 0 0;
+  font-size: var(--dk-text-lg);
+  font-weight: 500;
+}
+.dk-ch-dmstart p {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-dmstart .dk-ch-card__link {
+  font-size: inherit;
+}
+.dk-ch-detail:has(> .dk-ch-scroll):not(:has(> .dk-ch-tabs)) .dk-ch-stream:has(> .dk-ch-dmstart) {
+  align-content: end;
+}
+.dk-ch-people__row {
+  justify-content: flex-start;
+  text-align: left;
+}
+/* You, in your own team's list: not a link, but not greyed out either */
+.dk-ch-people__row:disabled {
+  opacity: 1;
+}
+
+/* Chats: the composer's tools (22.12.), as Slack's – attach, formatting, emoji, @-mention in the bar; the
+   formatting row over the text when it's on; files as chips; @-suggestions over the box */
+.dk-ch-composer {
+  position: relative;
+}
+.dk-ch-composer__bar {
+  gap: var(--dk-space-0-5);
+  margin-left: calc(-1 * var(--dk-space-1-5));
+}
+.dk-ch-composer__bar .dk-ch-msg__tool,
+.dk-ch-composer__formats .dk-ch-msg__tool {
+  width: 28px;
+  height: 28px;
+  color: var(--ar-muted);
+}
+.dk-ch-composer__bar .dk-ch-msg__tool[aria-pressed="true"],
+.dk-ch-composer__bar .dk-ch-msg__tool[aria-expanded="true"] {
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+}
+.dk-ch-composer__plus {
+  border-radius: var(--dk-radius-full) !important;
+  background: var(--v2-fill) !important;
+}
+.dk-ch-composer__hint {
+  margin-left: var(--dk-space-2);
+}
+/* The tooltips of the bar open upward: the composer sits at the bottom */
+.dk-ch-composer .dk-ch-msg__tool[data-tip]::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.dk-ch-composer__formats {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-0-5);
+  margin: 0 0 var(--dk-space-1) calc(-1 * var(--dk-space-1-5));
+  padding-bottom: var(--dk-space-1-5);
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-composer__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--dk-space-1);
+  background: var(--v2-line);
+}
+.dk-ch-composer__emoji {
+  position: relative;
+}
+.dk-ch-emoji {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  gap: var(--dk-space-0-5);
+  padding: var(--dk-space-1-5);
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line), var(--aui-shadow-popover);
+  background: var(--aui-overlay, var(--dk-ch-bg));
+}
+.dk-ch-emoji button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  font-size: 18px;
+  cursor: pointer;
+}
+.dk-ch-emoji button:hover {
+  background: var(--v2-hover);
+}
+/* @-suggestions: a list over the box, as Slack's */
+.dk-ch-mention {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: var(--dk-space-1);
+  list-style: none;
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line), var(--aui-shadow-popover);
+  background: var(--aui-overlay, var(--dk-ch-bg));
+}
+.dk-ch-mention button {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.dk-ch-mention [aria-selected="true"] button {
+  background: var(--v2-hover);
+}
+.dk-ch-mention img,
+.dk-ch-mention .o-logo {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--dk-radius-xs);
+  object-fit: cover;
+}
+.dk-ch-mention__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-mention__kind {
+  margin-left: auto;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+/* Files: chips with a thumbnail or icon, name and size */
+.dk-ch-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-2);
+  margin: 0 0 var(--dk-space-1);
+  padding: 0;
+  list-style: none;
+}
+.dk-ch-files--sent {
+  margin: var(--dk-space-1-5) 0 0;
+}
+.dk-ch-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  max-width: 260px;
+  height: 44px;
+  padding: 0 var(--dk-space-3) 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-md);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-ch-file > svg {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: var(--dk-space-2);
+  border-radius: var(--dk-radius-sm);
+  background: var(--v2-fill);
+  color: var(--ar-blue);
+}
+.dk-ch-file > img {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dk-radius-sm);
+  object-fit: cover;
+}
+.dk-ch-file__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-file__size {
+  flex-shrink: 0;
+}
+.dk-ch-file__x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px !important;
+  height: 18px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: var(--dk-radius-full) !important;
+  background: var(--ar-ink) !important;
+  color: var(--dk-ch-bg) !important;
+  cursor: pointer;
+  opacity: 0;
+}
+.dk-ch-file:hover .dk-ch-file__x,
+.dk-ch-file__x:focus-visible {
+  opacity: 1;
+}
+/* Formatted text in a message */
+.dk-ch-icode {
+  padding: 1px var(--dk-space-1);
+  border-radius: var(--dk-radius-xs);
+  background: var(--v2-fill);
+  color: var(--v2-amber, var(--ar-ink));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.dk-ch-code {
+  margin: var(--dk-space-1) 0;
+  padding: var(--dk-space-2) var(--dk-space-3);
+  border-radius: var(--dk-radius-sm);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  background: var(--v2-fill);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.dk-ch-li {
+  position: relative;
+  padding-left: var(--dk-space-5);
+}
+.dk-ch-li::before {
+  content: attr(data-mark);
+  position: absolute;
+  left: var(--dk-space-1);
+  color: var(--ar-muted);
+}
+.dk-ch-at {
+  padding: 0 2px;
+  border-radius: var(--dk-radius-xs);
+  background: color-mix(in srgb, var(--ar-blue) 16%, transparent);
+  color: var(--ar-blue);
+}
+.dk-ch-msg__text a {
+  color: var(--ar-blue);
+}
+.dk-ch-composer__hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Chats (22.12.): the green "active" dot on a face in the column is smaller, for agents and people alike */
+.dk-ch-item .dk-ch-face > .dk-ch-presence {
+  right: -2px;
+  bottom: -2px;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 1.5px var(--dk-ch-bg);
+  z-index: 1;
+}
+
+/* Chats (22.12.): one header row across the window, as Florian asked – the app menu's bar, the column's group
+   switcher and the chat's (and thread's) name row share its 40px height and the line under it; a team's tabs
+   sit under that line */
+.dk-ch-space-wrap {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 40px;
+  margin: 0;
+  padding: 0 var(--dk-space-2);
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-space-wrap > * {
+  flex: 1;
+  min-width: 0;
+}
+.dk-ch-space {
+  height: 30px;
+}
+.dk-ch-side > :nth-child(2) {
+  margin-top: var(--dk-space-2);
+}
+.dk-ch-head .dk-ch-head__row,
+.dk-ch-head[data-tabs] .dk-ch-head__row,
+.dk-ch-thread__head .dk-ch-head__row {
+  box-sizing: border-box;
+  height: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-head:not([data-tabs]) {
+  border-bottom: 0;
+}
+.dk-ch-thread__head[data-tall] {
+  min-height: 0;
+}
+/* The line runs edge to edge: the header has no side padding, its rows carry it */
+.dk-ch-head {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+.dk-ch-head > .dk-ch-head__row,
+.dk-ch-head > .dk-ch-tabs {
+  padding-left: var(--dk-space-5);
+  padding-right: var(--dk-space-5);
+}
+/* A team's tab row: as tall as the header row (39px and the line under it), on a slightly lighter fill so it
+   stands off the name row (Florian, 22.12.) */
+.dk-ch-head > .dk-ch-tabs {
+  background: color-mix(in srgb, var(--ar-ink) 3%, var(--dk-ch-bg));
+}
+.dk-ch-head > .dk-ch-tabs .dk-ch-tab {
+  height: 39px;
+}
+/* The column's search: its own 40px row level with the tabs, with a line under it (Florian, 22.12.) */
+.dk-ch-side > .dk-ib-filters {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 40px;
+  margin: 0 !important;
+  padding: 0 var(--dk-space-2) !important;
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-ch-side > .dk-ib-filters > .dk-search {
+  flex: 1;
+  min-width: 0;
+}
+.dk-ch-side > .dk-ib-filters input {
+  height: 28px;
+}
+/* Same space around the search field on all four sides: 6px in the 39px row */
+.dk-ch-side > .dk-ib-filters {
+  padding: 0 var(--dk-space-1-5) !important;
+}
+.dk-ch-side > .dk-ib-filters > .dk-search {
+  box-sizing: border-box;
+  height: 27px;
+}
+.dk-ch-side > .dk-ib-filters input {
+  height: 27px;
+}
+/* The chat's name opens its details: no arrow and no fill on hover, the name and # just fade a little */
+.dk-ch-head__name,
+.dk-ch-head__name:hover,
+.dk-ch-head__name[aria-expanded="true"] {
+  background: none !important;
+}
+.dk-ch-head__name {
+  transition: opacity 0.15s;
+}
+.dk-ch-head__name:hover {
+  opacity: 0.72;
+}
+.dk-ch-head__name--static:hover {
+  opacity: 1;
+}
+
+/* Chats with the app menu folded (22.12.): the traffic lights, the toggle, back, forward and search stay in
+   the title bar, so the group switcher starts after them, as other pages' titles do, and the column is wide
+   enough to keep the group's name readable */
+.dk-window[data-side="hidden"] .dk-ch-space-wrap {
+  padding-left: 216px; /* clears the title bar's controls, as .ui-as-bar--main does */
+}
+.dk-window[data-side="hidden"] .dk-ch {
+  grid-template-columns: max(var(--v2s-w, 260px), 380px) minmax(0, 1fr);
+}
+.dk-window[data-side="hidden"] .dk-ch[data-thread] {
+  grid-template-columns: max(var(--v2s-w, 260px), 380px) minmax(320px, 1fr) minmax(300px, var(--dk-ch-thread-w, 360px));
+}
+/* The composer's + is a true circle: the bar's tools are square (they had a 32px height from the tool style) */
+.dk-ch-composer__bar .dk-ch-msg__tool {
+  flex-shrink: 0;
+  width: 28px !important;
+  height: 28px !important;
+  min-height: 0 !important;
+}
+/* The group switcher hovers like the chat's name: no fill, it just fades a little */
+.dk-ch-space,
+.dk-ch-space:hover,
+.dk-ch-space[aria-expanded="true"] {
+  background: none !important;
+}
+.dk-ch-space {
+  transition: opacity 0.15s;
+}
+.dk-ch-space:hover,
+.dk-ch-space[aria-expanded="true"] {
+  opacity: 0.72;
+}
+/* Once the menu is open, the switcher is back to full strength, hovered or not */
+.dk-ch-space[aria-expanded="true"],
+.dk-ch-space[aria-expanded="true"]:hover {
+  opacity: 1;
+}
+
+/* An agent at work, as Slack's "is typing…" (22.12.): three soft dots and one quiet line, no state word */
+.dk-ch-typing {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+  width: 18px;
+}
+.dk-ch-typing i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+  animation: dk-ch-typing 1.2s ease-in-out infinite;
+}
+.dk-ch-typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.dk-ch-typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes dk-ch-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-ch-typing i {
+    animation: none;
+  }
+}
+.dk-ch-live[data-presence="working"] .dk-ch-live__doing {
+  color: var(--ar-faint);
+}
+/* A request card without its top line: the question leads */
+.dk-ch-wait__title {
+  margin-top: 0;
+}
+.dk-ch-wait__who {
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+/* The member stack has no stroke around it; hover keeps its fill */
+.dk-ch-members {
+  box-shadow: none !important;
+}
+
+/* Which session an agent's message came from (Khaliq, 21.12.: talk around sessions) – quiet until hovered */
+.dk-ch-msg__session {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  min-width: 0;
+  max-width: 260px;
+  margin-left: var(--dk-space-1-5);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-faint);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dk-ch-msg__session > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ch-msg__session:hover {
+  color: var(--ar-muted);
+}
+.dk-ch-msg__session:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+  border-radius: var(--dk-radius-xs);
+}
+
+/* Who started whom: an agent another agent spawned sits one step in, under its orchestrator */
+.dk-ch-work[data-depth] {
+  padding-left: calc(var(--dk-space-4) + 24px);
+}
+.dk-ch-work__by {
+  color: var(--ar-faint);
+  font-size: 12px;
+}
+
+/* The agent tree in the column: an orchestrator, and on a branch line under it the agents it started.
+   The line drops from the middle of the orchestrator's logo (row padding 10 + half the 18px logo) */
+.dk-ch-tree {
+  --dk-tree-x: 19px;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.dk-ch-tree__root {
+  position: relative;
+  min-width: 0;
+}
+/* Room for the fold arrow after a long name; the dots keep their place at the right */
+.dk-ch-tree__root > .dk-ch-item > .dk-ch-item__name {
+  margin-right: 22px;
+}
+.dk-ch-tree__over {
+  position: absolute;
+  inset: 0 24px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: var(--dk-space-2-5);
+  pointer-events: none;
+}
+.dk-ch-tree__ghost {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  min-width: 0;
+  visibility: hidden;
+  font-size: var(--dk-text-sm);
+}
+.dk-ch-tree__ghost > .dk-ch-item__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-ch-tree__toggle {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 var(--dk-space-1);
+  border: 0;
+  border-radius: var(--dk-radius-xs);
+  background: none;
+  color: var(--ar-faint);
+  font-size: 12px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.dk-ch-tree__toggle:hover {
+  color: var(--ar-ink);
+}
+.dk-ch-tree__toggle:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 1px;
+}
+/* One solid colour, mixed into the column's background, so no two strokes overlap into a darker spot */
+.dk-ch-tree__kids {
+  --dk-tree-line: color-mix(in srgb, var(--ar-ink) 16%, var(--dk-ch-bg));
+  position: relative;
+  display: grid;
+  gap: 1px;
+}
+/* The trunk: from under the orchestrator's logo down to where the last curve starts (half a row + the curve) */
+.dk-ch-tree__kids::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -7px;
+  bottom: 22px;
+  left: var(--dk-tree-x);
+  width: 1.5px;
+  background: var(--dk-tree-line);
+  pointer-events: none;
+}
+.dk-ch-tree__kid {
+  position: relative;
+  min-width: 0;
+}
+.dk-ch-tree__kid > .dk-ch-item {
+  padding-left: calc(var(--dk-tree-x) + 16px);
+}
+/* The curve off the trunk into each subagent */
+.dk-ch-tree__kid::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: calc(50% - 8px);
+  left: var(--dk-tree-x);
+  width: 11px;
+  height: 8px;
+  border-left: 1.5px solid var(--dk-tree-line);
+  border-bottom: 1.5px solid var(--dk-tree-line);
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+
+/* "Discuss": the session you write about, as a layer on top of the composer in a slightly lighter fill –
+   as WhatsApp shows the message you reply to */
+/* With a session on top, the layer and the composer read as one box; the focus ring stays on the composer */
+.dk-ch-composer-stack {
+  display: grid;
+}
+/* The composer keeps its round corners; the layer runs on behind them, so it fills the corners' outside */
+.dk-ch-composer-stack[data-ref] > .dk-ch-composer {
+  z-index: 1;
+  margin-top: 0;
+}
+.dk-ch-ref {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  margin: 0 var(--dk-space-5);
+  margin-bottom: calc(-1 * var(--dk-radius-lg));
+  padding: var(--dk-space-2) var(--dk-space-2-5) calc(var(--dk-space-2) + var(--dk-radius-lg)) var(--dk-space-3-5);
+  border: 1px solid var(--v2-line);
+  border-bottom: 0;
+  border-radius: var(--dk-radius-lg) var(--dk-radius-lg) 0 0;
+  background: color-mix(in srgb, var(--ar-ink) 5%, var(--dk-ch-bg));
+}
+.dk-ch-ref > .dk-ch-quote__inner {
+  flex: 1;
+}
+.dk-ch-quote__inner {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-left: var(--dk-space-2-5);
+  border-left: 2px solid var(--ar-blue);
+  text-align: left;
+}
+.dk-ch-quote__who {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-width: 0;
+  color: var(--ar-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.dk-ch-quote__who > :first-child {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.dk-ch-quote__kind {
+  color: var(--ar-faint);
+  font-weight: 400;
+}
+.dk-ch-quote__title {
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* In the chat: the sent message's reference, a quiet card that opens the session */
+.dk-ch-quote {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-3);
+  width: fit-content;
+  max-width: min(100%, 420px);
+  margin: var(--dk-space-1) 0 var(--dk-space-1-5);
+  padding: var(--dk-space-2) var(--dk-space-3) var(--dk-space-2) var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: color-mix(in srgb, var(--ar-ink) 5%, var(--dk-ch-bg));
+  color: var(--ar-faint);
+  font: inherit;
+  cursor: pointer;
+}
+.dk-ch-quote:hover:not(:disabled) {
+  background: var(--v2-hover);
+}
+.dk-ch-quote:hover:not(:disabled) > svg {
+  color: var(--ar-ink);
+}
+.dk-ch-quote:disabled {
+  cursor: default;
+}
+.dk-ch-quote:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+[data-theme="dark"] .dk-ch-ref {
+  background: color-mix(in srgb, var(--ar-ink) 10%, var(--dk-ch-bg));
+}
+
+/* The Sessions tab, reduced to what matters (22.12.): name, state, and one line of what it does – centred,
+   on one line each; repo, branch and who started it are on the session's page */
+.dk-ch-work {
+  align-items: center;
+}
+.dk-ch-work > .dk-ch-face {
+  margin-top: 0;
+}
+.dk-ch-work__doing {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dk-ch-work[data-depth] {
+  padding-left: calc(var(--dk-space-4) + 20px);
+}
+
+/* Session row actions sit at the right edge; Discuss is a button with a light fill */
+.dk-ch-work__actions {
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.dk-ch-work__actions > .dk-ch-head__open.dk-ch-work__discuss {
+  height: 28px;
+  padding: 0 var(--dk-space-2-5);
+  border-radius: var(--dk-radius-sm);
+  background: color-mix(in srgb, var(--ar-ink) 7%, transparent);
+  color: var(--ar-ink);
+}
+.dk-ch-work__actions > .dk-ch-head__open.dk-ch-work__discuss:hover {
+  background: color-mix(in srgb, var(--ar-ink) 12%, transparent);
+}
+/* No session to open: faded, not clickable, no hand cursor */
+.dk-ch-work__actions > .dk-ch-head__open:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The Orchestrator in a session: sticks to the top of the pane, so it opens where you are in the transcript.
+   SessionView folds it in and out (22.12.) */
+.dk-session__askwrap {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex: none;
+  max-width: 760px;
+  width: 100%;
+  /* Air above the field while it sticks, taken from the chat's own top padding */
+  margin: calc(var(--dk-space-3) * -1) auto 0;
+}
+.dk-session__askwrap[hidden] {
+  display: none;
+}
+/* The pane keeps its place itself while the ask line folds (SessionView) */
+.ui-as-main:has(.dk-session__askwrap) {
+  overflow-anchor: none;
+}
+.dk-session__askwrap > .dk-session__ask {
+  width: auto;
+  max-width: none;
+  /* Wider than the field by its focus ring, so its backdrop reaches under the ring */
+  margin: 0 calc(var(--dk-space-2) * -1);
+  padding: var(--dk-space-3) var(--dk-space-2) var(--dk-space-6);
+  /* Covers the transcript that scrolls under it, fading out at the bottom edge */
+  background: linear-gradient(to bottom, var(--panel) calc(100% - var(--dk-space-4)), transparent);
+  will-change: translate, opacity;
+}
+.dk-session__askwrap > .dk-session__ask > .dk-inask {
+  margin: 0;
+}
+
+/* The label an icon-only control shows on hover or focus (IconTips): the same small dark label as the chat's
+   message actions, above the control – or under it near the window's top */
+.dk-tip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #0b1520;
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: dk-tip-in 100ms ease;
+}
+.dk-tip[data-below] {
+  transform: translate(-50%, 0);
+}
+[data-theme="dark"] .dk-tip {
+  background: #e8eef5;
+  color: #0b1520;
+}
+@keyframes dk-tip-in {
+  from {
+    opacity: 0;
+  }
 }

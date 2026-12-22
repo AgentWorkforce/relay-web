@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { desktopDemo } from "../demo";
 import { DEMO_CLOCK, DEMO_REQUESTS } from "./demos/approvals-data";
+import { DATA_MODE } from "./model";
 
 /** One thing the agent wants to do, in words instead of the raw request JSON */
 export type RequestAction = { verb: string; target: string; note?: string; raw: Record<string, string> };
@@ -47,7 +48,7 @@ export type QuestionRequest = Base & { kind: "question"; question: string; optio
 export type InboxRequest = ApprovalRequest | QuestionRequest;
 
 // Demo mode (Demo 1): the demo's requests instead, and nothing decided earlier
-export const REQUESTS: InboxRequest[] = desktopDemo() ? [...DEMO_REQUESTS] : [
+const SAMPLE_REQUESTS: InboxRequest[] = [
   {
     id: "edge-staging",
     kind: "approval",
@@ -149,6 +150,8 @@ export const REQUESTS: InboxRequest[] = desktopDemo() ? [...DEMO_REQUESTS] : [
     requestId: "apq_91d04c2b7a6e35f8b0c1d2e3f4a5b6c7",
   },
 ];
+// The data switch (Empty, One) applies to the Inbox too: nothing waiting, or a single request
+export const REQUESTS: InboxRequest[] = desktopDemo() ? [...DEMO_REQUESTS] : DATA_MODE === "empty" ? [] : DATA_MODE === "one" ? SAMPLE_REQUESTS.slice(0, 1) : SAMPLE_REQUESTS;
 
 /** Decided before the prototype opens, so Done isn't empty */
 export const DECIDED_EARLIER: { request: InboxRequest; outcome: "approved" | "denied" | "answered"; at: string }[] = desktopDemo() ? [] : [

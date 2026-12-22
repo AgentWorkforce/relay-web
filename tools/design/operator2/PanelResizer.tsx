@@ -11,6 +11,7 @@ export function PanelResizer({
   initial,
   onChange,
   label = "Resize task panel",
+  edge = "end",
 }: {
   value: number;
   min: number;
@@ -19,7 +20,11 @@ export function PanelResizer({
   onChange: (width: number) => void;
   /** What screen readers call it; the task panel by default */
   label?: string;
+  /** Which edge of its panel it sits on: "end" (a left panel, the default) grows to the right; "start" (a
+      right panel, like the chats' thread) grows to the left */
+  edge?: "start" | "end";
 }) {
+  const dir = edge === "start" ? -1 : 1;
   const start = useRef<{ x: number; width: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const down = (e: PointerEvent<HTMLDivElement>) => {
@@ -31,7 +36,7 @@ export function PanelResizer({
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const s = start.current;
-    if (s) onChange(clamp(Math.round(s.width + e.clientX - s.x), min, max));
+    if (s) onChange(clamp(Math.round(s.width + dir * (e.clientX - s.x)), min, max));
   };
   const up = () => {
     start.current = null;
@@ -41,7 +46,7 @@ export function PanelResizer({
     const step = e.shiftKey ? 48 : 16;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
-      onChange(clamp(value + (e.key === "ArrowRight" ? step : -step), min, max));
+      onChange(clamp(value + dir * (e.key === "ArrowRight" ? step : -step), min, max));
     }
   };
   return (

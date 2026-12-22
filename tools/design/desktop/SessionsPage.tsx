@@ -2,7 +2,8 @@
 // teammates' agents on the relay), with the app's functions – search with filters, grouping, columns,
 // saved views, sorting, and acting on many at once. "Messages" (on the relay) and "Upload" (in Cloud) are
 // asked as two plain questions in the row: can agents reach it, can the team see it.
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Cloud, EyeOff, Laptop, ListFilter, Monitor, Radio, Search, SlidersHorizontal, TriangleAlert, Waypoints, X } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { HarnessLogo, HARNESS_LABELS } from "../operator/WeekPanel";
@@ -216,6 +217,47 @@ export function SessionsPage({
   const [asking, setAsking] = useState(false);
   useReturnFocus(asking);
   const askBox = useRef<HTMLDivElement>(null);
+  // It slides out from under the toolbar and the list glides along with it, as in the session view: the layout
+  // changes once, only transforms move. Closing plays first and takes it out at the end
+  const [askShown, setAskShown] = useState(false);
+  const askMotion = useRef<{ anims: Animation[]; closing: boolean }>({ anims: [], closing: false });
+  useLayoutEffect(() => {
+    const box = askBox.current;
+    const motion = askMotion.current;
+    if (asking && !askShown) return setAskShown(true);
+    if (!box || (!asking && !askShown)) return;
+    // Turned around mid-way: play the same motion back
+    if (motion.anims.length) {
+      if (motion.closing === asking) {
+        motion.closing = !asking;
+        motion.anims.forEach((a) => a.reverse());
+      }
+      return;
+    }
+    const by = box.offsetHeight + parseFloat(getComputedStyle(box).marginTop);
+    const timing: KeyframeAnimationOptions = { duration: asking ? 320 : 260, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" };
+    // Clipped at the toolbar's edge while it moves; 8px around it leave room for the focus ring
+    const shut = { translate: `0 ${-by}px`, clipPath: `inset(${by - 8}px -8px -8px -8px)`, opacity: 0 };
+    const whole = { translate: "0 0", clipPath: "inset(-8px -8px -8px -8px)", opacity: 1 };
+    const anims = [box.animate(asking ? [shut, whole] : [whole, shut], timing)];
+    for (let el = box.nextElementSibling; el; el = el.nextElementSibling) {
+      if (/absolute|fixed|sticky/.test(getComputedStyle(el).position)) continue;
+      const up = { translate: `0 ${-by}px` };
+      const down = { translate: "0 0" };
+      anims.push(el.animate(asking ? [up, down] : [down, up], timing));
+    }
+    motion.anims = anims;
+    motion.closing = !asking;
+    Promise.all(anims.map((a) => a.finished)).then(
+      () => {
+        if (motion.closing) flushSync(() => setAskShown(false));
+        anims.forEach((a) => a.cancel());
+        motion.anims = [];
+      },
+      () => {},
+    );
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) anims.forEach((a) => a.finish());
+  }, [asking, askShown]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") (e.preventDefault(), setAsking((a) => !a));
@@ -224,8 +266,12 @@ export function SessionsPage({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   useEffect(() => {
-    if (asking) document.querySelector<HTMLInputElement>(".dk-list-ask .dk-inask__field")?.focus();
-  }, [asking]);
+    if (!asking || !askShown) return;
+    askBox.current?.querySelector<HTMLInputElement>(".dk-inask__field")?.focus({ preventScroll: true });
+    // Opened with ⌘J further down the list: glide up to it
+    const pane = askBox.current?.closest(".ui-as-main");
+    if (pane && pane.scrollTop > 0) pane.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [asking, askShown]);
 
   // "/" or ⌘F jumps to the search, as in the app
   useEffect(() => {
@@ -453,8 +499,8 @@ export function SessionsPage({
         </div>
       </header>
       {/* The Orchestrator's ask line only when asked for (its button or ⌘J), as in the session view */}
-      {asking && (
-        <div className="dk-list-ask" ref={askBox} onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLInputElement).value && setAsking(false)}>
+      {askShown && (
+        <div className="dk-list-ask" ref={askBox} inert={!asking} onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLInputElement).value && setAsking(false)}>
           {ask}
         </div>
       )}

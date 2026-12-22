@@ -22,7 +22,11 @@ import { ConceptV1 } from "./ConceptV1";
 
 const concept = new URLSearchParams(location.search).get("v") === "1";
 if (concept) await import("./concept.css");
-else await import("./desktop.css");
+else {
+  await import("./desktop.css");
+  // Motion for every page, after desktop.css so its own transitions win
+  await import("./motion.css");
+}
 
 initTheme();
 createRoot(document.getElementById("root")!).render(<StrictMode>{concept ? <ConceptV1 /> : <DesktopApp />}</StrictMode>);

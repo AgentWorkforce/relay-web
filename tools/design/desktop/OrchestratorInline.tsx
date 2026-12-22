@@ -31,16 +31,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 const where = (s: DesktopSession) => (s.owner === ME ? machineName(String(s.machine)) : s.owner);
 const STATUS_DRAFT = "Quick status update, please: what's done, what's left, and is anything blocking you?";
 
-function suggestionsFor(scope: OrchScope): string[] {
-  if (scope.kind === "session")
-    return [`Summarise this session`, `Ask @${scope.s.agentName} for a status update`, `What else is related to this?`];
-  return [
-    scope.rows.length === 1 ? "Summarise this session" : `Summarise these ${plural(scope.rows.length, "session")}`,
-    "Which ones need me?",
-    "What's running on my other machines?",
-  ];
-}
-
 /** The rules behind the answers: a few keywords pick what to look up, always within what you are looking at */
 function answer(question: string, scope: OrchScope, all: DesktopSession[]): Answer {
   const q = question.toLowerCase();
@@ -239,8 +229,6 @@ export function OrchestratorInline({
 }) {
   const [draft, setDraft] = useState("");
   const [focus, setFocus] = useState(false);
-  // Focus anywhere in the ask area (field or a suggestion), so Tab can move from the field onto the suggestions
-  const [inside, setInside] = useState(false);
   const [turn, setTurn] = useState<Turn | null>(null);
   const next = useRef(1);
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -264,12 +252,7 @@ export function OrchestratorInline({
   const count = scope.kind === "list" ? plural(scope.rows.length, "session") : "";
 
   return (
-    <div
-      className="dk-inask"
-      data-scope={scope.kind}
-      onFocus={() => setInside(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setInside(false)}
-    >
+    <div className="dk-inask" data-scope={scope.kind}>
       <form
         className="dk-inask__bar"
         data-focus={focus || undefined}
@@ -296,17 +279,6 @@ export function OrchestratorInline({
           <ArrowUp size={14} />
         </button>
       </form>
-
-      {/* Suggestions while the field is focused and empty – mousedown keeps the focus, so a click lands */}
-      {inside && !draft && !turn && (
-        <div className="dk-inask__suggest">
-          {suggestionsFor(scope).map((s) => (
-            <button key={s} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => ask(s)}>
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
 
       {turn && (
         <section className="dk-inask__card" aria-label="Orchestrator answer" aria-live="polite">

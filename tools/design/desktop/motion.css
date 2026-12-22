@@ -1,0 +1,170 @@
+/* Motion for the whole desktop prototype (Florian, 22.12.: "smooth on every page and tab, unless it's meant
+   to be still"). Loaded after desktop.css. Three layers:
+   1. State changes (hover, focus, pressed, selected) ease instead of snapping – at zero specificity, so a
+      control's own transition, or a deliberate `transition: none`, still wins
+   2. Things that appear – popovers, dialogs, panels, folded sections, a new tab's content, the next page –
+      fade and settle in. The keyframes move with `translate`/`scale`, not `transform`, so they add to an
+      element's own positioning instead of replacing it
+   3. Reduced motion turns layer 2 off and keeps only the colour fades
+   Exits stay instant: what you close should get out of the way */
+
+:root {
+  --dk-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --dk-motion-fast: 120ms;
+  --dk-motion-base: 180ms;
+  --dk-motion-slow: 240ms;
+}
+
+/* ---------- 1. State changes ---------- */
+:where(.dk-window, .dk-tip) :where(button, a, [role="button"], [role="tab"], [role="option"], [role="menuitem"], summary, input, textarea, select, .dk-ch-item, .dk-ch-people__row) {
+  transition-property: background-color, color, border-color, box-shadow, opacity, outline-color, text-decoration-color;
+  transition-duration: var(--dk-motion-fast);
+  transition-timing-function: ease;
+}
+/* Pressing a button gives a little: it sinks to 97% and springs back */
+:where(.dk-window) :where(.dk-primary, .dk-tool, .dk-ch-head__open, .ui-as-icon-btn, .dk-ch-msg__tool, .dk-send, .dk-ch-quote, .ac2-btn) {
+  transition-property: background-color, color, border-color, box-shadow, opacity, scale;
+  transition-duration: var(--dk-motion-fast);
+}
+:where(.dk-window) :where(.dk-primary, .dk-tool, .dk-ch-head__open, .ui-as-icon-btn, .dk-ch-msg__tool, .dk-send, .dk-ch-quote, .ac2-btn):active:not(:disabled) {
+  scale: 0.97;
+}
+/* Fold arrows turn instead of swapping */
+.dk-ch-section__fold,
+.dk-ch-tree__toggle > svg {
+  transition: rotate var(--dk-motion-base) var(--dk-motion-ease);
+}
+.dk-ch-section[aria-expanded="false"] .dk-ch-section__fold,
+.dk-ch-tree__toggle[aria-expanded="false"] > svg {
+  rotate: -90deg;
+}
+
+/* ---------- 2. Things that appear ---------- */
+@keyframes dk-m-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* Content that replaces other content: a page, a tab, a chat, an Inbox item */
+@keyframes dk-m-rise {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+/* Popovers and dialogs: from slightly smaller, toward where they open from */
+@keyframes dk-m-pop {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes dk-m-pop-up {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes dk-m-pop-down {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+/* A side panel slides in from its edge */
+@keyframes dk-m-from-right {
+  from {
+    opacity: 0;
+    translate: 16px 0;
+  }
+}
+
+/* The page you go to; the Orchestrator's chats show and hide, which restarts it too */
+main.dk-page > :not(.dk-ask),
+.dk-ask:not([hidden]) {
+  animation: dk-m-rise var(--dk-motion-base) var(--dk-motion-ease) both;
+}
+/* A chat's or an Inbox item's content, and a tab's (Messages, Artifacts, Sessions; Settings' sections) */
+.dk-ch-scroll,
+.dk-ch-arts,
+.dk-ch-sessions,
+.dk-ib-detail > *,
+.dk-settings__section,
+.dk-ch-dmstart {
+  animation: dk-m-fade var(--dk-motion-base) ease both;
+}
+/* Folded sections and an orchestrator's subagents open in place */
+.dk-ch-group > .dk-ch-item,
+.dk-ch-group > .dk-ch-tree,
+.dk-ch-tree__kids {
+  animation: dk-m-pop-down var(--dk-motion-base) var(--dk-motion-ease) both;
+}
+/* Popovers that open upward from the composer, and ones that drop down from a field or button */
+.dk-ch-emoji,
+.dk-ch-mention,
+.dk-ch-ref,
+.dk-ch-composer__formats,
+.dk-ch-files > .dk-ch-file {
+  animation: dk-m-pop-up var(--dk-motion-base) var(--dk-motion-ease) both;
+}
+.dk-suggest,
+.dk-ch-search {
+  animation: dk-m-pop-down var(--dk-motion-base) var(--dk-motion-ease) both;
+}
+/* Dialogs */
+.dk-ch-dialog[open] {
+  animation: dk-m-pop var(--dk-motion-slow) var(--dk-motion-ease) both;
+}
+.dk-ch-dialog[open]::backdrop {
+  animation: dk-m-fade var(--dk-motion-base) ease both;
+}
+/* The thread beside a chat */
+.dk-ch-thread {
+  animation: dk-m-from-right var(--dk-motion-slow) var(--dk-motion-ease) both;
+}
+/* Notes that confirm something */
+.dk-ch-toast {
+  animation: dk-m-pop-up var(--dk-motion-slow) var(--dk-motion-ease) both;
+}
+/* What you just sent, and a reaction you just added */
+.dk-sent > li,
+.dk-ch-react {
+  animation: dk-m-pop var(--dk-motion-base) var(--dk-motion-ease) both;
+}
+
+/* ---------- 3. Reduced motion: colour fades stay, movement goes ---------- */
+@media (prefers-reduced-motion: reduce) {
+  main.dk-page > :not(.dk-ask),
+  .dk-ask:not([hidden]),
+  .dk-ch-scroll,
+  .dk-ch-arts,
+  .dk-ch-sessions,
+  .dk-ib-detail > *,
+  .dk-settings__section,
+  .dk-ch-dmstart,
+  .dk-ch-group > .dk-ch-item,
+  .dk-ch-group > .dk-ch-tree,
+  .dk-ch-tree__kids,
+  .dk-ch-emoji,
+  .dk-ch-mention,
+  .dk-ch-ref,
+  .dk-ch-composer__formats,
+  .dk-ch-files > .dk-ch-file,
+  .dk-suggest,
+  .dk-ch-search,
+  .dk-ch-dialog[open],
+  .dk-ch-dialog[open]::backdrop,
+  .dk-ch-thread,
+  .dk-ch-toast,
+  .dk-sent > li,
+  .dk-ch-react {
+    animation: none;
+  }
+  .dk-ch-section__fold,
+  .dk-ch-tree__toggle > svg {
+    transition: none;
+  }
+  :where(.dk-window) :where(.dk-primary, .dk-tool, .dk-ch-head__open, .ui-as-icon-btn, .dk-ch-msg__tool, .dk-send, .dk-ch-quote, .ac2-btn):active:not(:disabled) {
+    scale: none;
+  }
+}

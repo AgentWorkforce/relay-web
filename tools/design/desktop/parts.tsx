@@ -195,6 +195,6 @@ export function useReturnFocus(open: boolean) {
     back.current = null;
     if (!to || !to.isConnected) return;
     const lost = document.activeElement === document.body || !document.activeElement?.isConnected;
-    if (lost) to.focus();
+    if (lost) to.focus({ preventScroll: true });
   }, [open]);
 }

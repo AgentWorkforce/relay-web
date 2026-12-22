@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Inbox,
   ListTree,
+  MessagesSquare,
   MoreHorizontal,
   Plus,
   Settings,
@@ -53,12 +54,17 @@ import {
 import { MessageDialog } from "./MessageDialog";
 import { NewSessionDialog } from "./NewSessionDialog";
 import { InboxPage } from "./InboxPage";
+import { ChatsPage } from "./ChatsPage";
+import { IconTips } from "./IconTips";
+import { withChatSessions } from "./chats";
 import { SessionRequest } from "./SessionRequest";
 
 type Route =
   /** chat: an earlier chat from Recent chats; without it, the overview (suggestions, Running now) */
   | { page: "orchestrator"; chat?: string }
   | { page: "inbox"; id?: string }
+  /** Chats (22.12.): the Slack-style page; chat = the agent whose chat is open */
+  | { page: "chats"; chat?: string }
   | { page: "sessions" }
   /** from: the Inbox request it was opened from, so the session offers the way back to it */
   | { page: "session"; id: string; from?: string }
@@ -69,6 +75,7 @@ const routeFrom = (): Route => {
   const page = q.get("page");
   if (page === "orchestrator") return { page: "orchestrator", chat: q.get("chat") ?? undefined };
   if (page === "inbox") return { page: "inbox", id: q.get("id") ?? undefined };
+  if (page === "chats") return { page: "chats", chat: q.get("chat") ?? undefined };
   if (page === "settings")
     return {
       page: "settings",
@@ -110,7 +117,8 @@ const focusAsk = (tries = 10) =>
 
 export function DesktopApp() {
   const { data, sessions: initial } = desktopData();
-  const [sessions, setSessions] = useState<DesktopSession[]>(initial);
+  // Every agent in Chats has a session to open
+  const [sessions, setSessions] = useState<DesktopSession[]>(() => withChatSessions(initial));
   const [route, setRoute] = useState<Route>(() => {
     const r = routeFrom();
     return r;
@@ -219,6 +227,7 @@ export function DesktopApp() {
     if (route.page === "session") q.set("id", route.id);
     if (route.page === "inbox" && route.id) q.set("id", route.id);
     if (route.page === "orchestrator" && route.chat) q.set("chat", route.chat);
+    if (route.page === "chats" && route.chat) q.set("chat", route.chat);
     if (DATA_MODE !== "demo") q.set("data", DATA_MODE);
     if (route.page === "settings" && route.tab && route.tab !== "general") q.set("tab", route.tab);
     if (route.page === "settings" && route.agent) q.set("agent", route.agent);
@@ -285,11 +294,12 @@ export function DesktopApp() {
     { label: "Orchestrator", icon: Waypoints },
     // No counts beside the items: the sidebar stays a plain list of places
     { label: "Inbox", icon: Inbox },
+    { label: "Chats", icon: MessagesSquare },
     { label: "Sessions", icon: ListTree },
   ];
   // In a chat from Recent chats, that row is the one marked, not Orchestrator itself (as on the phone)
   const active =
-    route.page === "orchestrator" ? (route.chat && chats.some((c) => c.key === route.chat) ? "" : "Orchestrator") : route.page === "inbox" ? "Inbox" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
+    route.page === "orchestrator" ? (route.chat && chats.some((c) => c.key === route.chat) ? "" : "Orchestrator") : route.page === "inbox" ? "Inbox" : route.page === "chats" ? "Chats" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
   const accountItems: MenuItem[] = [
     {
       label: "Settings…",
@@ -323,6 +333,8 @@ export function DesktopApp() {
       ? []
       : route.page === "inbox"
         ? [{ label: "Inbox" }]
+        : route.page === "chats"
+          ? [{ label: "Chats" }]
         : route.page === "settings"
           ? route.agent
             ? [
@@ -405,6 +417,17 @@ export function DesktopApp() {
         openSession={(id, from) => go({ page: "session", id, from })}
       />
     );
+  else if (route.page === "chats")
+    page = (
+      <ChatsPage
+        sessions={sessions}
+        selected={route.chat}
+        // Picking a chat just updates the address, like picking a request in the Inbox
+        select={(chat) => setRoute({ page: "chats", chat })}
+        openInbox={(id) => go({ page: "inbox", id })}
+        openSession={(id) => go({ page: "session", id })}
+      />
+    );
   // Demo 4: the Connect room opens like a session, from its row in the list
   else if (route.page === "session" && desktopDemo() && route.id === ROOM.id) page = <ConnectRoom openInbox={(id) => go({ page: "inbox", id })} />;
   else if (route.page === "session" && open)
@@ -435,6 +458,7 @@ export function DesktopApp() {
 
   return (
     <div className="dk-desk">
+      <IconTips />
       <div className="dk-window" ref={win} data-side={sideHidden ? "hidden" : undefined} data-page={route.page}>
         <div className="dk-lights" aria-hidden="true">
           <span data-c="r" />
@@ -480,6 +504,7 @@ export function DesktopApp() {
               }
               if (label === "Orchestrator") return go({ page: "orchestrator" });
               if (label === "Inbox") return go({ page: "inbox" });
+              if (label === "Chats") return go({ page: "chats" });
               if (label === "Sessions") {
                 setView(startView ?? DEFAULT_VIEW);
                 go({ page: "sessions" });
