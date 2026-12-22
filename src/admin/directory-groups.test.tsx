@@ -73,7 +73,7 @@ it("reads saved membership back after a publication failure without repeating th
 
 it("does not offer guests as group members and explains a refused member", async () => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    if (init.method === "POST") return Response.json({ error: "member_not_found", code: "member_not_found" }, { status: 404 });
+    if (init.method === "POST") return Response.json({ error: "member_not_found", message: "Every user_id must be a member of this workspace organization" }, { status: 404 });
     if (url.endsWith("/members")) return Response.json({ members: [] });
     return Response.json({ groups: [{ id: "g1", display_name: "Design" }] });
   });
