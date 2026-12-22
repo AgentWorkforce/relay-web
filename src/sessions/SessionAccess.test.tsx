@@ -898,8 +898,92 @@ it("offers the owner editing and sharing, but not reset or history", async () =>
   expect(view.queryByText(/As a workspace administrator/)).toBeNull();
   await openEditor(dialog);
   expect(view.getByLabelText("Add member by email")).toBeInTheDocument();
-  expect(view.getByLabelText("Add group by id")).toBeInTheDocument();
+  // Team sharing goes through Share read access, not a raw group id.
+  expect(view.queryByLabelText("Add group by id")).toBeNull();
+  expect(view.queryByRole("button", { name: "Add group" })).toBeNull();
   expect(calls.some((call) => call.url.includes("/history"))).toBe(false);
+});
+
+// The owner's card: a non-read person grant, a read person grant, a policy
+// group (100) and a non-read directory grant (101, Engineering).
+const ownerAccess = {
+  ...current,
+  groups: [{ gid: 100, perm: "rw" }, { gid: 101, perm: "rw" }],
+  members: [
+    current.members[0],
+    { userId: "u3", email: "viewer@example.test", name: null, perm: "r", member: true },
+  ],
+};
+
+function ownerStub() {
+  return stub(({ url, method }) => {
+    if (url === ACCESS && method === "GET") return card("owner", ownerAccess);
+    if (url === ACCESS && method === "PATCH") return failure(403, "not_access_admin");
+    if (url === GROUPS && method === "GET") {
+      return Response.json({
+        access: ownerAccess,
+        groups: [{ groupId: firstGroup, gid: 101, perm: "rw", state: "active" }],
+      });
+    }
+  });
+}
+
+const optionsOf = (view: ReturnType<typeof within>, name: string) =>
+  within(view.getByLabelText(name)).getAllByRole("option").map((option) => option.getAttribute("value"));
+
+it("offers the owner only what relaygate lets an owner change", async () => {
+  const { calls } = ownerStub();
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openEditor(await openPanel());
+  const view = within(dialog);
+  expect(view.getByLabelText("Label")).toBeDisabled();
+  expect(view.getByText("Only an installation operator can change the label.")).toBeInTheDocument();
+  // A new person grant is read only.
+  expect(optionsOf(view, "Permission for the new member")).toEqual(["r"]);
+  // A grant other than read is locked; a read grant may be removed.
+  expect(view.getByLabelText("Permission for reader@example.test")).toBeDisabled();
+  expect(view.queryByRole("button", { name: "Remove reader@example.test" })).toBeNull();
+  expect(optionsOf(view, "Permission for viewer@example.test")).toEqual(["r"]);
+  expect(view.getByRole("button", { name: "Remove viewer@example.test" })).toBeEnabled();
+  // A policy group may be reduced or removed; a non-read directory grant is locked.
+  expect(optionsOf(view, "Permission for group 100")).toEqual(["r", "w", "rw"]);
+  expect(view.getByRole("button", { name: "Remove group 100" })).toBeEnabled();
+  expect(view.getByLabelText("Permission for group 101")).toBeDisabled();
+  expect(view.queryByRole("button", { name: "Remove group 101" })).toBeNull();
+  expect(view.getAllByText("Only an installation operator can change this entry.")).toHaveLength(2);
+
+  // A widened mode, or a changed owner digit, is refused before sending.
+  type(view.getByLabelText("Reason (required)"), "tighten");
+  for (const mode of ["660", "644", "440"]) {
+    type(view.getByLabelText("Mode"), mode);
+    save(dialog);
+    expect(view.getByRole("alert").textContent).toMatch(/Mode may only clear group or other bits/);
+  }
+  // Nothing changed: not sent.
+  type(view.getByLabelText("Mode"), "640");
+  save(dialog);
+  expect(view.getByRole("alert").textContent).toMatch(/Nothing has changed/);
+  expect(writes(calls)).toHaveLength(0);
+
+  // A new member is added read only.
+  type(view.getByLabelText("Add member by email"), "new@example.test");
+  fireEvent.click(view.getByRole("button", { name: "Add member" }));
+  expect(optionsOf(view, "Permission for new@example.test")).toEqual(["r"]);
+  fireEvent.click(view.getByRole("button", { name: "Remove viewer@example.test" }));
+  save(dialog);
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  expect(writes(calls)[0]!.body).toMatchObject({
+    mode: "640",
+    label: "team",
+    members: [
+      { email: "reader@example.test", perm: "rw" },
+      { email: "new@example.test", perm: "r" },
+    ],
+  });
+  // relaygate's refusal stays beside the form: the owner may still read the card.
+  expect(await view.findByText(/relaygate refused this change/)).toBeInTheDocument();
+  expect(view.queryByText(/not a session access administrator/)).toBeNull();
+  expect(view.getByRole("button", { name: "Save access" })).toBeInTheDocument();
 });
 
 it("offers a workspace administrator only removing and reducing", async () => {
@@ -910,7 +994,7 @@ it("offers a workspace administrator only removing and reducing", async () => {
   expect(await view.findByText("shared with Engineering")).toBeInTheDocument();
   expect(
     view.getByText(
-      "As a workspace administrator you can remove or reduce access here. Only the owner can share.",
+      "As a workspace administrator you can remove or reduce access here. Only the owner or an installation operator can share.",
     ),
   ).toBeInTheDocument();
   expect(view.getByRole("button", { name: "Remove share for Engineering" })).toBeEnabled();
@@ -926,10 +1010,9 @@ it("offers a workspace administrator only removing and reducing", async () => {
   expect(view.queryByRole("button", { name: "Add group" })).toBeNull();
   expect(view.getByLabelText("Label")).toBeDisabled();
   // An rw grant may drop to r or w; an r grant may only stay r (or be removed).
-  const optionsOf = (name: string) =>
-    within(view.getByLabelText(name)).getAllByRole("option").map((option) => option.getAttribute("value"));
-  expect(optionsOf("Permission for reader@example.test")).toEqual(["r", "w", "rw"]);
-  expect(optionsOf("Permission for group 101")).toEqual(["r"]);
+  expect(optionsOf(view, "Permission for reader@example.test")).toEqual(["r", "w", "rw"]);
+  expect(optionsOf(view, "Permission for group 101")).toEqual(["r"]);
+  expect(view.getByText("Only an installation operator can change the label.")).toBeInTheDocument();
 
   // Widening the mode, or changing the owner digit, is refused before sending.
   for (const mode of ["660", "644", "440"]) {
@@ -938,6 +1021,9 @@ it("offers a workspace administrator only removing and reducing", async () => {
     save(dialog);
     expect(view.getByRole("alert").textContent).toMatch(/Mode may only clear group or other bits/);
   }
+  type(view.getByLabelText("Mode"), "640");
+  save(dialog);
+  expect(view.getByRole("alert").textContent).toMatch(/Nothing has changed/);
   expect(writes(calls)).toHaveLength(0);
 
   type(view.getByLabelText("Mode"), "600");
@@ -949,6 +1035,25 @@ it("offers a workspace administrator only removing and reducing", async () => {
     url: ACCESS,
     body: { mode: "600", label: "team", members: [], reason: "tighten", expectedVersion: 3 },
   });
+});
+
+it("shows relaygate's refusal of a workspace administrator's change beside the form", async () => {
+  const { calls } = stub(({ url, method }) => {
+    if (url === ACCESS && method === "GET") return card("narrower");
+    if (url === ACCESS && method === "PATCH") return failure(403, "not_access_admin");
+    if (url === GROUPS && method === "GET") return groupPage([firstGroup]);
+  });
+  render(<SessionAccess workspaceId="w1" sessionId="s1" />);
+  const dialog = await openPanel();
+  const view = within(dialog);
+  fireEvent.click(await view.findByRole("button", { name: "Remove or reduce access" }));
+  type(view.getByLabelText("Mode"), "600");
+  type(view.getByLabelText("Reason (required)"), "tighten");
+  save(dialog);
+  expect(await view.findByText(/relaygate refused this change/)).toBeInTheDocument();
+  expect(view.queryByText(/not a session access administrator/)).toBeNull();
+  expect(view.getByLabelText("Mode")).toHaveValue("600");
+  expect(writes(calls)).toHaveLength(1);
 });
 
 it.each([
