@@ -264,12 +264,35 @@ describe("the sessions list", () => {
     });
     expect(sentinel).toHaveClass("absolute", "size-0");
     expect(sentinel).toHaveAttribute("aria-hidden", "true");
+    // The row's link names no label that doesn't exist.
+    const link = within(row).getByRole("link");
+    expect(link.getAttribute("aria-describedby") ?? "").not.toMatch(/session-sharing-/);
     // No meta line is added for it.
     expect(row.querySelectorAll("td:nth-child(3) > span")).toHaveLength(0);
     await act(async () => release());
     await waitFor(() => expect(row.querySelector("[data-audience-sentinel]")).toBeNull());
     expect(row.querySelectorAll("td:nth-child(3) > span")).toHaveLength(0);
     expect(within(row).queryByLabelText(/^Sharing:/)).not.toBeInTheDocument();
+    expect(link.getAttribute("aria-describedby") ?? "").not.toMatch(/session-sharing-/);
+  });
+
+  it("caps a long label at half the title's line", async () => {
+    const many = policy({ groups: [{ gid: 101, perm: "r" }, { gid: 102, perm: "r" }] });
+    serve({
+      "GET /v1/workspaces/w/sessions": list(["mine"]),
+      [`GET ${access("mine")}`]: json({ access: many }),
+      [`GET ${access("mine")}/groups`]: json({
+        access: many,
+        groups: [share(DESIGN, 101, "A very long design team name"), share(RESEARCH, 102, "Research")],
+      }),
+    });
+    page();
+    const label = await within(await rowOf("mine")).findByLabelText(/^Sharing: Shared with A very long design team name/);
+    const wrapper = label.parentElement!;
+    expect(wrapper).toHaveClass("max-w-[50%]", "shrink-0", "min-w-0");
+    // The default cap would win over the row's (same specificity, later in the CSS).
+    expect(wrapper).not.toHaveClass("max-w-full");
+    expect(label).toHaveClass("max-w-full");
   });
 
   it("says Private next to a working link share without denying the link", async () => {
@@ -296,6 +319,25 @@ describe("the sessions list", () => {
     // The row's link names the label as its description.
     const rowLink = screen.getByRole("link", { name: /mine/ });
     expect(rowLink.getAttribute("aria-describedby")!.split(" ")).toContain(label.id);
+  });
+
+  it("counts groups for good when the share answer is a lasting 4xx", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ids = ["team-a", "team-b", "team-c"];
+    const team = policy({ groups: [{ gid: 101, perm: "r" }] });
+    const routes: Routes = { "GET /v1/workspaces/w/sessions": list(ids) };
+    for (const id of ids) {
+      routes[`GET ${access(id)}`] = json({ access: team });
+      routes[`GET ${access(id)}/groups`] = json({ error: "group_directory_unavailable", message: "No directory." }, 404);
+    }
+    serve(routes);
+    page();
+    await waitFor(() => expect(screen.getAllByLabelText("Sharing: Shared with 1 group")).toHaveLength(ids.length));
+    const settled = calls.length;
+    expect(calls.filter((call) => call.endsWith("/access/groups"))).toHaveLength(1);
+    // No polling: neither the access nor the share answer is asked again.
+    await act(async () => { await vi.advanceTimersByTimeAsync(95_000); });
+    expect(calls.slice(settled).filter((call) => call.includes("/access"))).toEqual([]);
   });
 
   it("asks a failing share answer once across rows, then names them after the back-off", async () => {

@@ -87,7 +87,7 @@ import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
 import { SessionAudienceBadge } from "./audience-badge";
-import { refreshAudiences } from "./audience";
+import { refreshAudiences, useAudiencesReady } from "./audience";
 import { SessionSearch } from "./SessionSearch";
 import { SessionsSkeleton } from "./SessionsSkeleton";
 import { SharedTab } from "./share/SharedWithMe";
@@ -782,6 +782,8 @@ function SessionList({
     visible.length === 0 &&
     lastVisible.rows.length > 0;
   const displayed = pendingPick ? lastVisible.rows : visible;
+  // Sessions whose sharing label is on screen, so a row's link names only a label that exists.
+  const sharing = useAudiencesReady(workspaceId, displayed.map((row) => row.sessionId));
   const selectedRows = displayed.filter((row) => selected.has(sessionKey(row)));
   const selectRows = (targets: SessionRow[], checked: boolean) => {
     setCopyStatus("");
@@ -1102,7 +1104,7 @@ function SessionList({
                         onClick={onLinkClick}
                         title={title}
                         aria-label={[title, isShared && "Shared", row.shortSummary].filter(Boolean).join(". ")}
-                        aria-describedby={[subtitle && subtitleId, sharingId].filter(Boolean).join(" ") || undefined}
+                        aria-describedby={[subtitle && subtitleId, sharing.has(row.sessionId) && sharingId].filter(Boolean).join(" ") || undefined}
                         className={`${styles.sessionLink} flex min-w-0 items-center gap-2 font-medium`}
                       >
                         <span className={styles.sessionTitle}>

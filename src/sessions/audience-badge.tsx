@@ -50,7 +50,7 @@ export function SessionAudienceBadge({
   /** For a link that names the label in its aria-describedby. */
   id?: string;
   className?: string;
-  /** The wrapper is the flex item in a row; the badge sits inside it. */
+  /** The wrapper is the flex item in a row; the badge sits inside it. Given, it sets the width cap (default `max-w-full`). */
   wrapperClassName?: string;
 }) {
   // The sentinel, then the badge itself: what the observer watches.
@@ -67,7 +67,8 @@ export function SessionAudienceBadge({
   const { shared, text, full } = audienceText(state.audience, { link });
   const Icon = shared ? Users : Lock;
   return (
-    <span ref={setAnchor} className={cn("inline-flex min-w-0 max-w-full", wrapperClassName)}>
+    // The caller's classes replace the default width cap: cn doesn't merge conflicting utilities.
+    <span ref={setAnchor} className={cn("inline-flex min-w-0", wrapperClassName ?? "max-w-full")}>
       <Badge
         id={id}
         variant="default"

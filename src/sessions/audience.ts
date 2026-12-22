@@ -6,7 +6,7 @@
 // The sessions list carries no audience, so each visible row asks for its own:
 // answers are cached, at most a few requests run at once, and a row that
 // scrolled away before its turn never asks.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError } from "../admin/api";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { sessionAccessApi, type AccessPolicy, type GroupAnswer } from "./access-api";
@@ -186,6 +186,10 @@ const final = (error: unknown) =>
 
 type Read = { state: AudienceState; partial: boolean };
 
+/** A share-answer refusal that asking again soon won't change: a 4xx other than a stale directory. */
+const lasting = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.code !== "directory_stale";
+
 async function read(workspaceId: string, sessionId: string): Promise<Read> {
   let policy = (await sessionAccessApi.get(workspaceId, sessionId)).access;
   const known = namesOf(workspaceId);
@@ -205,11 +209,19 @@ async function read(workspaceId: string, sessionId: string): Promise<Read> {
         learn(known, answer);
         policy = answer.access;
       })
-      // Names unavailable (the directory is down or stale, or an older
-      // Control): those groups are counted, not named, and every row waits
-      // out the back-off instead of asking again.
-      .catch(() => {
-        namesDown.set(workspaceId, Date.now() + NAMES_BACKOFF_MS);
+      // Names unavailable: those groups are counted, not named.
+      .catch((error: unknown) => {
+        if (lasting(error)) {
+          // No directory, or an older Control: counting is the answer until
+          // names expire with the rest of this workspace's names.
+          for (const group of policy.groups) {
+            if (reads(group.perm) && !known.has(group.gid)) known.set(group.gid, { kind: "group" });
+          }
+        } else {
+          // Down or stale for now: every row waits out the back-off instead
+          // of asking again, then the counted rows read once more.
+          namesDown.set(workspaceId, Date.now() + NAMES_BACKOFF_MS);
+        }
       })
       .finally(() => {
         if (naming.get(workspaceId) === asking) naming.delete(workspaceId);
@@ -350,6 +362,27 @@ function subscribe(key: string, listener: () => void) {
     set.delete(listener);
     if (!set.size) listeners.delete(key);
   };
+}
+
+/**
+ * Which of these sessions have a label on screen now, for a row that names
+ * the label (aria-describedby) only while it exists. Asks for nothing.
+ */
+export function useAudiencesReady(workspaceId: string, sessionIds: readonly string[]): ReadonlySet<string> {
+  const { status, capabilities } = useProductCapabilities();
+  const enabled = status === "ready" && capabilities.session_access === true;
+  const ids = JSON.stringify(sessionIds);
+  const ready = useSyncExternalStore(
+    useCallback(
+      (listener: () => void) => {
+        const stops = (JSON.parse(ids) as string[]).map((id) => subscribe(keyOf(workspaceId, id), listener));
+        return () => stops.forEach((stop) => stop());
+      },
+      [workspaceId, ids],
+    ),
+    () => JSON.stringify((JSON.parse(ids) as string[]).filter((id) => entries.get(keyOf(workspaceId, id))?.state.status === "ready")),
+  );
+  return useMemo(() => new Set(enabled ? (JSON.parse(ready) as string[]) : []), [enabled, ready]);
 }
 
 /**
