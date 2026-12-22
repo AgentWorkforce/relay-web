@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DirectoryGroups } from "./directory-groups";
+import { MembersSection } from "./members";
+import { adminApi } from "./api";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("manages one workspace group by stable ID and refreshes membership after each write", async () => {
   const base = "/cloud/api/v1/workspaces/w1/directory/groups";
@@ -68,5 +70,75 @@ it("reads saved membership back after a publication failure without repeating th
   fireEvent.click(screen.getByText("Add member"));
   await screen.findByText(/Change saved/);
   await screen.findByLabelText("Remove jo@example.test from group");
+  expect(writes).toBe(1);
+});
+
+it.each(["Create group", "Rename"])("keeps the typed name after a %s conflict", async action => {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method !== "GET") return Response.json({ error: "name_in_use" }, { status: 409 });
+    return Response.json(url.endsWith("/members") ? { members: [] } :
+      { groups: [{ id: "g1", display_name: "Design" }] });
+  });
+  render(<DirectoryGroups workspaceId="w1" members={[]} />);
+  if (action === "Rename") fireEvent.click(await screen.findByText("Design"));
+  const label = action === "Rename" ? "Group name" : "New group name";
+  fireEvent.change(await screen.findByLabelText(label), { target: { value: "Studio" } });
+  fireEvent.click(screen.getByRole("button", { name: action }));
+  await screen.findByText(/Names must be unique regardless of case/);
+  expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe("Studio");
+});
+
+it("keeps directory management out of Members when canManage is false", async () => {
+  vi.spyOn(adminApi, "members").mockResolvedValue([]);
+  vi.spyOn(adminApi, "signInMethods").mockRejectedValue(new Error("Unavailable"));
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  render(<MembersSection workspaceId="w1" organizationId="o1" organizationName="Studio"
+    viewerRole="member" currentUserId="u1" canManage={false} onChanged={() => {}} />);
+  await screen.findByText(/No active members found/);
+  expect(screen.queryByRole("region", { name: "Directory groups" })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("clears selection after deletion even if the next list still contains the retired ID", async () => {
+  let deleted = false;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "DELETE") {
+      deleted = true;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(url.endsWith("/members") ? { members: [] } :
+      { groups: [{ id: "g1", display_name: deleted ? "Stale entry" : "Design" }] });
+  });
+  render(<DirectoryGroups workspaceId="w1" members={[]} />);
+  for (const name of ["Design", "Delete group", "Confirm deletion"]) {
+    fireEvent.click(await screen.findByRole("button", { name }));
+  }
+  expect((await screen.findByRole("button", { name: "Stale entry" })).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("refreshes groups and membership after a lost response without replaying or clearing typed names", async () => {
+  let writes = 0;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method !== "GET") {
+      writes++;
+      throw new TypeError("Response lost");
+    }
+    if (url.endsWith("/members")) return Response.json({ members: writes ? [{ user_id: "u1" }] : [] });
+    return Response.json({ groups: [{ id: "g1", display_name: writes ? "Updated" : "Design" }] });
+  });
+  render(<DirectoryGroups workspaceId="w1" members={[
+    { userId: "u1", name: "Jo", email: "jo@example.test", joinedAt: null, role: "member" },
+  ]} />);
+  fireEvent.click(await screen.findByText("Design"));
+  fireEvent.change(await screen.findByLabelText("New group name"), { target: { value: "Draft" } });
+  fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Studio" } });
+  fireEvent.change(await screen.findByLabelText("Group member"), { target: { value: "u1" } });
+  fireEvent.click(screen.getByText("Add member"));
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh directory" }));
+  await screen.findByText("Updated");
+  await screen.findByLabelText("Remove jo@example.test from group");
+  expect((screen.getByLabelText("New group name") as HTMLInputElement).value).toBe("Draft");
+  expect((screen.getByLabelText("Group name") as HTMLInputElement).value).toBe("Studio");
   expect(writes).toBe(1);
 });
