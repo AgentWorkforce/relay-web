@@ -132,13 +132,13 @@ Desktop links here.
 
 `npm run check` runs lint, tests and the production build. Licensed under BUSL-1.1 (see LICENSE and NOTICE).
 
-Non-production use is free at any scale. Internal production use is free
-for up to <<SEAT_CAP_TBD>> active human members across the organization and
-its affiliates. Above that cap, for other production use or for a competing
-offering at any scale, contact founders@agentrelay.com for a commercial
-license. Each version converts to Apache-2.0 <<CHANGE_YEARS_TBD>> years
-after first availability or on the fourth anniversary of its first public
-distribution under BUSL-1.1, whichever comes first.
+Non-production use (development, testing, staging, and evaluation) is free at
+any scale. Internal production use is free for up to 5 active human seats and
+10 active agents at any time across the organization and its affiliates
+(whichever limit is reached first). Production use exceeding either limit or
+offering it as a competing commercial, managed, or hosted service in production
+requires a commercial license (`founders@agentrelay.com`). Each version
+converts to Apache-2.0 four years after it is first made available.
 
 ### Remote coding agents
 
