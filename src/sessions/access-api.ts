@@ -40,6 +40,31 @@ export type AccessPolicy = z.infer<typeof policySchema>;
 
 const answerSchema = z.object({ access: policySchema });
 
+/**
+ * The caller's own powers on the card (Control's `viewer`, from relaygate's
+ * card `actor`, relaygate #78):
+ * - `admin`: an installation operator (`sessionAccessAdmins`): changes, resets
+ *   and reads the history;
+ * - `owner`: the session's owner: narrows, and shares by read with workspace
+ *   groups and people;
+ * - `narrower`: a workspace owner or admin: only removes or reduces access.
+ * null when Control or relaygate did not say (an older one) or named
+ * anything else: unknown, so the panel keeps its earlier behaviour.
+ */
+export type AccessViewer = "admin" | "owner" | "narrower";
+const VIEWERS: readonly string[] = ["admin", "owner", "narrower"];
+const viewerSchema = z
+  .unknown()
+  .optional()
+  .transform((value): AccessViewer | null =>
+    typeof value === "string" && VIEWERS.includes(value)
+      ? (value as AccessViewer)
+      : null,
+  );
+
+const cardSchema = answerSchema.extend({ viewer: viewerSchema });
+export type AccessCard = z.infer<typeof cardSchema>;
+
 const groupAnswerSchema = answerSchema.extend({
   groups: z.array(groupSchema.extend({
     groupId: z.string().min(1),
@@ -190,9 +215,9 @@ async function written(request: Promise<unknown>) {
 }
 
 export const sessionAccessApi = {
-  get: async (workspace: string, session: string, signal?: AbortSignal) =>
-    (await adminRequest(path(workspace, session), answerSchema, { signal }))
-      .access,
+  /** The card: the policy, and what the caller may do with it. */
+  get: (workspace: string, session: string, signal?: AbortSignal) =>
+    adminRequest(path(workspace, session), cardSchema, { signal }),
   groups: (workspace: string, session: string, signal: AbortSignal) =>
     adminRequest(path(workspace, session, "/groups"), groupAnswerSchema, { signal }),
   changeGroup: (
