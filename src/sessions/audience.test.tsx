@@ -371,6 +371,25 @@ describe("the sessions list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await within(await rowOf("mine")).findByLabelText("Sharing: Shared with Design Systems")).toBeVisible();
   });
+  it("reads again after Refresh when the first read was still running", async () => {
+    let release!: () => void;
+    let reads = 0;
+    serve({
+      "GET /v1/workspaces/w/sessions": list(["mine"]),
+      [`GET ${access("mine")}`]: () => {
+        reads += 1;
+        if (reads > 1) return Response.json({ access: policy({ members: [person("u2")] }) });
+        return new Promise<Response>((resolve) => (release = () => resolve(Response.json({ access: policy() }))));
+      },
+    });
+    page();
+    await rowOf("mine");
+    await waitFor(() => expect(reads).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => release());
+    expect(await within(await rowOf("mine")).findByLabelText("Sharing: Shared with 1 person")).toBeVisible();
+    expect(reads).toBe(2);
+  });
 });
 
 describe("a read that failed for now", () => {

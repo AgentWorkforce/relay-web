@@ -122,6 +122,8 @@ const listeners = new Map<string, Set<() => void>>();
 const interest = new Map<string, number>();
 /** Queued or running reads, by key. */
 const pending = new Set<string>();
+/** Running reads only: an answer to one of these can predate a change. */
+const reading = new Set<string>();
 /** Keys invalidated while their read was running: that answer is already old. */
 const again = new Set<string>();
 const queue: string[] = [];
@@ -226,6 +228,7 @@ function pump() {
     }
     const started = generation;
     running += 1;
+    reading.add(key);
     read(workspaceId, sessionId)
       .then(
         (state) => started === generation && settle(key, state, FRESH_MS),
@@ -242,6 +245,7 @@ function pump() {
       )
       .finally(() => {
         running -= 1;
+        reading.delete(key);
         if (started === generation) {
           pending.delete(key);
           notify(key);
@@ -286,13 +290,15 @@ export function invalidateAudience(workspaceId: string, sessionId: string) {
 export function refreshAudiences(workspaceId: string) {
   names.delete(workspaceId);
   unconfigured.delete(workspaceId);
-  for (const key of [...entries.keys()]) {
+  // Reads still running have no entry yet, and their answers may be old.
+  for (const key of new Set([...entries.keys(), ...reading])) {
     if ((JSON.parse(key) as [string, string])[0] === workspaceId) mark(key);
   }
 }
 
 function mark(key: string) {
-  if (pending.has(key)) again.add(key);
+  // A queued read has not asked yet, so its answer will be current.
+  if (reading.has(key)) again.add(key);
   const entry = entries.get(key);
   if (entry) entries.set(key, { ...entry, stale: true });
   notify(key);
@@ -307,6 +313,7 @@ export function resetAudienceCache() {
   unconfigured.clear();
   interest.clear();
   again.clear();
+  reading.clear();
   queue.length = 0;
   pending.clear();
 }
