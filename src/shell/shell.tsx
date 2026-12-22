@@ -16,6 +16,7 @@ import { FlashNotice } from "./flash-notice";
 import { WorkspaceChrome, type RailSection } from "./workspace-chrome";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { analytics, type AnalyticsPage } from "../analytics";
+import { useRestoreGuard } from "../auth/sign-out";
 
 const AccountContext = createContext<Account | null>(null);
 
@@ -53,6 +54,7 @@ export function Shell({
   const userName = account?.user.name || "Your account";
   const userId = account?.user.id;
   const workspaceId = account?.currentWorkspace?.id;
+  useRestoreGuard(userId ? { userId, workspaceId: workspaceId ?? null } : null);
   const analyticsPage: AnalyticsPage | null = page !== undefined ? page
     : rail === "Agents" ? "sessions"
     : rail === "Flows" ? "flows"

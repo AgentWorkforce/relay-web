@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi, canManage, SignedOut } from "./api";
-import { AccountSection } from "./account";
+import { AccountSection, SignOutSection } from "./account";
 import { CodingAgentsSection } from "./coding-agents";
 import { RemoteAgentsSection } from "./remote-agents";
 import { DesktopDownloads } from "./downloads";
@@ -272,7 +272,12 @@ export function Settings(props: {
                   <DesktopDownloads />
                 </>
               )}
-              {active === "account" && <AccountSection email={context.user.email} />}
+              {active === "account" && (
+                <>
+                  <AccountSection email={context.user.email} />
+                  <SignOutSection />
+                </>
+              )}
               {active === "connections" && (
                 // Hosted SettingsPageView connections slot: one padded column.
                 // Hosted's "Free runs with Agent Relay tokens" card (Agent

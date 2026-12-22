@@ -68,7 +68,7 @@ export function apiBasePath(): string {
  * relaycontrol's own sign-in page, returning to `next`. A pending invite
  * rides along: `/login` redeems it after any sign-in method.
  */
-export function serverLoginHref(next: string, invite: string | null = null): string {
+export function serverLoginHref(next: string | null, invite: string | null = null): string {
   const configured = runtimeConfig().loginPath;
   const login =
     typeof configured === "string" && configured.startsWith("/")
@@ -77,7 +77,9 @@ export function serverLoginHref(next: string, invite: string | null = null): str
   // Parsed, so a configured query keeps its own parameters and a fragment
   // stays last (the server must receive next and invite).
   const url = new URL(login, "https://relay.invalid");
-  url.searchParams.set("next", next);
+  // null: sign-in without a return page, even one in a configured loginPath.
+  if (next === null) url.searchParams.delete("next");
+  else url.searchParams.set("next", next);
   if (invite) url.searchParams.set("invite", invite);
   return `${url.pathname}${url.search}${url.hash}`;
 }
@@ -91,6 +93,11 @@ export function loginHref(
   next = `${window.location.pathname}${window.location.search}${window.location.hash}`,
 ): string {
   return serverLoginHref(next);
+}
+
+/** The sign-in page after signing out: no `next`, so nobody returns to the previous person's page. */
+export function signedOutLoginHref(): string {
+  return serverLoginHref(null);
 }
 
 /** Missing or malformed runtime flags keep the standard conversation view. */
