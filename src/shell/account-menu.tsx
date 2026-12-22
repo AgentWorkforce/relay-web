@@ -5,8 +5,9 @@
 // disclosure (no menu keyboard contract) with the same classes; on narrow
 // screens it opens above the trigger to stay inside the drawer.
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, LifeBuoy, LogOut, Settings2, Users2 } from "lucide-react";
+import { Check, Inbox, LifeBuoy, LogOut, Settings2, Users2 } from "lucide-react";
 import { useSignOut } from "../auth/sign-out";
+import { useProductCapabilities } from "../features/product-capabilities";
 import { branding } from "./branding";
 import styles from "./workspace-switcher.module.css";
 
@@ -61,6 +62,7 @@ export function AccountMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const signOut = useSignOut();
+  const { assistants } = useProductCapabilities().capabilities;
 
   useEffect(() => {
     if (!open) return;
@@ -153,6 +155,17 @@ export function AccountMenu({
             <Settings2 size={18} aria-hidden="true" />
             Manage workspace
           </a>
+          {assistants && (
+            // Control's own page, not a dashboard route.
+            <a
+              href="/cloud/assistants"
+              className={`${styles.item} flex items-center text-sm`}
+              onClick={() => setOpen(false)}
+            >
+              <Inbox size={18} aria-hidden="true" />
+              Assistant questions
+            </a>
+          )}
           {branding().supportUrl && (
             <a
               href={branding().supportUrl!}

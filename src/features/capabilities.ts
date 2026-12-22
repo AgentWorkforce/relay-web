@@ -24,6 +24,8 @@ const responseSchema = z.object({
     connect: z.boolean().default(false),
     // A link may show its first messages before sign-in; older installs omit it.
     session_share_preview: z.boolean().default(false),
+    // Apps may ask a member's own assistant; Control serves the pages. Older installs omit it.
+    assistants: z.boolean().default(false),
   }),
 });
 export type ProductCapabilities = z.infer<
@@ -41,6 +43,7 @@ export const NO_CAPABILITIES: ProductCapabilities = Object.freeze({
   session_shares: false,
   connect: false,
   session_share_preview: false,
+  assistants: false,
 });
 
 export async function getProductCapabilities(signal: AbortSignal) {

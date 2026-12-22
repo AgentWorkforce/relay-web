@@ -14,6 +14,8 @@ import { FlowsApp } from "../flows/flows-app";
 import { ChiefPage } from "../chief/chief-page";
 import { getAccount } from "../api/client";
 import { TokensSection } from "../admin/tokens";
+import { AccountMenu } from "../shell/account-menu";
+import { ProductCapabilitiesProvider, useProductCapabilities } from "./product-capabilities";
 import { adminApi } from "../admin/api";
 
 vi.mock("../dashboard", () => ({ Dashboard: () => <p>Session workspace</p> }));
@@ -301,3 +303,25 @@ it("hides workflow token creation by default and submits the visible purpose aft
   );
   expect(screen.queryByText(/no longer enabled/)).toBeNull();
 });
+
+it.each([
+  [{ ...OFF, assistants: true }, "/cloud/assistants"],
+  [{ ...OFF, assistants: false }, undefined],
+  // A Control version without the key.
+  [OFF, undefined],
+])("links assistant questions from the account menu only when served: %j", async (capabilities, href) => {
+  fetchMock.mockImplementation(async () => response(capabilities));
+  render(
+    <ProductCapabilitiesProvider>
+      <AccountMenu userName="Member" workspaceName="Workspace" />
+      <Status />
+    </ProductCapabilitiesProvider>,
+  );
+  await screen.findByText("ready");
+  fireEvent.click(screen.getByRole("button", { name: "Account and workspaces: Member" }));
+  expect(screen.getByRole("link", { name: "Members" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Assistant questions" })?.getAttribute("href")).toBe(href);
+});
+function Status() {
+  return <span>{useProductCapabilities().status}</span>;
+}

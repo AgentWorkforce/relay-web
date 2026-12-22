@@ -310,6 +310,11 @@ remains responsible for authenticated API enforcement.
 
 A Control version without this endpoint keeps these features unavailable.
 
+With `assistants` true, the account menu links to Control's own
+`/cloud/assistants` page ("Assistant questions"), and Settings links owners and
+admins to `/cloud/assistants/apps` ("Assistant applications"). The edge must
+send `/cloud/assistants` paths to Control.
+
 The session **Delete session** control requires both an owner/admin role and
 `session_delete: true`. Control derives that capability from its erase URL/secret
 configuration and operator-controls gate; it is not a `SELFHOST_FEATURES` switch.
