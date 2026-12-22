@@ -153,7 +153,10 @@ function namesOf(workspaceId: string) {
 }
 
 function learn(known: Map<number, GroupName>, answer: GroupAnswer) {
-  for (const group of answer.access.groups) known.set(group.gid, { kind: "group" });
+  // A gid this answer doesn't name is counted, but never erases a name another answer gave.
+  for (const group of answer.access.groups) {
+    if (!known.has(group.gid)) known.set(group.gid, { kind: "group" });
+  }
   for (const share of answer.groups) {
     known.set(
       share.gid,
