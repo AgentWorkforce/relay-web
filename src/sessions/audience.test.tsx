@@ -32,7 +32,11 @@ describe("the label text", () => {
   ]);
 
   it("says Private with no one else on the policy", () => {
-    expect(text(policy())).toEqual({ shared: false, text: "Private", full: "Private: only the owner can read this session" });
+    expect(text(policy())).toEqual({ shared: false, text: "Private", full: "Private: not shared with any team or person" });
+    // A working share link is not denied.
+    expect(audienceText(audienceOf(policy()), { link: true }).full).toBe(
+      "Private: not shared with any team or person. Its share link still works",
+    );
     // Write-only grants, former members and retired groups read nothing.
     expect(text(policy({
       members: [person("u2", "w"), { userId: "u3", perm: "r", member: false }],
@@ -107,6 +111,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
 });
@@ -118,7 +123,7 @@ describe("the session header", () => {
   it("says Private for an owner's unshared session", async () => {
     serve({ [`GET ${access("s1")}`]: json({ access: policy() }) });
     view();
-    const label = await within(await identity()).findByLabelText("Sharing: Private: only the owner can read this session");
+    const label = await within(await identity()).findByLabelText("Sharing: Private: not shared with any team or person");
     expect(label).toHaveTextContent("Private");
     // Nothing to name: the directory share answer is never asked for.
     expect(calls).not.toContain(`GET ${access("s1")}/groups`);
@@ -144,6 +149,20 @@ describe("the session header", () => {
     });
     view();
     expect(await within(await identity()).findByLabelText("Sharing: Shared with 1 group")).toHaveTextContent("Shared with 1 group");
+  });
+
+  it("leaves out a removed team from a real share answer", async () => {
+    const shared = policy({ groups: [{ gid: 101, perm: "r" }, { gid: 104, perm: "r" }] });
+    serve({
+      [`GET ${access("s1")}`]: json({ access: shared }),
+      [`GET ${access("s1")}/groups`]: json({
+        access: shared,
+        groups: [share(DESIGN, 101, "Design"), share(RESEARCH, 104, "Research", "tombstoned")],
+      }),
+    });
+    view();
+    expect(await within(await identity()).findByLabelText("Sharing: Shared with Design")).toHaveTextContent("Shared with Design");
+    expect(screen.queryByText(/Research/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -227,6 +246,80 @@ describe("the sessions list", () => {
     expect(within(await rowOf("theirs")).queryByLabelText(/^Sharing:/)).not.toBeInTheDocument();
     // A team's name, once learned, is not asked for again for another row.
     expect(calls.filter((call) => call.endsWith("/access/groups"))).toHaveLength(1);
+  });
+
+  it("takes no room in a row while loading or once hidden", async () => {
+    let release!: () => void;
+    serve({
+      "GET /v1/workspaces/w/sessions": list(["theirs"]),
+      [`GET ${access("theirs")}`]: () => new Promise<Response>((resolve) => (release = () => resolve(denied()))),
+    });
+    page();
+    const row = await rowOf("theirs");
+    // Loading: only a zero-size, absolutely placed sentinel, on the title's line.
+    const sentinel = await waitFor(() => {
+      const found = row.querySelector("[data-audience-sentinel]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(sentinel).toHaveClass("absolute", "size-0");
+    expect(sentinel).toHaveAttribute("aria-hidden", "true");
+    // No meta line is added for it.
+    expect(row.querySelectorAll("td:nth-child(3) > span")).toHaveLength(0);
+    await act(async () => release());
+    await waitFor(() => expect(row.querySelector("[data-audience-sentinel]")).toBeNull());
+    expect(row.querySelectorAll("td:nth-child(3) > span")).toHaveLength(0);
+    expect(within(row).queryByLabelText(/^Sharing:/)).not.toBeInTheDocument();
+  });
+
+  it("says Private next to a working link share without denying the link", async () => {
+    serve({
+      "GET /v1/workspaces/w/sessions": list(["mine"]),
+      "GET /v1/workspaces/w/session-shares": json({
+        shares: [{
+          id: "55555555-5555-4555-8555-555555555555", sessionId: "mine", source: "codex", title: null,
+          createdAt: "2026-11-10T10:00:00Z", expiresAt: "2099-01-01T00:00:00Z", revokedAt: null, status: "active",
+          openCount: 0, lastOpenedAt: null, savedBy: [],
+        }],
+        nextCursor: null,
+      }),
+      [`GET ${access("mine")}`]: json({ access: policy() }),
+    });
+    page();
+    const row = await rowOf("mine");
+    await within(row).findByTitle("Has a working share link");
+    const label = await within(row).findByLabelText(
+      "Sharing: Private: not shared with any team or person. Its share link still works",
+    );
+    expect(label).toHaveTextContent("Private");
+    expect(label).not.toHaveAttribute("title", expect.stringMatching(/only the owner/));
+    // The row's link names the label as its description.
+    const rowLink = screen.getByRole("link", { name: /mine/ });
+    expect(rowLink.getAttribute("aria-describedby")!.split(" ")).toContain(label.id);
+  });
+
+  it("asks a failing share answer once across rows, then names them after the back-off", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ids = ["team-a", "team-b", "team-c", "team-d", "team-e"];
+    const team = policy({ groups: [{ gid: 101, perm: "r" }] });
+    let directory = false;
+    const routes: Routes = { "GET /v1/workspaces/w/sessions": list(ids) };
+    for (const id of ids) {
+      routes[`GET ${access(id)}`] = json({ access: team });
+      routes[`GET ${access(id)}/groups`] = () => directory
+        ? Response.json({ access: team, groups: [share(DESIGN, 101, "Design")] })
+        : Response.json({ error: "directory_unavailable", message: "Down." }, { status: 503 });
+    }
+    serve(routes);
+    page();
+    await waitFor(() => expect(screen.getAllByLabelText("Sharing: Shared with 1 group")).toHaveLength(ids.length));
+    const groupCalls = () => calls.filter((call) => call.endsWith("/access/groups"));
+    expect(groupCalls()).toHaveLength(1);
+    directory = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    await waitFor(() => expect(screen.getAllByLabelText("Sharing: Shared with Design")).toHaveLength(ids.length));
+    expect(groupCalls()).toHaveLength(2);
+    vi.useRealTimers();
   });
 
   it("asks for at most a few rows at a time and never blocks the list", async () => {

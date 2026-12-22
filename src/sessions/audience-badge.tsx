@@ -25,37 +25,51 @@ function useNearViewport(element: Element | null, watch: boolean) {
 /**
  * Who this session is shared with: "Private", "Shared with Design +1 more",
  * "Shared with 2 people". Shown only to someone who may read the session's
- * access (its owner or an access administrator); hidden for everyone else.
- * `lazy` asks only while the label is near the viewport: a row scrolled away
- * before its turn is not read.
+ * access (its owner, an access administrator, or a workspace owner or admin);
+ * hidden for everyone else. `lazy` asks only while the label is near the
+ * viewport: a row scrolled away before its turn is not read. `link`: the
+ * session has a working share link, which a Private label must not deny.
+ *
+ * Until there is something to show it takes no room: the observer watches a
+ * zero-size, absolutely placed sentinel, so a row neither grows while it
+ * loads nor shrinks when the answer is a 403.
  */
 export function SessionAudienceBadge({
   workspaceId,
   sessionId,
   lazy = false,
+  link = false,
+  id,
   className,
+  wrapperClassName,
 }: {
   workspaceId: string;
   sessionId: string;
   lazy?: boolean;
+  link?: boolean;
+  /** For a link that names the label in its aria-describedby. */
+  id?: string;
   className?: string;
+  /** The wrapper is the flex item in a row; the badge sits inside it. */
+  wrapperClassName?: string;
 }) {
-  // The placeholder, then the badge itself: what the observer watches.
+  // The sentinel, then the badge itself: what the observer watches.
   const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
   const near = useNearViewport(anchor, lazy);
   const state = useSessionAudience(workspaceId, sessionId, !lazy || near);
-  if (state.status === "hidden") {
-    // Nothing to show for good, or until a read that failed for now is tried again.
-    return state.retry ? <span ref={setAnchor} aria-hidden="true" className="inline-block h-4 w-px" /> : null;
+  if (state.status !== "ready") {
+    // Loading, or hidden until a read that failed for now is tried again;
+    // hidden for good renders nothing.
+    return state.status === "loading" || state.retry ? (
+      <span ref={setAnchor} aria-hidden="true" data-audience-sentinel="" className="pointer-events-none absolute size-0" />
+    ) : null;
   }
-  if (state.status === "loading") {
-    return <span ref={setAnchor} aria-hidden="true" className="inline-block h-4 w-px" />;
-  }
-  const { shared, text, full } = audienceText(state.audience);
+  const { shared, text, full } = audienceText(state.audience, { link });
   const Icon = shared ? Users : Lock;
   return (
-    <span ref={setAnchor} className="inline-flex min-w-0 max-w-full">
+    <span ref={setAnchor} className={cn("inline-flex min-w-0 max-w-full", wrapperClassName)}>
       <Badge
+        id={id}
         variant="default"
         className={cn("max-w-full gap-1", className)}
         title={full}

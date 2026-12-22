@@ -1043,6 +1043,7 @@ function SessionList({
                 const title = sessionTitle(row);
                 const subtitle = sessionSubtitle(row);
                 const subtitleId = `session-caption-${encodeURIComponent(sessionKey(row))}`;
+                const sharingId = `session-sharing-${encodeURIComponent(sessionKey(row))}`;
                 const project = projectLabel(row);
                 const isShared = shared.has(sessionKey(row));
                 const key = sessionActivity(row, now);
@@ -1101,7 +1102,7 @@ function SessionList({
                         onClick={onLinkClick}
                         title={title}
                         aria-label={[title, isShared && "Shared", row.shortSummary].filter(Boolean).join(". ")}
-                        aria-describedby={subtitle ? subtitleId : undefined}
+                        aria-describedby={[subtitle && subtitleId, sharingId].filter(Boolean).join(" ") || undefined}
                         className={`${styles.sessionLink} flex min-w-0 items-center gap-2 font-medium`}
                       >
                         <span className={styles.sessionTitle}>
@@ -1116,6 +1117,16 @@ function SessionList({
                                 Shared
                               </span>
                             )}
+                            {/* On the title's line, so a row never changes height for it. */}
+                            <SessionAudienceBadge
+                              workspaceId={workspaceId}
+                              sessionId={row.sessionId}
+                              lazy
+                              link={isShared}
+                              id={sharingId}
+                              wrapperClassName="max-w-[50%] shrink-0"
+                              className="px-2 py-0 text-[10px] leading-4"
+                            />
                           </span>
                           {row.shortSummary && (
                             <span className="block truncate text-xs font-normal text-muted-foreground" title={row.shortSummary}>
@@ -1127,23 +1138,20 @@ function SessionList({
                           </span>
                         </span>
                       </a>
-                      {/* Hidden while empty: the sharing label shows only once read, and only to whoever may read the access. */}
-                      <span className="relative z-10 mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden">
-                        <GroupBadge group={row.group} className="px-2 py-0 text-[10px]" />
-                        <SessionAudienceBadge
-                          workspaceId={workspaceId}
-                          sessionId={row.sessionId}
-                          lazy
-                          className="min-w-0 px-2 py-0 text-[10px]"
-                        />
-                        {row.parentSessionIds.length > 0 && <span>Subagent</span>}
-                        {row.childSessionCount > 0 && (
-                          <span>
-                            {row.childSessionCount}{" "}
-                            {row.childSessionCount === 1 ? "subagent" : "subagents"}
-                          </span>
-                        )}
-                      </span>
+                      {(row.group ||
+                        row.parentSessionIds.length > 0 ||
+                        row.childSessionCount > 0) && (
+                        <span className="relative z-10 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                          <GroupBadge group={row.group} className="px-2 py-0 text-[10px]" />
+                          {row.parentSessionIds.length > 0 && <span>Subagent</span>}
+                          {row.childSessionCount > 0 && (
+                            <span>
+                              {row.childSessionCount}{" "}
+                              {row.childSessionCount === 1 ? "subagent" : "subagents"}
+                            </span>
+                          )}
+                        </span>
+                      )}
                       {row.search?.snippet && (
                         <span className="relative z-10 mt-1 block truncate text-xs text-muted-foreground">
                           {row.search.snippet}

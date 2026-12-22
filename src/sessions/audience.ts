@@ -73,7 +73,7 @@ const sentence = (parts: string[]) =>
  * The visible label (`text`, the first team name and "+N more") and the full
  * one for `aria-label` and `title` (`full`, every team named).
  */
-export function audienceText(audience: Audience): {
+export function audienceText(audience: Audience, options: { link?: boolean } = {}): {
   shared: boolean;
   text: string;
   full: string;
@@ -87,7 +87,14 @@ export function audienceText(audience: Audience): {
   ].filter((part): part is string => part !== null);
   const [first, ...more] = audience.teams;
   if (first === undefined && !rest.length) {
-    return { shared: false, text: "Private", full: "Private: only the owner can read this session" };
+    // Private means no team or person: a working share link still lets its holders read it.
+    return {
+      shared: false,
+      text: "Private",
+      full: options.link
+        ? "Private: not shared with any team or person. Its share link still works"
+        : "Private: not shared with any team or person",
+    };
   }
   const compact = first === undefined ? rest : [more.length ? `${first} +${more.length} more` : first, ...rest];
   return {
@@ -113,7 +120,7 @@ const FRESH_MS = 2 * 60_000;
 /** A read that failed for now (offline, unavailable) is tried again after this long. */
 const RETRY_MS = 30_000;
 
-/** `retry`: the read failed for now, so the label asks again by itself at `until`. */
+/** `retry`: the label asks again by itself at `until` (a read that failed for now, or team names that were unavailable). */
 type Entry = { state: AudienceState; until: number; stale: boolean; retry: boolean };
 
 const entries = new Map<string, Entry>();
@@ -132,6 +139,10 @@ let running = 0;
 let generation = 0;
 /** Per workspace: gid to what a directory share answer said about it, and when it was first learned. */
 const names = new Map<string, { at: number; known: Map<number, GroupName> }>();
+/** Per workspace: until when no share answer is asked for, after one failed. */
+const namesDown = new Map<string, number>();
+/** How long a failed share answer holds off the next: each one is a directory publish. */
+export const NAMES_BACKOFF_MS = 30_000;
 /** Per workspace: the share answer being read, which names gids for every row. */
 const naming = new Map<string, Promise<void>>();
 /** Workspaces where no session's access can be read: nothing more is asked. */
@@ -173,33 +184,41 @@ function learn(known: Map<number, GroupName>, answer: GroupAnswer) {
 const final = (error: unknown) =>
   error instanceof ApiError && error.status >= 400 && error.status < 500;
 
-async function read(workspaceId: string, sessionId: string): Promise<AudienceState> {
+type Read = { state: AudienceState; partial: boolean };
+
+async function read(workspaceId: string, sessionId: string): Promise<Read> {
   let policy = (await sessionAccessApi.get(workspaceId, sessionId)).access;
   const known = namesOf(workspaceId);
   const unnamed = () => policy.groups.some((group) => reads(group.perm) && !known.has(group.gid));
+  const down = () => Date.now() < (namesDown.get(workspaceId) ?? 0);
   // Only the share answer names directory groups, and it costs Control a
-  // directory publish, so it is asked only for gids no earlier answer named,
-  // one at a time per workspace: rows sharing a team wait for one answer.
-  for (let waiting = naming.get(workspaceId); waiting && unnamed(); waiting = naming.get(workspaceId)) {
+  // directory snapshot and publish, so it is asked only for gids no earlier
+  // answer named, one at a time per workspace (rows sharing a team wait for
+  // one answer), and not at all for a while after one failed.
+  for (let waiting = naming.get(workspaceId); waiting && unnamed() && !down(); waiting = naming.get(workspaceId)) {
     await waiting;
   }
-  if (unnamed()) {
+  if (unnamed() && !down()) {
     const asking = sessionAccessApi
       .groups(workspaceId, sessionId, new AbortController().signal)
       .then((answer) => {
         learn(known, answer);
         policy = answer.access;
       })
-      // Names unavailable (an older Control, or the directory is down):
-      // those groups are counted, not named.
-      .catch(() => undefined)
+      // Names unavailable (the directory is down or stale, or an older
+      // Control): those groups are counted, not named, and every row waits
+      // out the back-off instead of asking again.
+      .catch(() => {
+        namesDown.set(workspaceId, Date.now() + NAMES_BACKOFF_MS);
+      })
       .finally(() => {
         if (naming.get(workspaceId) === asking) naming.delete(workspaceId);
       });
     naming.set(workspaceId, asking);
     await asking;
   }
-  return { status: "ready", audience: audienceOf(policy, known) };
+  // Counted for want of names: read again once the back-off is over.
+  return { state: { status: "ready", audience: audienceOf(policy, known) }, partial: unnamed() };
 }
 
 function settle(key: string, state: AudienceState, wait: number, retry = false) {
@@ -234,7 +253,7 @@ function pump() {
     reading.add(key);
     read(workspaceId, sessionId)
       .then(
-        (state) => started === generation && settle(key, state, FRESH_MS),
+        ({ state, partial }) => started === generation && settle(key, state, partial ? NAMES_BACKOFF_MS : FRESH_MS, partial),
         (error: unknown) => {
           if (started !== generation) return;
           if (error instanceof ApiError && WORKSPACE_REFUSALS.has(error.code)) {
@@ -292,6 +311,7 @@ export function invalidateAudience(workspaceId: string, sessionId: string) {
 /** Read every label of this workspace again, for example on the list's Refresh. */
 export function refreshAudiences(workspaceId: string) {
   names.delete(workspaceId);
+  namesDown.delete(workspaceId);
   unconfigured.delete(workspaceId);
   // Reads still running have no entry yet, and their answers may be old.
   for (const key of new Set([...entries.keys(), ...reading])) {
@@ -312,6 +332,7 @@ export function resetAudienceCache() {
   generation += 1;
   entries.clear();
   names.clear();
+  namesDown.clear();
   naming.clear();
   unconfigured.clear();
   interest.clear();
@@ -359,5 +380,5 @@ export function useSessionAudience(
   }, [enabled, visible, workspaceId, sessionId, entry, retries]);
   if (!enabled) return HIDDEN;
   if (!entry) return LOADING;
-  return entry.retry ? RETRYING : entry.state;
+  return entry.retry && entry.state.status === "hidden" ? RETRYING : entry.state;
 }
