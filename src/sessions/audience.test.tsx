@@ -257,15 +257,32 @@ describe("the sessions list", () => {
     expect(most).toBe(AUDIENCE_CONCURRENCY);
   });
 
-  it("asks only for rows near the viewport", async () => {
-    const observed: Array<{ element: Element; callback: IntersectionObserverCallback }> = [];
+  /** A stand-in IntersectionObserver: `show` and `hide` move a row in and out of view. */
+  function viewport(initially: (element: Element) => boolean = () => false) {
+    const live = new Set<{ element: Element; callback: IntersectionObserverCallback }>();
     vi.stubGlobal("IntersectionObserver", class {
+      private watched: { element: Element; callback: IntersectionObserverCallback } | null = null;
       constructor(private callback: IntersectionObserverCallback) {}
-      observe(element: Element) { observed.push({ element, callback: this.callback }); }
-      disconnect() {}
-      unobserve() {}
+      observe(element: Element) {
+        this.watched = { element, callback: this.callback };
+        live.add(this.watched);
+        if (initially(element)) queueMicrotask(() => this.watched && this.callback([{ isIntersecting: true, target: element } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+      }
+      disconnect() { if (this.watched) live.delete(this.watched); this.watched = null; }
+      unobserve() { this.disconnect(); }
       takeRecords() { return []; }
     });
+    const move = (row: Element, isIntersecting: boolean) =>
+      act(() => {
+        for (const { element, callback } of [...live]) {
+          if (row.contains(element)) callback([{ isIntersecting, target: element } as IntersectionObserverEntry], {} as IntersectionObserver);
+        }
+      });
+    return { live, show: (row: Element) => move(row, true), hide: (row: Element) => move(row, false) };
+  }
+
+  it("asks only for rows near the viewport", async () => {
+    const screenful = viewport();
     serve({
       "GET /v1/workspaces/w/sessions": list(["near", "far"]),
       [`GET ${access("near")}`]: json({ access: policy() }),
@@ -273,13 +290,109 @@ describe("the sessions list", () => {
     });
     page();
     const near = await rowOf("near");
-    await waitFor(() => expect(observed).toHaveLength(2));
+    await waitFor(() => expect(screenful.live.size).toBe(2));
     await act(async () => {});
     expect(accessCalls()).toEqual([]);
-    const entry = observed.find(({ element }) => near.contains(element))!;
-    act(() => entry.callback([{ isIntersecting: true, target: entry.element } as IntersectionObserverEntry], {} as IntersectionObserver));
+    await screenful.show(near);
     expect(await within(near).findByLabelText(/^Sharing: Private/)).toBeVisible();
     expect(accessCalls()).toEqual([`GET ${access("near")}`]);
+  });
+
+  it("drops a queued row that scrolls away before its turn", async () => {
+    const ids = Array.from({ length: AUDIENCE_CONCURRENCY + 2 }, (_, index) => `row-${index}`);
+    const screenful = viewport(() => true);
+    const waiting: Array<() => void> = [];
+    const routes: Routes = { "GET /v1/workspaces/w/sessions": list(ids) };
+    for (const id of ids) {
+      routes[`GET ${access(id)}`] = () =>
+        new Promise<Response>((resolve) => waiting.push(() => resolve(Response.json({ access: policy({ sessionId: id }) }))));
+    }
+    serve(routes);
+    page();
+    await waitFor(() => expect(accessCalls()).toHaveLength(AUDIENCE_CONCURRENCY));
+    const [first, second] = ids.slice(AUDIENCE_CONCURRENCY);
+    await screenful.hide(await rowOf(first!));
+    while (waiting.length) await act(async () => waiting.shift()!());
+    await waitFor(() => expect(accessCalls(second)).toHaveLength(1));
+    await act(async () => {});
+    expect(accessCalls(first)).toEqual([]);
+    expect(within(await rowOf(first!)).queryByLabelText(/^Sharing:/)).not.toBeInTheDocument();
+  });
+
+  it("labels rows that rendered before the capability answer", async () => {
+    viewport(() => true);
+    let capable!: () => void;
+    const answered = new Promise<void>((resolve) => (capable = resolve));
+    serve({
+      "GET /v1/capabilities": async () => {
+        await answered;
+        return Response.json({ capabilities: { flows: false, chief: false, relayfile: false, session_access: true } });
+      },
+      "GET /v1/workspaces/w/sessions": list(["early"]),
+      [`GET ${access("early")}`]: json({ access: policy() }),
+    });
+    page();
+    const early = await rowOf("early");
+    expect(accessCalls()).toEqual([]);
+    await act(async () => capable());
+    expect(await within(early).findByLabelText(/^Sharing: Private/)).toBeVisible();
+  });
+
+  it("stops asking once the workspace refuses every session", async () => {
+    const ids = Array.from({ length: AUDIENCE_CONCURRENCY + 2 }, (_, index) => `row-${index}`);
+    const waiting: Array<() => void> = [];
+    const routes: Routes = { "GET /v1/workspaces/w/sessions": list(ids) };
+    for (const id of ids) {
+      routes[`GET ${access(id)}`] = () =>
+        new Promise<Response>((resolve) => waiting.push(() =>
+          resolve(Response.json({ error: "session_access_not_configured", message: "Off." }, { status: 404 }))));
+    }
+    serve(routes);
+    page();
+    await waitFor(() => expect(accessCalls()).toHaveLength(AUDIENCE_CONCURRENCY));
+    while (waiting.length) await act(async () => waiting.shift()!());
+    await act(async () => {});
+    expect(accessCalls()).toHaveLength(AUDIENCE_CONCURRENCY);
+    expect(screen.queryByLabelText(/^Sharing:/)).not.toBeInTheDocument();
+  });
+
+  it("reads labels and team names again on Refresh", async () => {
+    let name = "Design";
+    const team = policy({ groups: [{ gid: 101, perm: "r" }] });
+    serve({
+      "GET /v1/workspaces/w/sessions": list(["mine"]),
+      [`GET ${access("mine")}`]: json({ access: team }),
+      [`GET ${access("mine")}/groups`]: () => Response.json({ access: team, groups: [share(DESIGN, 101, name)] }),
+    });
+    page();
+    const mine = await rowOf("mine");
+    await within(mine).findByLabelText("Sharing: Shared with Design");
+    name = "Design Systems";
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await within(await rowOf("mine")).findByLabelText("Sharing: Shared with Design Systems")).toBeVisible();
+  });
+});
+
+describe("a read that failed for now", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("is hidden, then tried again by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let up = false;
+    serve({
+      [`GET ${access("s1")}`]: () => up
+        ? Response.json({ access: policy() })
+        : Response.json({ error: "session_access_unavailable", message: "Down." }, { status: 503 }),
+    });
+    withCapabilities(<SessionView workspaceId="w" sessionId="s1" source="codex" event={null} />);
+    const header = await screen.findByRole("group", { name: "Session identity" });
+    await waitFor(() => expect(accessCalls("s1")).toHaveLength(1));
+    await act(async () => {});
+    expect(within(header).queryByLabelText(/^Sharing:/)).not.toBeInTheDocument();
+    up = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(await within(header).findByLabelText(/^Sharing: Private/)).toBeVisible();
+    expect(accessCalls("s1")).toHaveLength(2);
   });
 });
 

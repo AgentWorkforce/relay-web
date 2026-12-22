@@ -6,7 +6,7 @@
 // The sessions list carries no audience, so each visible row asks for its own:
 // answers are cached, at most a few requests run at once, and a row that
 // scrolled away before its turn never asks.
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "../admin/api";
 import { useProductCapabilities } from "../features/product-capabilities";
 import { sessionAccessApi, type AccessPolicy, type GroupAnswer } from "./access-api";
@@ -100,10 +100,12 @@ export function audienceText(audience: Audience): {
 export type AudienceState =
   | { status: "loading" }
   | { status: "ready"; audience: Audience }
-  | { status: "hidden" };
+  /** `retry`: the read failed for now and will be tried again. */
+  | { status: "hidden"; retry?: true };
 
 const LOADING: AudienceState = { status: "loading" };
 const HIDDEN: AudienceState = { status: "hidden" };
+const RETRYING: AudienceState = { status: "hidden", retry: true };
 /** At most this many access reads run at once. */
 export const AUDIENCE_CONCURRENCY = 4;
 /** An answer is read again after this long, when next shown. */
@@ -111,7 +113,8 @@ const FRESH_MS = 2 * 60_000;
 /** A read that failed for now (offline, unavailable) is tried again after this long. */
 const RETRY_MS = 30_000;
 
-type Entry = { state: AudienceState; until: number; stale: boolean };
+/** `retry`: the read failed for now, so the label asks again by itself at `until`. */
+type Entry = { state: AudienceState; until: number; stale: boolean; retry: boolean };
 
 const entries = new Map<string, Entry>();
 const listeners = new Map<string, Set<() => void>>();
@@ -125,8 +128,8 @@ const queue: string[] = [];
 let running = 0;
 /** Bumped by resetAudienceCache, so a read from before it settles nothing. */
 let generation = 0;
-/** Per workspace: gid to what a directory share answer said about it. */
-const names = new Map<string, Map<number, GroupName>>();
+/** Per workspace: gid to what a directory share answer said about it, and when it was first learned. */
+const names = new Map<string, { at: number; known: Map<number, GroupName> }>();
 /** Per workspace: the share answer being read, which names gids for every row. */
 const naming = new Map<string, Promise<void>>();
 /** Workspaces where no session's access can be read: nothing more is asked. */
@@ -140,10 +143,11 @@ function notify(key: string) {
   for (const listener of listeners.get(key) ?? []) listener();
 }
 
+/** Names are learned again once they are as old as an answer, so a rename or a retired group shows. */
 function namesOf(workspaceId: string) {
-  let known = names.get(workspaceId);
-  if (!known) names.set(workspaceId, (known = new Map()));
-  return known;
+  let entry = names.get(workspaceId);
+  if (!entry || Date.now() - entry.at > FRESH_MS) names.set(workspaceId, (entry = { at: Date.now(), known: new Map() }));
+  return entry.known;
 }
 
 function learn(known: Map<number, GroupName>, answer: GroupAnswer) {
@@ -193,8 +197,14 @@ async function read(workspaceId: string, sessionId: string): Promise<AudienceSta
   return { status: "ready", audience: audienceOf(policy, known) };
 }
 
-function settle(key: string, state: AudienceState, wait: number) {
-  entries.set(key, { state, until: Date.now() + wait, stale: again.delete(key) });
+function settle(key: string, state: AudienceState, wait: number, retry = false) {
+  entries.set(key, { state, until: Date.now() + wait, stale: again.delete(key), retry });
+}
+
+/** Hide a key for good in a workspace that refused every session. */
+function refuse(key: string) {
+  again.delete(key);
+  entries.set(key, { state: HIDDEN, until: Infinity, stale: false, retry: false });
 }
 
 function pump() {
@@ -207,6 +217,13 @@ function pump() {
       continue;
     }
     const [workspaceId, sessionId] = JSON.parse(key) as [string, string];
+    // A workspace-wide refusal arrived while this waited.
+    if (unconfigured.has(workspaceId)) {
+      pending.delete(key);
+      refuse(key);
+      notify(key);
+      continue;
+    }
     const started = generation;
     running += 1;
     read(workspaceId, sessionId)
@@ -214,9 +231,13 @@ function pump() {
         (state) => started === generation && settle(key, state, FRESH_MS),
         (error: unknown) => {
           if (started !== generation) return;
-          if (error instanceof ApiError && WORKSPACE_REFUSALS.has(error.code)) unconfigured.add(workspaceId);
+          if (error instanceof ApiError && WORKSPACE_REFUSALS.has(error.code)) {
+            unconfigured.add(workspaceId);
+            return refuse(key);
+          }
           // Signed out, offline or unavailable: hidden for now, asked again later.
-          settle(key, HIDDEN, final(error) ? FRESH_MS : RETRY_MS);
+          if (final(error)) settle(key, HIDDEN, FRESH_MS);
+          else settle(key, HIDDEN, RETRY_MS, true);
         },
       )
       .finally(() => {
@@ -241,7 +262,7 @@ function want(workspaceId: string, sessionId: string): () => void {
   };
   if (pending.has(key)) return release;
   if (unconfigured.has(workspaceId)) {
-    entries.set(key, { state: HIDDEN, until: Infinity, stale: false });
+    refuse(key);
     notify(key);
     return release;
   }
@@ -256,7 +277,21 @@ function want(workspaceId: string, sessionId: string): () => void {
  * screen keeps its old text until the new answer arrives.
  */
 export function invalidateAudience(workspaceId: string, sessionId: string) {
-  const key = keyOf(workspaceId, sessionId);
+  // A change can name a group no answer named yet, or one renamed since.
+  names.delete(workspaceId);
+  mark(keyOf(workspaceId, sessionId));
+}
+
+/** Read every label of this workspace again, for example on the list's Refresh. */
+export function refreshAudiences(workspaceId: string) {
+  names.delete(workspaceId);
+  unconfigured.delete(workspaceId);
+  for (const key of [...entries.keys()]) {
+    if ((JSON.parse(key) as [string, string])[0] === workspaceId) mark(key);
+  }
+}
+
+function mark(key: string) {
   if (pending.has(key)) again.add(key);
   const entry = entries.get(key);
   if (entry) entries.set(key, { ...entry, stale: true });
@@ -302,11 +337,17 @@ export function useSessionAudience(
     useCallback((listener: () => void) => subscribe(key, listener), [key]),
     () => entries.get(key),
   );
+  // A failed read asks again by itself once its wait is over.
+  const [retries, setRetries] = useState(0);
   useEffect(() => {
     if (!enabled || !visible) return;
-    if (entry && !entry.stale && Date.now() < entry.until) return;
-    return want(workspaceId, sessionId);
-  }, [enabled, visible, workspaceId, sessionId, entry]);
+    const wait = entry && !entry.stale ? entry.until - Date.now() : 0;
+    if (wait <= 0) return want(workspaceId, sessionId);
+    if (!entry?.retry) return;
+    const timer = window.setTimeout(() => setRetries((value) => value + 1), wait);
+    return () => window.clearTimeout(timer);
+  }, [enabled, visible, workspaceId, sessionId, entry, retries]);
   if (!enabled) return HIDDEN;
-  return entry?.state ?? LOADING;
+  if (!entry) return LOADING;
+  return entry.retry ? RETRYING : entry.state;
 }

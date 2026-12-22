@@ -87,6 +87,7 @@ import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
 import { SessionAudienceBadge } from "./audience-badge";
+import { refreshAudiences } from "./audience";
 import { SessionSearch } from "./SessionSearch";
 import { SessionsSkeleton } from "./SessionsSkeleton";
 import { SharedTab } from "./share/SharedWithMe";
@@ -534,6 +535,10 @@ function SessionList({
   onSignedOut: () => void;
 }) {
   const [reload, setReload] = useState(0);
+  // Refresh and Retry read the sharing labels again too.
+  useEffect(() => {
+    if (reload) refreshAudiences(workspaceId);
+  }, [reload, workspaceId]);
   const [appended, setAppended] = useState<{
     key: string;
     rows: SessionRow[];
