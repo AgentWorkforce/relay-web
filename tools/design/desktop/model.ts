@@ -33,6 +33,8 @@ export const MACHINES: { id: MachineId; name: string; kind: "laptop" | "desktop"
 export type Status = "active" | "idle" | "finished" | "archived";
 export type Upload = "local" | "waiting" | "uploading" | "uploaded" | "retry" | "stopped";
 
+/** The state in words. An agent that can't get on is stuck, as on the Agents page */
+export const statusOf = (s: DesktopSession) => (s.stuck ? "Stuck" : STATUS_LABEL[s.status]);
 export const STATUS_LABEL: Record<Status, string> = { active: "Active", idle: "Idle", finished: "Finished", archived: "Archived" };
 export const UPLOAD_LABEL: Record<Upload, string> = {
   local: "Local only",
@@ -64,6 +66,8 @@ export type DesktopSession = {
   unread?: boolean;
   /** Started by another agent or a teammate, without a terminal – it can be messaged, taken over or ended */
   spawnedBy?: string;
+  /** It can't get on by itself: why, in a few words */
+  stuck?: string;
   /** The task (initiative) it belongs to, for the Orchestrator's "show this task's sessions" */
   task?: string;
   /** Where it runs, for "Open" */
@@ -73,10 +77,11 @@ export type DesktopSession = {
 };
 
 const PROJECTS = ["relay-desktop", "cloud", "relay-web", "agentrelay.com"];
-const MODELS: Record<string, string[]> = { claude: ["claude-opus-5-5", "claude-sonnet-5-5"], codex: ["gpt-5.3-codex", "gpt-5.3-codex-mini"] };
+export const MODELS: Record<string, string[]> = { claude: ["claude-opus-5-5", "claude-sonnet-5-5"], codex: ["gpt-5.3-codex", "gpt-5.3-codex-mini"] };
 const UPLOADS: Upload[] = ["uploaded", "local", "uploaded", "waiting", "uploaded", "local", "uploading", "uploaded", "retry", "local"];
 
-// Ana's own work, written for the desktop prototype (no scripted transcript: the prompt and the answer)
+// Ana's own work, written for the desktop prototype. Chats knows these agents too and has the last word on their
+// sessions (withChatSessions in chats.ts)
 const EXTRA: Partial<SessionItem>[] = [
   {
     title: "Fix flaky upload tests",
@@ -124,7 +129,7 @@ export function desktopData() {
     const machine = MACHINES[mine % 3]!.id;
     const project = PROJECTS[(mine * 3) % PROJECTS.length]!;
     const spawned = mine === 4 || mine === 7;
-    const status: Status = mine === 0 || mine === 4 ? "active" : mine === 7 ? "idle" : mine === 9 ? "archived" : s.status === "finished" || mine % 4 === 3 ? "finished" : "idle";
+    const status: Status = mine === 0 || mine === 4 ? "active" : mine === 7 ? "idle" : mine === 9 || mine === 3 ? "archived" : s.status === "finished" || mine % 4 === 3 ? "finished" : "idle";
     sessions.push({
       id: s.id,
       item: { ...s, machine: MACHINES.find((m) => m.id === machine)!.name },
@@ -139,8 +144,8 @@ export function desktopData() {
       messages: mine % 3 !== 2 && status !== "archived",
       agentName: s.agent,
       upload: UPLOADS[mine % UPLOADS.length]!,
-      hidden: mine === 8,
-      unread: mine === 1 || mine === 2 || mine === 5,
+      hidden: mine === 5,
+      unread: mine === 1 || mine === 2,
       spawnedBy: spawned ? (mine === 4 ? "@release-lead" : "Leo Martin") : undefined,
       runningIn: (status === "active" || status === "idle") && !spawned ? (mine % 2 ? "Claude app" : `Terminal on ttys00${mine + 1}`) : undefined,
       created: s.firstTs,
@@ -177,11 +182,8 @@ export function desktopData() {
   if (DATA_MODE !== "demo") stress(sessions);
   // Demo 1 (?demo=1): infra-staging and fix-tests, the agents of the demo's story
   if (desktopDemo()) demoSessions(sessions);
-  // A spawned agent is running headless – make one of them busy so take-over has something to wait for
-  // The transcript and the Orchestrator read the browser app's data: give them the desktop's sessions
-  const byId = new Map(sessions.map((x) => [x.id, x.item]));
-  const desktop: Overview = { ...data, initiatives: data.initiatives.map((t) => ({ ...t, sessions: t.sessions.map((x) => byId.get(x.id) ?? x) })) };
-  cached = { data: desktop, sessions };
+  // The Orchestrator reads the browser app's data; workspace.ts puts the desktop's sessions and tasks into it
+  cached = { data, sessions };
   return cached;
 }
 

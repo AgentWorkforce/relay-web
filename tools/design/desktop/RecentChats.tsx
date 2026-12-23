@@ -3,6 +3,7 @@
 // started here, newest first; about five, then "Show all". Clicking one opens it on the Orchestrator page.
 import { useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { desktopDemo } from "../demo";
 import type { AskedQuestion } from "../operator2/AskPage";
 
 export type Carry = { id: number; question: string; answer?: React.ReactNode };
@@ -19,7 +20,7 @@ export function titleOf(question: string) {
 
 /** Earlier chats, so the list isn't empty on first look; they open with their answers in place */
 const EARLIER = [
-  "Why is infra-staging waiting on me?",
+  desktopDemo() ? "Why is infra-staging waiting on me?" : "Why is edge-builder waiting on me?",
   "Summarise what my agents shipped yesterday",
   "Is anyone working on the same files as fix-tests?",
   "Which sessions are blocked on review?",

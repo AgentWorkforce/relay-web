@@ -10,7 +10,7 @@ import { HarnessLogo, HARNESS_LABELS } from "../operator/WeekPanel";
 import { ago } from "../operator/model";
 import { fixtureClock } from "../scenarios";
 import { faceOf } from "../operator2/brands";
-import { MACHINES, machineName, ME, STATUS_LABEL, TASK_NAMES, UPLOAD_LABEL, type DesktopSession } from "./model";
+import { MACHINES, machineName, ME, STATUS_LABEL, statusOf, TASK_NAMES, UPLOAD_LABEL, type DesktopSession } from "./model";
 import { RoomRow, ShareLabel, useSharing } from "./demos/sharing";
 import { ROOM } from "./demos/sharing-data";
 import { DEMO_AGENT } from "./demos/approvals-data";
@@ -648,7 +648,7 @@ export function SessionsPage({
                   ))}
                   <span role="cell">
                     <span className="dk-status" data-status={s.status}>
-                      {STATUS_LABEL[s.status]}
+                      {statusOf(s)}
                     </span>
                   </span>
                   <span role="cell" className="v2-num o2-muted">

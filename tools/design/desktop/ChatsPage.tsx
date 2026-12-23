@@ -16,13 +16,14 @@ import { PanelResizer } from "../operator2/PanelResizer";
 import { HarnessLogo } from "../operator/WeekPanel";
 import { faceOf } from "../operator2/brands";
 import { ME, type DesktopSession } from "./model";
-import { decide, isOpen, REQUESTS, useInbox, type Decision, type InboxRequest } from "./inbox";
-import { ARTIFACTS, type Artifact, type ArtifactKind } from "./artifacts";
+import { decide, isOpen, REQUESTS, useInbox, wasApproved, type Decision, type InboxRequest } from "./inbox";
+import { ARTIFACTS, PR_LABEL, prStatus, type Artifact, type ArtifactKind } from "./artifacts";
 import { ACTIVE_PEOPLE, DIRECT_CHATS, GROUPS, type AgentChat, type Attachment, type ChatMessage, type Forwarded, type WorkGroup, type SessionRef } from "./chats";
 
-const AGENTS: AgentChat[] = [...GROUPS.flatMap((g) => g.chats), ...DIRECT_CHATS].filter((c, i, all) => all.findIndex((x) => x.agent === c.agent) === i);
+export const AGENTS: AgentChat[] = [...GROUPS.flatMap((g) => g.chats), ...DIRECT_CHATS].filter((c, i, all) => all.findIndex((x) => x.agent === c.agent) === i);
 const groupOf = (agent: string) => GROUPS.find((g) => g.chats.some((c) => c.agent === agent));
 const PRESENCE_LABEL = { working: "Working", idle: "Idle", ended: "Ended" } as const;
+const presenceOf = (c: AgentChat) => (c.stuck ? "Stuck" : PRESENCE_LABEL[c.presence]);
 // The Groups and Agents column: drag its edge to resize, like the app's own sidebar; remembered in this browser
 const SIDE = { default: 260, min: 200, max: 420 } as const;
 const SIDE_KEY = "agent-relay.desktop.chats-width";
@@ -94,7 +95,7 @@ function asTree(list: AgentChat[]): { c: AgentChat; depth: number }[] {
   return roots.flatMap((r) => walk(r, 0));
 }
 /** Who started whom. An agent whose starter isn't in the list, or that would close a loop, stands at the top */
-function treeOf(list: AgentChat[]) {
+export function treeOf(list: AgentChat[]) {
   const byName = new Map(list.map((c) => [c.agent, c]));
   const isRoot = (c: AgentChat) => {
     const seen = new Set([c.agent]);
@@ -1171,7 +1172,7 @@ function Conversation({
               <>
               <span className={`dk-ch-presence is-${c.presence}`} aria-hidden="true" />
               {group && <span className="dk-ch-live__who">{c.agent}</span>}
-              <span className="dk-ch-live__state">{PRESENCE_LABEL[c.presence]}</span>
+              <span className="dk-ch-live__state" title={c.stuck}>{presenceOf(c)}</span>
               <span className="dk-ch-live__doing">{c.lastSeen && `Last active ${c.lastSeen}`}</span>
               </>
               )}
@@ -1465,7 +1466,7 @@ function ChatDetails({
                   <span className="dk-ch-card__label">Status</span>
                   <span className="dk-ch-card__value">
                     <span className={`dk-ch-presence is-${one.presence}`} aria-hidden="true" />
-                    {PRESENCE_LABEL[one.presence]}
+                    {one.stuck ? `Stuck: ${one.stuck}` : PRESENCE_LABEL[one.presence]}
                     {one.presence === "working" ? `: ${one.doing ?? ""}` : one.lastSeen ? `, last active ${one.lastSeen}` : ""}
                   </span>
                 </div>
@@ -1527,7 +1528,7 @@ function ChatDetails({
                   </span>
                   <span className="dk-ch-people__name">{c.agent}</span>
                   <span className="dk-ch-people__role">{ROLE_LABEL[c.role]}</span>
-                  <span className="dk-ch-people__state">{PRESENCE_LABEL[c.presence]}</span>
+                  <span className="dk-ch-people__state" title={c.stuck}>{presenceOf(c)}</span>
                 </button>
               </li>
             ))}
@@ -1546,15 +1547,11 @@ const KIND: Record<ArtifactKind, { label: string; icon: LucideIcon }> = {
   link: { label: "Links", icon: Link2 },
   image: { label: "Images", icon: ImageIcon },
 };
-const PR_STATE = {
-  open: { label: "Open", icon: GitPullRequest },
-  draft: { label: "Draft", icon: GitPullRequestDraft },
-  merged: { label: "Merged", icon: GitMerge },
-} as const;
 const when = (x: Artifact) => `${x.day === "Today" ? "1" : "0"}${x.at}`;
 
 /** A team's Artifacts tab, as Slack's "Files and links": a search, kinds as chips, screenshots first, then a list */
 function TeamArtifacts({ items, members, showInChat }: { items: Artifact[]; members: AgentChat[]; showInChat: (msg: string) => void }) {
+  const inbox = useInbox();
   const [text, setText] = useState("");
   const [kind, setKind] = useState<ArtifactKind | "all">("all");
   const [newest, setNewest] = useState(true);
@@ -1653,11 +1650,11 @@ function TeamArtifacts({ items, members, showInChat }: { items: Artifact[]; memb
         (list.length ? (
           <ul className="dk-ch-card dk-ch-arts__list">
             {list.map((x) => {
-              const pr = x.kind === "pr" && x.state ? PR_STATE[x.state] : undefined;
-              const Icon = pr?.icon ?? KIND[x.kind].icon;
+              const pr = x.kind === "pr" && x.state ? prStatus(x, (id) => wasApproved(inbox, id)) : undefined;
+              const Icon = pr === "merged" ? GitMerge : pr === "draft" ? GitPullRequestDraft : KIND[x.kind].icon;
               return (
                 <li key={x.id} className="dk-ch-art">
-                  <span className="dk-ch-art__icon" data-kind={x.kind} data-state={x.state} aria-hidden="true">
+                  <span className="dk-ch-art__icon" data-kind={x.kind} data-state={pr} aria-hidden="true">
                     <Icon size={16} />
                   </span>
                   <span className="dk-ch-art__main">
@@ -1666,8 +1663,8 @@ function TeamArtifacts({ items, members, showInChat }: { items: Artifact[]; memb
                     </span>
                     <span className="dk-ch-art__sub">
                       {pr && (
-                        <span className="dk-ch-art__state" data-state={x.state}>
-                          {pr.label}
+                        <span className="dk-ch-art__state" data-state={pr}>
+                          {PR_LABEL[pr]}
                         </span>
                       )}
                       <span className="dk-ch-art__detail" title={x.detail}>
@@ -1735,7 +1732,7 @@ function TeamSessions({
               <span className="dk-ch-work__main">
                 <span className="dk-ch-work__top">
                   <span className="dk-ch-people__name">{c.agent}</span>
-                  <span className="dk-ch-people__state">{PRESENCE_LABEL[c.presence]}</span>
+                  <span className="dk-ch-people__state" title={c.stuck}>{presenceOf(c)}</span>
                 </span>
                 {/* Just what it's doing now, or when it last did something; the rest is on the session's page */}
                 <span className="dk-ch-work__doing" title={c.presence === "working" ? c.doing : undefined}>

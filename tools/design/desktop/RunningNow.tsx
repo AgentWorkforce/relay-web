@@ -100,7 +100,7 @@ export function NowPanel({ sessions, filter, openInbox }: { sessions: DesktopSes
       {waiting.length > 0 && (
         <button type="button" className="ui-as-side__item dk-np__waiting" onClick={() => openInbox(first?.id)}>
           <StatusIcon waiting />
-          <span className="ui-as-side__text">{waiting.length} wait on you</span>
+          <span className="ui-as-side__text">{plural(waiting.length, "request")} {waiting.length === 1 ? "waits" : "wait"} on you</span>
           <ArrowRight size={14} aria-hidden="true" className="dk-np__go" />
         </button>
       )}

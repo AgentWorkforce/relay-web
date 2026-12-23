@@ -9,6 +9,7 @@ import { ArrowRight as SuggestGo, CircleCheck, SquarePen } from "lucide-react";
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   ChevronDown,
   ChevronRight,
   Inbox,
@@ -52,11 +53,16 @@ import {
   type SettingsTab,
 } from "./SettingsPage";
 import { MessageDialog } from "./MessageDialog";
-import { NewSessionDialog } from "./NewSessionDialog";
+import { NewSessionDialog, type StartFrom } from "./NewSessionDialog";
 import { InboxPage } from "./InboxPage";
 import { ChatsPage } from "./ChatsPage";
+import { startOn } from "./agents";
+import { AgentsPage, type AgentsView } from "./AgentsPage";
+import { AgentsPageV2, type AgentsShow } from "./AgentsPageV2";
 import { IconTips } from "./IconTips";
 import { withChatSessions } from "./chats";
+import { workspaceOverview } from "./workspace";
+import { isOpen, REQUESTS, useInbox } from "./inbox";
 import { SessionRequest } from "./SessionRequest";
 
 type Route =
@@ -65,6 +71,8 @@ type Route =
   | { page: "inbox"; id?: string }
   /** Chats (22.12.): the Slack-style page; chat = the agent whose chat is open */
   | { page: "chats"; chat?: string }
+  /** Agents (23.12.): who works on what, and who started whom */
+  | { page: "agents"; by?: AgentsView; show?: AgentsShow }
   | { page: "sessions" }
   /** from: the Inbox request it was opened from, so the session offers the way back to it */
   | { page: "session"; id: string; from?: string }
@@ -76,6 +84,7 @@ const routeFrom = (): Route => {
   if (page === "orchestrator") return { page: "orchestrator", chat: q.get("chat") ?? undefined };
   if (page === "inbox") return { page: "inbox", id: q.get("id") ?? undefined };
   if (page === "chats") return { page: "chats", chat: q.get("chat") ?? undefined };
+  if (page === "agents") return { page: "agents", by: q.get("by") === "task" ? "task" : undefined, show: (["needs", "open", "archived"] as const).find((x) => x === q.get("show")) };
   if (page === "settings")
     return {
       page: "settings",
@@ -116,13 +125,18 @@ const focusAsk = (tries = 10) =>
   }, 16);
 
 export function DesktopApp() {
-  const { data, sessions: initial } = desktopData();
+  const { data: sample, sessions: initial } = desktopData();
   // Every agent in Chats has a session to open
   const [sessions, setSessions] = useState<DesktopSession[]>(() => withChatSessions(initial));
+  // The Orchestrator answers from these same sessions and from what the Inbox still waits for
+  const pending = useInbox();
+  const data = useMemo(() => workspaceOverview(sample, sessions, REQUESTS.filter((r) => isOpen(pending, r.id))), [sample, sessions, pending]);
   const [route, setRoute] = useState<Route>(() => {
     const r = routeFrom();
     return r;
   });
+  // The Agents page keeps its first layout as v1 (?agentsv=1); the switch sits in the bar below the window
+  const [agentsV, setAgentsV] = useState<1 | 2>(() => (new URLSearchParams(location.search).get("agentsv") === "1" ? 1 : 2));
   const [msgDraft, setMsgDraft] = useState("");
   // A question for a new chat, asked on the overview (from the inline ask line or the own suggestion)
   const [carry, setCarry] = useState<Carry>();
@@ -140,7 +154,7 @@ export function DesktopApp() {
     return q !== null ? { ...(startView ?? DEFAULT_VIEW), query: q } : (startView ?? DEFAULT_VIEW);
   });
   const [messaging, setMessaging] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<boolean | StartFrom>(false);
   const [agents, setAgents] = useState<Agent[]>(AGENTS);
   const [askSeen, setAskSeen] = useState(false);
   // The sidebar: shown, or hidden entirely (not the shell's icon rail). The shell's own toggle drives it.
@@ -228,12 +242,15 @@ export function DesktopApp() {
     if (route.page === "inbox" && route.id) q.set("id", route.id);
     if (route.page === "orchestrator" && route.chat) q.set("chat", route.chat);
     if (route.page === "chats" && route.chat) q.set("chat", route.chat);
+    if (route.page === "agents" && route.by) q.set("by", route.by);
+    if (route.page === "agents" && route.show && agentsV === 2) q.set("show", route.show);
+    if (route.page === "agents" && agentsV === 1) q.set("agentsv", "1");
     if (DATA_MODE !== "demo") q.set("data", DATA_MODE);
     if (route.page === "settings" && route.tab && route.tab !== "general") q.set("tab", route.tab);
     if (route.page === "settings" && route.agent) q.set("agent", route.agent);
     if (route.page === "sessions" && view.query) q.set("q", view.query);
     history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}`);
-  }, [route, view.query]);
+  }, [route, view.query, agentsV]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2600);
@@ -296,10 +313,11 @@ export function DesktopApp() {
     { label: "Inbox", icon: Inbox },
     { label: "Chats", icon: MessagesSquare },
     { label: "Sessions", icon: ListTree },
+    { label: "Agents", icon: Bot },
   ];
   // In a chat from Recent chats, that row is the one marked, not Orchestrator itself (as on the phone)
   const active =
-    route.page === "orchestrator" ? (route.chat && chats.some((c) => c.key === route.chat) ? "" : "Orchestrator") : route.page === "inbox" ? "Inbox" : route.page === "chats" ? "Chats" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
+    route.page === "orchestrator" ? (route.chat && chats.some((c) => c.key === route.chat) ? "" : "Orchestrator") : route.page === "inbox" ? "Inbox" : route.page === "chats" ? "Chats" : route.page === "agents" ? "Agents" : route.page === "settings" ? settingsActive(route, agents) : "Sessions";
   const accountItems: MenuItem[] = [
     {
       label: "Settings…",
@@ -335,6 +353,8 @@ export function DesktopApp() {
         ? [{ label: "Inbox" }]
         : route.page === "chats"
           ? [{ label: "Chats" }]
+        : route.page === "agents"
+          ? [{ label: "Agents" }]
         : route.page === "settings"
           ? route.agent
             ? [
@@ -428,6 +448,18 @@ export function DesktopApp() {
         openSession={(id) => go({ page: "session", id })}
       />
     );
+  else if (route.page === "agents") {
+    const props = {
+      sessions,
+      view: route.by ?? "agent",
+      // Switching the view just updates the address, like picking a chat
+      setView: (by: AgentsView) => setRoute({ ...route, by: by === "task" ? "task" : undefined }),
+      openSession: (id: string) => go({ page: "session", id }),
+      openChat: (agent: string) => go({ page: "chats", chat: `a:${agent}` }),
+      openInbox: (id: string) => go({ page: "inbox", id }),
+    };
+    page = agentsV === 1 ? <AgentsPage {...props} /> : <AgentsPageV2 {...props} show={route.show} setShow={(show) => setRoute({ ...route, show })} startOnTask={setStarting} openPr={(pr) => setToast(`${pr} opens on GitHub`)} />;
+  }
   // Demo 4: the Connect room opens like a session, from its row in the list
   else if (route.page === "session" && desktopDemo() && route.id === ROOM.id) page = <ConnectRoom openInbox={(id) => go({ page: "inbox", id })} />;
   else if (route.page === "session" && open)
@@ -505,6 +537,7 @@ export function DesktopApp() {
               if (label === "Orchestrator") return go({ page: "orchestrator" });
               if (label === "Inbox") return go({ page: "inbox" });
               if (label === "Chats") return go({ page: "chats" });
+              if (label === "Agents") return go({ page: "agents" });
               if (label === "Sessions") {
                 setView(startView ?? DEFAULT_VIEW);
                 go({ page: "sessions" });
@@ -563,6 +596,8 @@ export function DesktopApp() {
               if (set) return go({ page: "settings", ...set });
               if (id === "go:Orchestrator" || id === "ask") return go({ page: "orchestrator" });
               if (id === "go:Inbox") return go({ page: "inbox" });
+              if (id === "go:Chats") return go({ page: "chats" });
+              if (id === "go:Agents") return go({ page: "agents" });
               if (id === "go:Sessions") {
                 setView(startView ?? DEFAULT_VIEW);
                 return go({ page: "sessions" });
@@ -666,14 +701,25 @@ export function DesktopApp() {
       )}
       {starting && (
         <NewSessionDialog
+          from={typeof starting === "object" ? starting : undefined}
           onClose={() => setStarting(false)}
-          onStart={(text) => {
+          onStart={(text, on) => {
+            if (typeof starting === "object") startOn(starting.id, on);
             setStarting(false);
             setToast(text);
           }}
         />
       )}
       <div className="dk-devbar">
+        {route.page === "agents" && (
+          <div className="dk-datatoggle" role="radiogroup" aria-label="Agents page version">
+            {([1, 2] as const).map((v) => (
+              <button key={v} type="button" role="radio" aria-checked={agentsV === v} onClick={() => setAgentsV(v)}>
+                v{v}
+              </button>
+            ))}
+          </div>
+        )}
         <DemoToggle />
         {/* Demo mode: each demo's steps fold out of its name; no data switch (?worst=1 or ?data=worst still works) */}
         {desktopDemo() && <ApprovalsDemo openInbox={(id) => go({ page: "inbox", id })} />}

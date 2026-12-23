@@ -69,7 +69,7 @@ const SAMPLE_REQUESTS: InboxRequest[] = [
     urgent: true,
     ago: "4m",
     askedAt: "09:42",
-    expiresInMin: 12,
+    expiresInMin: 16,
     expiresAt: "10:02",
     requestId: "apq_2cbc11a3dd54807c494e2de0dd2f0842",
   },
@@ -89,7 +89,7 @@ const SAMPLE_REQUESTS: InboxRequest[] = [
     scope: "One use",
     ago: "3m",
     askedAt: "09:43",
-    expiresInMin: 40,
+    expiresInMin: 37,
     expiresAt: "10:23",
     requestId: "apq_5e0d3b7c19f24a6e8b1c0d9e2f3a4b5c",
   },
@@ -124,10 +124,10 @@ const SAMPLE_REQUESTS: InboxRequest[] = [
       "relay-cloud already depends on rand 0.8, so this adds no new license to the workspace.",
     ],
     scope: "One use",
-    ago: "18m",
-    askedAt: "09:28",
-    expiresInMin: 180,
-    expiresAt: "12:28",
+    ago: "57m",
+    askedAt: "08:49",
+    expiresInMin: 123,
+    expiresAt: "11:49",
     requestId: "apq_7f1e0b9c44a2d81e6c3b5a907d12ee40",
   },
   {
@@ -136,7 +136,7 @@ const SAMPLE_REQUESTS: InboxRequest[] = [
     agent: "settings-builder",
     title: "Merge the settings search into main",
     effect: "Merges the new settings search into main in relay-desktop. All tests pass on the branch.",
-    actions: [{ verb: "Merge", target: "settings-search → main", note: "Squash, commit 9f3c2a1", raw: { class: "merge", target: "repo:relay-desktop:settings-search->main:squash:9f3c2a1" } }],
+    actions: [{ verb: "Merge", target: "feat/settings-search → main", note: "Squash, commit 9f3c2a1", raw: { class: "merge", target: "repo:relay-desktop:feat/settings-search->main:squash:9f3c2a1" } }],
     note: "Settings search is done and reviewed. Merging now keeps it from drifting from main.",
     explain: [
       "Search covers every setting and the agents' names; results jump to the setting and highlight it.",
@@ -145,7 +145,7 @@ const SAMPLE_REQUESTS: InboxRequest[] = [
     scope: "One use",
     ago: "1h",
     askedAt: "08:41",
-    expiresInMin: 600,
+    expiresInMin: 535,
     expiresAt: "18:41",
     requestId: "apq_91d04c2b7a6e35f8b0c1d2e3f4a5b6c7",
   },
@@ -157,17 +157,17 @@ export const REQUESTS: InboxRequest[] = desktopDemo() ? [...DEMO_REQUESTS] : DAT
 export const DECIDED_EARLIER: { request: InboxRequest; outcome: "approved" | "denied" | "answered"; at: string }[] = desktopDemo() ? [] : [
   {
     request: {
-      id: "deploy-web",
+      id: "edge-pr",
       kind: "approval",
-      agent: "release-lead",
-      title: "Deploy relay-web to staging",
-      effect: "Deploys the current relay-web build to staging, so the release can be checked before it goes out.",
-      actions: [{ verb: "Deploy", target: "relay-web", note: "On staging", raw: { class: "deploy", target: "host:staging:relay-web" } }],
+      agent: "edge-builder",
+      title: "Open a pull request for the asset workers",
+      effect: "Opens the pull request for the asset workers in cloud, so the team can review them.",
+      actions: [{ verb: "Open a pull request", target: "feat/edge-cache → main", note: "In cloud", raw: { class: "pull_request", target: "repo:cloud:feat/edge-cache->main" } }],
       scope: "One use",
       ago: "1d",
-      askedAt: "Yesterday 16:20",
+      askedAt: "Yesterday 14:12",
       expiresInMin: 0,
-      expiresAt: "16:40",
+      expiresAt: "14:32",
       requestId: "apq_7f1d0c2b9e4a4f0b8a61c3d5e2f90a17",
     },
     outcome: "approved",
@@ -243,6 +243,7 @@ export function restartDemo(requests: InboxRequest[]) {
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));
 export const useInbox = () => useSyncExternalStore(subscribe, () => state);
 
+export const wasApproved = (s: State, id: string) => s.decisions[id]?.outcome === "approved";
 export const isOpen = (s: State, id: string) => !s.decisions[id] && !s.sending[id];
 /** The agents with a request still open: what "Running now" counts as waiting on you */
 export const waitingAgents = () => new Set(REQUESTS.filter((r) => isOpen(state, r.id)).map((r) => r.agent));

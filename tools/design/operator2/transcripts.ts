@@ -18,7 +18,8 @@ export type Step =
   | { kind: "run"; command: string; output: string };
 
 export type Turn =
-  | { role: "user"; text: string; attachments?: Attachment[] }
+  /** by: the agent that wrote it, when it wasn't the session's person (one agent started another) */
+  | { role: "user"; text: string; attachments?: Attachment[]; by?: string }
   | { role: "agent"; steps?: Step[]; text: string };
 
 type Script = Turn[];
@@ -175,6 +176,7 @@ const SCRIPTS: Record<string, Script> = {
  * prompt and closing with its real result. A session with no script gets just those two.
  */
 export function transcriptOf(s: SessionItem): Turn[] {
+  if (s.turns) return s.turns;
   const script = SCRIPTS[s.title];
   if (!script) return [{ role: "user", text: s.prompt }, { role: "agent", text: s.result }];
   return script.map((t, i) => {

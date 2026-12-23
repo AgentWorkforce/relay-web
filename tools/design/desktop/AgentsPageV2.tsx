@@ -1,0 +1,469 @@
+// Agents, v2 (Florian, 23.12.: clearer layout, with references from Mobbin; v1 stays in AgentsPage.tsx). The same
+// content as a table: fixed columns to run down (Wrike), each lead as a quiet bar with its agents below (Linear),
+// one status in words per row, and filters for "what needs me". By task is one line per task instead of a group each.
+// Runs edge to edge like Sessions. Faces, branch lines and the fold are affectUI's Multi-Agent Run, as in v1.
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Archive, ArchiveRestore, GitMerge, GitPullRequest, GitPullRequestDraft, MessageSquareText, Plus } from "lucide-react";
+import { Chevron, css } from "../../../src/affectui/registry/multi-agent-run/component.clean";
+import { branchOf, Logo, Refresh, type AgentsView } from "./AgentsPage";
+import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
+import { agoOf, archive, DONE_TASKS, openTasks, taskOf, unarchive, useHandled } from "./agents";
+import { PR_LABEL, prOf, prStatus } from "./artifacts";
+import type { AgentChat } from "./chats";
+import { AGENTS, treeOf } from "./ChatsPage";
+import { isOpen, REQUESTS, useInbox, wasApproved } from "./inbox";
+import type { DesktopSession } from "./model";
+import type { StartFrom } from "./NewSessionDialog";
+import "./agents-v2.css";
+
+export type AgentsShow = "needs" | "open" | "archived";
+type State = "waiting" | "stuck" | "working" | "starting" | "idle" | "open" | "done" | "archived";
+type Row = { key: string; depth: number; agent?: AgentChat; task: string; state: State; ago: string; lead?: string; stuck?: string; on?: { harness: string; machine: string }; request?: { id: string; title: string; more: number } };
+
+const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", working: "At work", starting: "Starting", idle: "Idle", open: "Not started", done: "Done", archived: "Archived" };
+/** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting or stuck both mean it's your turn */
+const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "needs", label: "Needs you" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
+const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? r.state === "waiting" || r.state === "stuck" : r.state === show);
+/** By task: what needs you first, then what moves, then what stands still */
+const ORDER: State[] = ["waiting", "stuck", "working", "starting", "idle", "open", "done", "archived"];
+const EMPTY: Record<AgentsShow, string> = { needs: "Nothing needs you right now.", open: "Every task has an agent.", archived: "Nothing is archived. Tasks you archive wait here, so you can restore them." };
+/** Tasks nobody has pile up: only the newest are listed, under each lead and by task */
+const NEWEST = { agent: 3, task: 5 };
+/** … and the older ones come this many at a time: a lead can have over a thousand */
+const STEP = 50;
+/** From this level on, names stay put and keep their room (as in Chats) */
+const DEEPEST = 3;
+const num = (n: number) => n.toLocaleString("en-US");
+
+/** Arrow keys choose within a group of options, as in any radio group; Tab goes on to the next control */
+const pick = (e: KeyboardEvent<HTMLElement>) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const next = all[(all.indexOf(e.target as HTMLElement) + step + all.length) % all.length];
+  e.preventDefault();
+  next?.focus();
+  next?.click();
+};
+/** The same kind of button in another row, so ↑ and ↓ stay in one column */
+const KINDS = [".dk-a2__open, .dk-a2__start", ".dk-a2__fold", ".dk-a2__pr button", ".dk-a2__wait", ".dk-a2__msg", ".dk-a2__older button"];
+/** ↑ ↓ Home End go from row to row, ← → fold and unfold a lead */
+const move = (e: KeyboardEvent<HTMLElement>) => {
+  const at = (e.target as HTMLElement).closest<HTMLElement>('[role="row"]');
+  if (!at || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const fold = at.querySelector<HTMLButtonElement>(".dk-a2__fold:not(:disabled)");
+    if (!fold || (fold.getAttribute("aria-expanded") === "true") !== (e.key === "ArrowLeft")) return;
+    e.preventDefault();
+    return fold.click();
+  }
+  const step = { ArrowDown: 1, ArrowUp: -1, Home: 1, End: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="row"]')].filter((r) => !r.closest("[inert]"));
+  const kind = KINDS.find((k) => (e.target as HTMLElement).matches(k));
+  const from = e.key === "Home" ? -1 : e.key === "End" ? rows.length : rows.indexOf(at);
+  for (let i = from + step; rows[i]; i += step) {
+    const to = (kind && rows[i]!.querySelector<HTMLElement>(`:is(${kind}):not(:disabled, [tabindex="-1"])`)) || rows[i]!.querySelector<HTMLElement>('button:not(:disabled, [tabindex="-1"])');
+    if (to) return to.focus();
+  }
+};
+
+/** Archiving or restoring takes the button you pressed away, and starting an agent the one that opened the
+    dialog. The focus then goes on to the next of its kind, so the keyboard doesn't start over at the top */
+function useFocusNext(starting: Record<string, unknown>) {
+  const page = useRef<HTMLDivElement>(null);
+  const next = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  const begun = useRef<string | null>(null);
+  useEffect(() => {
+    if (begun.current && starting[begun.current]) {
+      const id = begun.current;
+      begun.current = null;
+      page.current?.querySelector<HTMLElement>(`[data-key="${id}"]`)?.focus({ preventScroll: true });
+    }
+    const to = next.current?.();
+    next.current = null;
+    to?.focus({ preventScroll: true });
+  });
+  const goOn = (kind: "archive" | "restore" | "undo", ids: string[]) => {
+    const find = (sel: string) => page.current?.querySelector<HTMLElement>(sel);
+    if (ids.length > 1 || kind === "undo") {
+      next.current = () => (kind === "archive" ? find("[data-undo]") : kind === "undo" ? find(`[data-key="${ids[0]}"] .dk-a2__start`) : null) ?? find('.dk-a2__filters [aria-checked="true"]');
+      return;
+    }
+    const same = [...(page.current?.querySelectorAll<HTMLElement>(`[data-do="${kind}"]`) ?? [])].filter((b) => !b.closest("[inert]"));
+    const i = same.findIndex((b) => b.closest<HTMLElement>("[data-key]")?.dataset.key === ids[0]);
+    const near = [same[i + 1], same[i - 1]];
+    next.current = () => near.find((b) => b?.isConnected) ?? find("[data-undo]") ?? find('.dk-a2__filters [aria-checked="true"]');
+  };
+  const begin = (id: string) => {
+    begun.current = id;
+  };
+  return { page, goOn, begin };
+}
+
+export function AgentsPageV2({
+  sessions,
+  view,
+  setView,
+  show,
+  setShow,
+  openSession,
+  openChat,
+  openInbox,
+  startOnTask,
+  openPr,
+}: {
+  sessions: DesktopSession[];
+  view: AgentsView;
+  setView: (v: AgentsView) => void;
+  show?: AgentsShow;
+  setShow: (s?: AgentsShow) => void;
+  openSession: (id: string) => void;
+  openChat: (agent: string) => void;
+  openInbox: (id: string) => void;
+  startOnTask: (from: StartFrom) => void;
+  openPr: (name: string) => void;
+}) {
+  const inbox = useInbox();
+  const handled = useHandled();
+  /** How many of the older tasks are listed too, by lead's name, or "task" */
+  const [older, setOlder] = useState<Readonly<Record<string, number>>>({});
+  /** The last tasks archived, for Undo */
+  const [undo, setUndo] = useState<{ at: string; ids: string[] } | null>(null);
+  const { page, goOn, begin } = useFocusNext(handled.starting);
+  const put = (at: string, ids: string[]) => {
+    goOn("archive", ids);
+    archive(ids);
+    setUndo({ at, ids });
+  };
+  const restore = (ids: string[], kind: "restore" | "undo" = "restore") => {
+    goOn(kind, ids);
+    unarchive(ids);
+    setUndo(null);
+  };
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(["done"]));
+  const toggle = (id: string) =>
+    setFolded((f) => {
+      const next = new Set(f);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  // Everyone still around, and an ended agent only while one it started is
+  const { roots, kidsOf } = treeOf(AGENTS);
+  const alive = (c: AgentChat): boolean => c.presence !== "ended" || kidsOf(c).some(alive);
+  const leads = roots.filter(alive);
+  const unassigned = openTasks(leads.map((c) => c.agent));
+  const free = unassigned.filter((t) => !handled.archived.has(t.id));
+  const rowOf = (c: AgentChat, depth: number): Row => {
+    // One agent can wait with several requests; the Inbox and "Running now" count those, this page counts agents
+    const asks = REQUESTS.filter((r) => r.agent === c.agent && isOpen(inbox, r.id));
+    const request = asks[0] && { id: asks[0].id, title: asks[0].title, more: asks.length - 1 };
+    const state: State = request ? "waiting" : c.stuck ? "stuck" : c.presence === "working" ? "working" : c.presence === "idle" ? "idle" : "done";
+    return { key: c.agent, depth, agent: c, task: taskOf(c), state, ago: agoOf(c), lead: c.spawnedBy, stuck: c.stuck, request };
+  };
+  const walk = (c: AgentChat, depth: number): Row[] => kidsOf(c).filter(alive).flatMap((k) => [rowOf(k, depth), ...walk(k, depth + 1)]);
+  const groups = leads.map((c) => ({
+    head: rowOf(c, 0),
+    rows: [...walk(c, 0), ...free.filter((t) => t.lead === c.agent).map((t): Row => ({ key: t.id, depth: 0, task: t.title, state: handled.starting[t.id] ? "starting" : "open", on: handled.starting[t.id], ago: handled.starting[t.id] ? "now" : t.ago, lead: t.lead }))],
+  }));
+  const all = groups.flatMap((g) => [g.head, ...g.rows]);
+  // Archived tasks are in their own tab only: "All" is what's still on
+  const away = unassigned.filter((t) => handled.archived.has(t.id)).map((t): Row => ({ key: t.id, depth: 0, task: t.title, state: "archived", ago: t.ago, lead: t.lead }));
+  const done = DONE_TASKS.map((t): Row => ({ key: t.id, depth: 0, agent: AGENTS.find((c) => c.agent === t.agent), task: t.title, state: "done", ago: t.ago }));
+  const count = (s?: AgentsShow) => (s === "archived" ? away : all.filter((r) => fits(r, s))).length;
+
+  // Filtered: only what fits, under its lead – which stays as the heading even when it doesn't fit itself
+  const shown = show ? groups.map((g) => ({ ...g, rows: (show === "archived" ? away.filter((r) => r.lead === g.head.key) : g.rows.filter((r) => fits(r, show))).map((r) => ({ ...r, depth: 0 })) })).filter((g) => g.rows.length || fits(g.head, show)) : groups;
+  const newest = new Map(free.map((t, i) => [t.id, i]));
+  const tasks = (show === "archived" ? away : all).filter((r) => fits(r, show)).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (a.state === "open" ? newest.get(a.key)! - newest.get(b.key)! : 0));
+  const none = view === "agent" ? !shown.length : !tasks.length;
+
+  const cells = (r: Row, opts: { lead?: boolean; fold?: ReactNode; more?: ReactNode } = {}) => {
+    const c = r.agent;
+    const s = c && sessions.find((x) => x.agentName === c.agent);
+    const open = (text: string) =>
+      s ? (
+        // The whole row is its click area (::after); what else can be clicked lies above it
+        <button type="button" className="dk-a2__open" dir="auto" title={`Open ${c.agent}'s session`} onClick={() => openSession(s.id)}>
+          {text}
+        </button>
+      ) : (
+        <span className="dk-a2__text" dir="auto">{text}</span>
+      );
+    const who = (
+      <span className="dk-a2__who" role="cell" key="who">
+        {view === "agent" && opts.fold}
+        {r.state === "open" ? (
+          // The empty place is where an agent goes, so that's where you start one
+          <button type="button" className="dk-a2__start" aria-label={`Start an agent on “${r.task}”`} onClick={() => {
+              begin(r.key);
+              startOnTask({ id: r.key, task: r.task, project: AGENTS.find((x) => x.agent === r.lead)?.repo ?? "" });
+            }}>
+            <Plus size={14} aria-hidden="true" />
+            Start agent
+          </button>
+        ) : (
+          <>
+            {r.on ? (
+              <span className="ui-marc__face" aria-hidden="true">
+                <HarnessLogo source={r.on.harness} />
+              </span>
+            ) : (
+              <Logo agent={c} />
+            )}
+            <span className="dk-a2__name" data-none={c || r.on ? undefined : ""} title={c?.agent ?? (r.on && `On ${r.on.machine}`)}>
+              {view === "agent" && c ? open(c.agent) : <span className="dk-a2__text">{c?.agent ?? (r.on ? HARNESS_LABELS[r.on.harness] : r.state === "archived" ? "Unassigned" : "–")}</span>}
+            </span>
+          </>
+        )}
+        {opts.more}
+      </span>
+    );
+    const what = (
+      <span className="dk-a2__task" role="cell" key="what" title={r.stuck ? `${r.task}: ${r.stuck}` : r.task}>
+        {view === "task" ? open(r.task) : <span className="dk-a2__text" dir="auto">{r.task}</span>}
+        {r.state === "stuck" && <span className="dk-a2__why" dir="auto">{r.stuck}</span>}
+      </span>
+    );
+    const pr = c && prOf(c.agent);
+    // The agent has moved on to other work than this finished task: its pull request isn't this one's
+    const prIs = pr && !(r.state === "done" && r.key !== c.agent) ? prStatus(pr, (id) => wasApproved(inbox, id)) : undefined;
+    const PrIcon = prIs === "merged" ? GitMerge : prIs === "draft" ? GitPullRequestDraft : GitPullRequest;
+    return (
+      <>
+        {view === "agent" ? [who, what] : [what, who]}
+        {view === "task" && (
+          <span className="dk-a2__lead" role="cell">
+            {r.lead ?? "–"}
+          </span>
+        )}
+        <span className="dk-a2__pr" role="cell">
+          {pr && prIs && (
+            <button type="button" data-state={prIs} title={`${pr.title}, ${pr.detail}`} onClick={() => openPr(pr.detail)}>
+              <PrIcon size={14} aria-hidden="true" />
+              <span>{PR_LABEL[prIs]}</span>
+            </button>
+          )}
+        </span>
+        <span className="dk-a2__status" role="cell" data-state={r.state}>
+          {r.request ? (
+            <button type="button" className="dk-a2__wait" title={r.request.more ? `${r.request.title}, and ${r.request.more} more` : r.request.title} onClick={() => openInbox(r.request!.id)}>
+              <i aria-hidden="true" />
+              {LABEL.waiting}
+              {r.request.more > 0 && ` (${r.request.more + 1})`}
+            </button>
+          ) : (
+            <>
+              <i aria-hidden="true" />
+              {LABEL[r.state]}
+            </>
+          )}
+        </span>
+        <span className="dk-a2__ago" role="cell">
+          {r.ago}
+        </span>
+        <span className="dk-a2__act" role="cell">
+          {r.state === "open" && (
+            <button type="button" className="dk-a2__msg" data-do="archive" aria-label={`Archive “${r.task}”`} data-tip="Archive" onClick={() => put(view === "task" ? "task" : r.lead!, [r.key])}>
+              <Archive size={14} aria-hidden="true" />
+            </button>
+          )}
+          {r.state === "archived" && (
+            <button type="button" className="dk-a2__msg" data-restore="" data-do="restore" aria-label={`Restore “${r.task}”`} data-tip="Restore" onClick={() => restore([r.key])}>
+              <ArchiveRestore size={14} aria-hidden="true" />
+            </button>
+          )}
+          {c && r.state !== "done" && (
+            <button type="button" className="dk-a2__msg" aria-label={`Message ${c.agent}`} data-tip="Message" onClick={() => openChat(c.agent)}>
+              <MessageSquareText size={14} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      </>
+    );
+  };
+
+  /** The newest open tasks, and the line that lists or archives the older ones */
+  const cut = (rows: Row[], at: string) => {
+    const old = show === "archived" ? rows.slice(STEP) : rows.filter((r) => r.state === "open").slice(NEWEST[view]);
+    // One task isn't worth a line that hides it
+    const fold = old.length > 1;
+    const listed = fold ? Math.min(older[at] ?? 0, old.length) : old.length;
+    const rest = old.length - listed;
+    const list = (n: number) => setOlder((o) => ({ ...o, [at]: n }));
+    const hide = new Set(old.slice(listed));
+    const back = undo?.at === at && (!show || show === "open") ? undo.ids : undefined;
+    const tail = (fold || back) && (
+      <div key="older" className="dk-a2__row dk-a2__older" role="row">
+        <span role="cell">
+          {fold && (
+            <>
+              {/* One button, so the focus stays on it when the last tasks are listed */}
+              <button type="button" onClick={() => list(rest ? listed + STEP : 0)}>
+                {rest ? `Show ${Math.min(rest, STEP)} more` : "Show fewer"}
+              </button>
+              {rest > 0 && listed > 0 && (
+                <button type="button" onClick={() => list(0)}>
+                  Show fewer
+                </button>
+              )}
+              {show !== "archived" && (
+                <button type="button" onClick={() => put(at, old.map((r) => r.key))}>
+                  Archive {listed || rest > STEP ? `the ${num(old.length)} oldest` : "them"}
+                </button>
+              )}
+            </>
+          )}
+          {back && (
+            <span role="status">
+              {num(back.length)} archived
+              <button type="button" data-undo="" onClick={() => restore(back, "undo")}>
+                Undo
+              </button>
+            </span>
+          )}
+        </span>
+      </div>
+    );
+    return { rows: hide.size ? rows.filter((r) => !hide.has(r)) : rows, tail };
+  };
+
+  const branch = (rows: Row[]) =>
+    rows.map((r, i) => {
+      const { up, first } = branchOf(rows, i);
+      const depth = Math.min(r.depth, DEEPEST);
+      // Below the deepest level a row hangs from the one before it, like a sibling
+      const own = first && r.depth <= DEEPEST;
+      // On narrow screens a stuck row is one line taller: the branch reaches past that too
+      const tall = rows.slice(Math.max(0, i - up), i).filter((x) => x.state === "stuck").length;
+      return (
+        <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} tabIndex={r.state === "starting" ? -1 : undefined} style={{ "--in": depth, "--up": up, "--tall": tall } as CSSProperties}>
+          <span className="ui-marc__twig" data-first={own ? "" : undefined} data-nested={depth ? "" : undefined} aria-hidden="true" />
+          {cells(r)}
+        </div>
+      );
+    });
+
+  const foldBtn = (id: string, name: string, has: boolean) => (
+    <button type="button" className="dk-a2__fold" disabled={!has || (!!show && id !== "done")} aria-expanded={!folded.has(id)} aria-label={`${folded.has(id) ? "Unfold" : "Fold"} ${name}`} onClick={() => toggle(id)}>
+      <Chevron />
+    </button>
+  );
+  const fold = (open: boolean, rows: ReactNode) => (
+    <div className="ui-marc__fold" role="presentation" data-open={open ? "" : undefined} inert={!open}>
+      <div className="ui-marc__subs" role="presentation">
+        {rows}
+      </div>
+    </div>
+  );
+
+  const listedTasks = cut(tasks, "task");
+  const doneOpen = !folded.has("done");
+  return (
+    <div ref={page} className="dk-a2 ui-marc dk-ag" data-view={view}>
+      <style href="ui-multi-agent-run-clean" precedence="default">
+        {css}
+      </style>
+      <div className="dk-a2__bar">
+        <div className="dk-a2__filters" role="radiogroup" aria-label="Show" onKeyDown={pick}>
+          {FILTERS.filter((f) => f.id !== "archived" || away.length > 0 || show === "archived").map((f) => (
+            <button key={f.label} type="button" role="radio" tabIndex={show === f.id ? 0 : -1} aria-checked={show === f.id} onClick={() => setShow(f.id)}>
+              {f.label}
+              <span>{num(count(f.id))}</span>
+            </button>
+          ))}
+        </div>
+        <span className="dk-a2__right">
+          <Refresh />
+          <span className="dk-seg" role="radiogroup" aria-label="Group by" onKeyDown={pick}>
+            {(["agent", "task"] as const).map((v) => (
+              <button key={v} type="button" role="radio" tabIndex={view === v ? 0 : -1} aria-checked={view === v} onClick={() => setView(v)}>
+                {v === "agent" ? "By agent" : "By task"}
+              </button>
+            ))}
+          </span>
+        </span>
+      </div>
+      {!all.length && !done.length ? (
+        <p className="dk-a2__empty">No agents yet. When one starts, it shows up here with the agents it starts.</p>
+      ) : (
+        <div className="dk-a2__table" role="table" onKeyDown={move} aria-label={view === "agent" ? "Agents and their tasks" : "Tasks and their agents"}>
+          <div className="dk-a2__row dk-a2__cols" role="row">
+            {(view === "agent" ? ["Agent", "Task"] : ["Task", "Agent", "Led by"]).concat("Pull request", "Status", "Active").map((h) => (
+              <span key={h} role="columnheader" data-col={h}>
+                {h}
+              </span>
+            ))}
+            <span role="columnheader" aria-label="Actions" />
+          </div>
+          {none && <p className="dk-a2__empty">{show ? EMPTY[show] : "No agent is running."}</p>}
+          {view === "agent"
+            ? shown.map((g) => {
+                const open = !!show || !folded.has(g.head.key);
+                const hidden = open ? 0 : g.rows.length;
+                const listed = cut(g.rows, g.head.key);
+                return (
+                  <div key={g.head.key} className="dk-a2__group" role="rowgroup">
+                    <div className="dk-a2__row dk-a2__head" role="row" data-state={g.head.state} data-line={open && listed.rows.length > 0 ? "" : undefined} data-context={!fits(g.head, show) ? "" : undefined}>
+                      {cells(g.head, {
+                        fold: foldBtn(g.head.key, g.head.key, g.rows.length > 0 || !!listed.tail),
+                        more: hidden > 0 && (
+                          <span className="dk-a2__more" data-waiting={g.rows.some((r) => r.state === "waiting") ? "" : undefined}>
+                            +{num(hidden)}
+                          </span>
+                        ),
+                      })}
+                    </div>
+                    {fold(
+                      open,
+                      <>
+                        {branch(listed.rows)}
+                        {listed.tail}
+                      </>,
+                    )}
+                  </div>
+                );
+              })
+            : listedTasks.rows.map((r) => (
+                <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} tabIndex={r.state === "starting" ? -1 : undefined}>
+                  {cells(r)}
+                </div>
+              ))}
+          {view === "task" && listedTasks.tail}
+          {show === "archived" && away.length > 1 && (
+            <div className="dk-a2__row dk-a2__older" role="row" data-all="">
+              <span role="cell">
+                <button type="button" onClick={() => restore(away.map((r) => r.key))}>
+                  Restore all {num(away.length)}
+                </button>
+              </span>
+            </div>
+          )}
+          {!show && done.length > 0 && (
+            <div className="dk-a2__group" role="rowgroup">
+              <div className="dk-a2__row dk-a2__head dk-a2__head--done" role="row">
+                <span className="dk-a2__who" role="cell">
+                  {foldBtn("done", "Done", true)}
+                  <button type="button" className="dk-a2__open" tabIndex={-1} onClick={() => toggle("done")}>
+                    Done
+                  </button>
+                  <span className="dk-a2__more">{done.length}</span>
+                </span>
+              </div>
+              {fold(
+                doneOpen,
+                done.map((r) => (
+                  <div key={r.key} className="dk-a2__row" role="row">
+                    {cells(r)}
+                  </div>
+                )),
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

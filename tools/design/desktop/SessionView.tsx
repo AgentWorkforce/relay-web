@@ -1,14 +1,14 @@
 // One session: the transcript as in the browser app (SessionChat), with the desktop app's controls beside
 // it – open it where it runs, take over or end an agent that was started for you, who can reach it
 // (messages, agent name) and who can see it (upload). A started agent gets a composer under its chat.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowUp, Check, Copy, Globe, MoreHorizontal, Pencil, RefreshCw, SquareTerminal, Waypoints, X } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import type { Overview } from "../operator/model";
 import { HARNESS_LABELS } from "../operator/WeekPanel";
 import { SessionChat } from "../operator2/SessionChat";
-import { machineName, ME, STATUS_LABEL, UPLOAD_LABEL, type DesktopSession } from "./model";
+import { machineName, ME, statusOf, UPLOAD_LABEL, type DesktopSession } from "./model";
 import { Confirm, Switch, UploadIcon, useReturnFocus } from "./parts";
 import { PanelResizer } from "../operator2/PanelResizer";
 import { SidebarLeftIcon } from "../../../src/shell/shell-icons";
@@ -18,6 +18,8 @@ import { DEMO_AGENT } from "./demos/approvals-data";
 import { PulledLine, SharedRow } from "./demos/sharing";
 
 type Sent = { text: string; at: number };
+/** Carries one session to the shared transcript, which looks it up in a task */
+const EMPTY_TASK: Overview["initiatives"][number] = { id: "session", name: "", goal: null, tone: "progress", status: "", health: "on-track", update: "", progress: "", blocker: null, nextStep: "", sessions: [], people: [], tokens: null, tokenSessions: 0, lastTs: null };
 
 export function SessionView({
   data,
@@ -37,6 +39,8 @@ export function SessionView({
   request?: ReactNode;
 }) {
   const mine = s.owner === ME;
+  // The transcript is this session's own, whether or not it belongs to a task
+  const own = useMemo<Overview>(() => ({ ...data, initiatives: [{ ...EMPTY_TASK, sessions: [s.item] }] }), [data, s.item]);
   const panel = useDetailsPanel();
   const [confirm, setConfirm] = useState<null | "delete" | "takeover" | "end">(null);
   const [waiting, setWaiting] = useState(false);
@@ -256,7 +260,7 @@ export function SessionView({
             <dt>Status</dt>
             <dd>
               <span className="dk-status" data-status={s.status}>
-                {STATUS_LABEL[s.status]}
+                {statusOf(s)}
               </span>
             </dd>
             {s.spawnedBy && (
@@ -380,7 +384,7 @@ export function SessionView({
         >
           <SidebarLeftIcon size={16} aria-hidden="true" />
         </button>
-        <SessionChat data={data} id={s.item.id} />
+        <SessionChat data={own} id={s.item.id} />
         {/* Demo 4, beat 2: Acme's agent pulled it in – one quiet line, no notification */}
         {desktopDemo() && s.agentName === DEMO_AGENT && <PulledLine />}
         {sent.length > 0 && (

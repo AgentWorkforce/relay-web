@@ -4184,10 +4184,13 @@ body {
 }
 
 /* ---------- "Running now" in the shell's panel, dressed like the left sidebar ----------
-   Same fill (the window's glass, no sheet), a hairline on its inner edge from top to bottom, the sidebar's
+   Same fill (the sidebar's glass, no sheet), a hairline on its inner edge from top to bottom, the sidebar's
    labels and rows. The shell gives the panel its drag handle and the fold icon. */
 .dk-window[data-page="orchestrator"] .ui-as-app > .ui-as-panel[data-ws] {
-  background: transparent;
+  /* The window itself has no glass any more (see .ui-as-app::before), so the panel brings its own */
+  background: var(--dk-material);
+  -webkit-backdrop-filter: var(--dk-backdrop);
+  backdrop-filter: var(--dk-backdrop);
   border-left: 1px solid var(--line);
   padding: 0;
 }
@@ -7129,7 +7132,7 @@ li:last-child > .dk-ch-people__row {
   background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
   color: var(--ar-muted);
 }
-.dk-ch-art__icon[data-state="open"] {
+.dk-ch-art__icon:is([data-state="ready"], [data-state="review"], [data-state="running"]) {
   background: color-mix(in srgb, var(--v2-green) 16%, transparent);
   color: var(--v2-green);
 }
@@ -7169,7 +7172,7 @@ li:last-child > .dk-ch-people__row {
   color: var(--ar-muted);
   font-weight: 500;
 }
-.dk-ch-art__state[data-state="open"] {
+.dk-ch-art__state:is([data-state="ready"], [data-state="review"], [data-state="running"]) {
   color: var(--v2-green);
 }
 .dk-ch-art__state[data-state="merged"] {
@@ -8632,4 +8635,307 @@ li:last-child > .dk-ch-people__row {
     justify-content: flex-start;
     padding-left: 22px;
   }
+}
+
+/* ---------- Agents (23.12.): who works on what, and who started whom ----------
+   affectUI's Multi-Agent Run (.ui-marc) laid out as a page: no card, no fixed height, our colours and sizes */
+.dk-ag.ui-marc {
+  --ui-marc-bg: transparent;
+  --ui-marc-ink: var(--ar-ink);
+  --ui-marc-text: var(--ar-muted);
+  --ui-marc-muted: var(--ar-muted);
+  --ui-marc-pend: var(--ar-faint);
+  --ui-marc-line: color-mix(in srgb, var(--ar-ink) 16%, var(--dk-ch-bg, var(--aui-surface, #fff)));
+  --ui-marc-hover: var(--v2-hover);
+  --ui-marc-face: var(--aui-surface, #fff);
+  --ui-marc-ring: 0 0 0 1px color-mix(in srgb, var(--ar-ink) 12%, transparent);
+  --ui-marc-spin: var(--ar-blue);
+  --ui-marc-tag: var(--ar-blue-strong);
+  --ui-marc-tag-bg: color-mix(in srgb, var(--ar-blue) 12%, transparent);
+  --ui-marc-track: color-mix(in srgb, var(--ar-ink) 12%, transparent);
+  --ui-marc-done: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  --ui-marc-focus: var(--ar-blue);
+  --dk-ch-bg: var(--aui-surface, #fff);
+  width: 100%;
+  max-width: 800px;
+  margin-inline: auto;
+  gap: var(--dk-space-4);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.dk-ag__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-3);
+}
+.dk-ag__fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+}
+.dk-ag__fresh svg {
+  transition: rotate 500ms var(--dk-motion-ease, ease);
+}
+.dk-ag .dk-ag__list {
+  display: grid;
+  gap: var(--dk-space-3);
+}
+.dk-ag__empty {
+  margin: 0;
+  color: var(--ar-muted);
+}
+
+/* A lead's (or a task's) line: the name, what it does, then the arrow and the time in the rows' columns */
+.dk-ag__head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  border-radius: var(--dk-radius-md);
+}
+.dk-ag .dk-ag__head > .ui-marc__head {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px 6px 14px;
+  border-radius: var(--dk-radius-md);
+}
+.dk-ag div.ui-marc__head {
+  cursor: default;
+  background: none;
+}
+.dk-ag__face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.dk-ag__face > .ui-marc__face {
+  width: 24px;
+  height: 24px;
+}
+.dk-ag .ui-marc__tag {
+  border-radius: var(--dk-radius-xs);
+  font-size: var(--dk-text-xs);
+}
+.dk-ag .dk-ag__fold {
+  min-height: 0;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-faint);
+  cursor: pointer;
+}
+.dk-ag .dk-ag__fold:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ag__fold:disabled {
+  visibility: hidden;
+}
+.dk-ag__fold > svg {
+  width: 14px;
+  height: 14px;
+  transition: rotate var(--dk-motion-base, 180ms) var(--dk-motion-ease, ease);
+}
+.dk-ag__fold[aria-expanded="false"] > svg {
+  rotate: -90deg;
+}
+.dk-ag__ago {
+  flex: none;
+  width: 40px;
+  padding-right: var(--dk-space-2);
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The logo in the circle, and the empty dashed circle of a task nobody has */
+.dk-ag .ui-marc__face .o-logo {
+  display: grid;
+  place-items: center;
+  width: 60%;
+  height: 60%;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.dk-ag .ui-marc__face .o-logo > * {
+  width: 100%;
+  height: 100%;
+}
+.dk-ag .ui-marc__face[data-none] {
+  background: none;
+  box-shadow: none;
+  border: 1px dashed var(--ar-faint);
+}
+.dk-ag .ui-marc__face > .dk-ch-presence {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  box-shadow: 0 0 0 2px var(--dk-ch-bg);
+}
+.dk-ag .ui-marc__face > .dk-ch-presence.is-idle {
+  box-shadow:
+    inset 0 0 0 1.5px var(--ar-faint),
+    0 0 0 2px var(--dk-ch-bg);
+}
+
+/* The rows: one flat list, moved in per level. A row's line reaches up past the rows in between
+   (--dk-ag-up) to its last sibling, or to the agent that started it */
+.dk-ag .ui-marc__subs {
+  padding: 10px 0 0 14px;
+}
+.dk-ag .ui-marc__sub {
+  display: flex;
+  align-items: center;
+}
+.dk-ag .ui-marc__sub:last-child {
+  margin-bottom: 0;
+}
+.dk-ag .ui-marc__sub > .ui-marc__twig {
+  top: calc(-23px - 30px * var(--dk-ag-up));
+  height: calc(38px + 30px * var(--dk-ag-up));
+  inset-inline-start: calc(11.25px + var(--dk-ag-in));
+  pointer-events: none;
+}
+.dk-ag .ui-marc__sub > .ui-marc__twig[data-first] {
+  top: -8px;
+  height: 23px;
+}
+.dk-ag .ui-marc__sub > .ui-marc__twig[data-first][data-nested] {
+  top: -4px;
+  height: 19px;
+}
+.dk-ag .ui-marc__sub > .ui-marc__row {
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: calc(22px + var(--dk-ag-in));
+  padding: 0 var(--dk-space-2) 0 4px;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  text-align: start;
+}
+.dk-ag .ui-marc__sub > button.ui-marc__row {
+  cursor: pointer;
+}
+.dk-ag .ui-marc__sub > button.ui-marc__row:hover {
+  background: var(--v2-hover);
+}
+.dk-ag :is(button.ui-marc__row, .dk-ag__msg, .dk-ag__wait, .dk-ag__fold):focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+/* An idle agent is still an agent: only what nobody has yet is quiet. And no shimmer: a page of moving
+   text can't be read, the turning ring says it */
+.dk-ag .ui-marc__sub[data-state] .ui-marc__face {
+  opacity: 1;
+}
+.dk-ag .ui-marc__sub[data-state] .ui-marc__name {
+  color: var(--ar-ink);
+}
+.dk-ag .ui-marc__sub[data-state] .ui-marc__name[data-none] {
+  color: var(--ar-muted);
+  font-weight: 400;
+}
+.dk-ag .ui-marc__sub[data-state] .ui-marc__task {
+  background: none;
+  color: var(--ar-muted);
+  animation: none;
+}
+.dk-ag .ui-marc__sub > .ui-marc__stat {
+  width: 24px;
+}
+.dk-ag__merged {
+  color: var(--ar-blue);
+}
+
+/* Message shows on the row you're on; what waits on you always does */
+.dk-ag__actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dk-space-1);
+  margin-right: var(--dk-space-1);
+}
+.dk-ag .dk-ag__msg {
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+.dk-ag .dk-ag__msg:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-ag .dk-ag__msg:focus-visible,
+.dk-ag :is(.ui-marc__sub, .dk-ag__head):hover .dk-ag__msg {
+  opacity: 1;
+}
+.dk-ag .dk-ag__wait {
+  height: 20px;
+  min-height: 0;
+  padding: 0 var(--dk-space-1-5);
+  border: 0;
+  border-radius: var(--dk-radius-xs);
+  background: color-mix(in srgb, var(--v2-amber) 16%, transparent);
+  color: color-mix(in srgb, var(--v2-amber) 55%, var(--ar-ink));
+  font-size: var(--dk-text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-ag .dk-ag__wait:hover {
+  background: color-mix(in srgb, var(--v2-amber) 26%, transparent);
+}
+
+/* An answer's cards wrap their sentence instead of growing past the column */
+.dk-window .ask-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-window .ask-card__text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A session with the desktop's own message field ("Message @name") doesn't need the shared one above it too */
+.dk-session__chat:has(> .dk-composer) .gp-talk__box {
+  display: none;
+}
+.dk-ch-art__icon[data-state="failing"] {
+  background: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  color: var(--status-danger);
+}
+.dk-ch-art__state[data-state="failing"] {
+  color: var(--status-danger);
+}
+
+/* affectUI's fold ignores the mouse (its card is only watched). Here the rows inside are clicked */
+.dk-ag .ui-marc__fold[data-open] {
+  pointer-events: auto;
+}
+.dk-ag .ui-marc__twig {
+  pointer-events: none;
 }

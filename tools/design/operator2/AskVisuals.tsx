@@ -134,12 +134,17 @@ export function DoneVisual({ data, go }: { data: Overview; go: Go }) {
             <span className="ask-card__text">{statusOf(data, t).text}</span>
             <span className="ask-card__meta">
               <span>{t.sessions.length} sessions</span>
-              <span>
-                {shipped}/{of} shipped
-              </span>
-              <span className="ask-card__bar" aria-hidden="true">
-                <span style={{ width: `${of ? (shipped / of) * 100 : 0}%` }} />
-              </span>
+              {/* Without recorded results (the desktop app) there is nothing to count */}
+              {of > 0 && (
+                <>
+                  <span>
+                    {shipped}/{of} shipped
+                  </span>
+                  <span className="ask-card__bar" aria-hidden="true">
+                    <span style={{ width: `${(shipped / of) * 100}%` }} />
+                  </span>
+                </>
+              )}
             </span>
           </button>
         );

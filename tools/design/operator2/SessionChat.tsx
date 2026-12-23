@@ -164,10 +164,14 @@ export function SessionChat({ data, id }: { data: Overview; id: string }) {
         {turns.map((t, i) =>
           t.role === "user" ? (
             <li key={i} className="v2c-msg v2c-msg--user">
-              {s.person && (
-                <span className="v2c-msg__who v2c-msg__who--user">
-                  {s.person.name} <Initials name={s.person.name} />
-                </span>
+              {t.by ? (
+                <span className="v2c-msg__who v2c-msg__who--user">@{t.by}</span>
+              ) : (
+                s.person && (
+                  <span className="v2c-msg__who v2c-msg__who--user">
+                    {s.person.name} <Initials name={s.person.name} />
+                  </span>
+                )
               )}
               {t.attachments && t.attachments.length > 0 && (
                 <div className="v2c-attachments">

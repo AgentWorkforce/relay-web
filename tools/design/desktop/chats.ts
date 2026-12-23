@@ -4,7 +4,11 @@
 // conversation, an agent's status from its presence (working/idle, what it's doing, repo and branch) –
 // not a message – and "needs your input" from the owner inbox (here: inbox.ts, so both pages agree).
 // Teams hold people and agents in one conversation (a Relaycast channel; Khaliq, 22.12.: easy to back).
-import { DATA_MODE, ME, type DesktopSession, type Status } from "./model";
+import type { Turn } from "../operator2/transcripts";
+import { desktopDemo } from "../demo";
+import { fixtureClock } from "../scenarios";
+import { ARTIFACTS } from "./artifacts";
+import { DATA_MODE, machineName, ME, MODELS, TASK_NAMES, type DesktopSession, type MachineId, type Status } from "./model";
 
 export type Presence = "working" | "idle" | "ended";
 export type ChatMessage = {
@@ -42,6 +46,8 @@ export type AgentChat = {
   doing?: string;
   repo: string;
   branch: string;
+  /** It can't get on by itself and asked nothing: why, in a few words */
+  stuck?: string;
   /** How long ago it was last active, for an idle or ended agent */
   lastSeen?: string;
   /** Messages you haven't read; the last ones in the list */
@@ -82,7 +88,8 @@ const DEMO: WorkGroup[] = [
     chats: [
       {
         agent: "fix-tests",
-        harness: "claude",
+        // The demos' story has it in Codex
+        harness: desktopDemo() ? "codex" : "claude",
         role: "owner",
         presence: "working",
         doing: "Running the upload tests 20 times in a row",
@@ -100,7 +107,7 @@ const DEMO: WorkGroup[] = [
           m("ft3", "agent", "Yesterday", "16:53", "I'll wait for the reconnect event instead of sleeping. That keeps the test fast and stops the flake."),
           m("ft4", "me", "Yesterday", "17:05", "Sounds right. Keep the change small, please."),
           m("ft5", "agent", "Today", "09:12", "Done. The test now waits for the reconnect event. 20 of 20 runs pass locally."),
-          m("ft6", "agent", "Today", "09:14", "One question before I open the branch: should a failed upload retry once before it gives up?"),
+          m("ft6", "agent", "Today", "09:46", "One question before I mark the pull request ready: should a failed upload retry once before it gives up?"),
         ],
       },
       {
@@ -111,7 +118,7 @@ const DEMO: WorkGroup[] = [
         presence: "idle",
         repo: "relay-node",
         branch: "feat/reconnect-backoff",
-        lastSeen: "12 min ago",
+        lastSeen: "57 min ago",
         unread: 1,
         messages: [
           m("bb1", "me", "Today", "08:30", "Make the broker reconnect back off exponentially, capped at 30 seconds."),
@@ -146,7 +153,7 @@ const DEMO: WorkGroup[] = [
         branch: "fix/sync-test-waits",
         lastSeen: "2 min ago",
         unread: 0,
-        messages: [m("fr1", "agent", "Today", "09:26", "First sync test: 20 of 20 runs pass. Handed the result to sync-tests.")],
+        messages: [m("fr1", "agent", "Today", "09:44", "First sync test: 20 of 20 runs pass. Handed the result to sync-tests.")],
       },
       {
         agent: "ci-logs",
@@ -178,13 +185,13 @@ const DEMO: WorkGroup[] = [
         presence: "idle",
         repo: "cloud",
         branch: "feat/edge-cache",
-        lastSeen: "4 min ago",
+        lastSeen: "3 min ago",
         unread: 0,
         messages: [
           m("eb1", "me", "Yesterday", "11:02", "Get the new edge cache ready for staging. Nothing goes to production."),
           m("eb2", "agent", "Yesterday", "14:20", "The asset workers build and pass their tests. Cache headers are set per file type."),
           m("eb3", "me", "Yesterday", "14:31", "Great. What's left before we can try it end to end?"),
-          m("eb4", "agent", "Today", "08:05", "Deploying the workers to staging, with a staging CDN token. After that a cache purge, so the old assets don't mask the new ones. Both are waiting for you."),
+          m("eb4", "agent", "Today", "09:43", "Deploying the workers to staging, with a staging CDN token. After that a cache purge, so the old assets don't mask the new ones. Both are waiting for you."),
         ],
       },
     ],
@@ -210,9 +217,30 @@ const DEMO: WorkGroup[] = [
         unread: 0,
         messages: [
           m("sb1", "me", "Yesterday", "10:15", "Add a search field to Settings that finds any setting by name."),
-          m("sb2", "agent", "Today", "07:40", "Search finds settings by name and by what they do, and jumps to the row. Reviews are green; I'm ready to merge into main."),
+          m("sb2", "agent", "Today", "08:41", "Search finds settings by name and by what they do, and jumps to the row. Reviews are green; I'm ready to merge into main."),
         ],
       },
+      // The one that can't get on. Not in the demos' story
+      ...(desktopDemo()
+        ? []
+        : [
+            {
+              agent: "gtk-search",
+              spawnedBy: "settings-builder",
+              harness: "codex",
+              role: "contributor",
+              presence: "idle",
+              stuck: "The Linux build failed three times",
+              repo: "relay-desktop",
+              branch: "feat/settings-search-gtk",
+              lastSeen: "42 min ago",
+              unread: 0,
+              messages: [
+                m("gs1", "agent", "Today", "08:52", "The search works in the Linux settings too. I opened a pull request."),
+                m("gs2", "agent", "Today", "09:04", "The Linux build fails on CI: libadwaita is too old there. I tried three times and get the same error. I can't update it from here."),
+              ],
+            } satisfies AgentChat,
+          ]),
       {
         agent: "docs-layout",
         spawnedBy: "settings-builder",
@@ -243,7 +271,7 @@ const DIRECT: AgentChat[] = [
     branch: "chore/deps-nightly",
     lastSeen: "6 h ago",
     unread: 1,
-    messages: [m("dn1", "agent", "Today", "03:10", "Updated 14 packages; all tests pass. The branch is ready for review.")],
+    messages: [m("dn1", "agent", "Today", "03:40", "Updated 14 packages; all tests pass. The branch is ready for review.")],
   },
 ];
 
@@ -282,19 +310,18 @@ const WORST: WorkGroup[] = [
       ...["flake-runner", "deep-1", "deep-2"].map((by, i): AgentChat => ({ ...DEMO[0]!.chats[3]!, agent: `deep-${i + 1}`, spawnedBy: by, messages: [] })),
     ],
   },
-  ...DEMO.slice(1),
+  // A stuck agent quotes the error it got, however long that is
+  ...DEMO.slice(1).map((g) => ({ ...g, chats: g.chats.map((c) => (c.stuck ? { ...c, stuck: "error: linking with cc failed: exit status 1 – could not find system library 'webkit2gtk-4.1' required by the 'webkit2gtk-sys' crate" } : c)) })),
 ];
 
-export const GROUPS: WorkGroup[] = DATA_MODE === "empty" ? [] : DATA_MODE === "worst" ? WORST : DATA_MODE === "one" ? [{ ...DEMO[0]!, chats: [DEMO[0]!.chats[0]!] }] : DEMO;
+export const GROUPS: WorkGroup[] = DATA_MODE === "empty" ? [] : DATA_MODE === "worst" ? WORST : DATA_MODE === "one" ? [DEMO.find((g) => g.id === "edge-cache")!] : DEMO;
 export const DIRECT_CHATS: AgentChat[] = DATA_MODE === "empty" || DATA_MODE === "one" ? [] : DIRECT;
 
 /** Who of your teammates is active right now: on Agent Relay in the last few minutes, as Slack's green dot */
 export const ACTIVE_PEOPLE = new Set(["Sara Kim", "Leo Martin", "Jonas Weber"]);
 
-/** The session behind each chat agent, as Sessions shows it – for the agents in the chats that have none in the
-    sample sessions, so "Open session" works for every agent (Florian, 22.12.). Each borrows a transcript from
-    one of the sample sessions; its title, agent, state and branch are the chat's */
-const SESSION_TITLES: Record<string, string> = {
+/** What each agent works on, in words: its session's title everywhere (Sessions, Agents, Inbox, Orchestrator) */
+export const SESSION_TITLES: Record<string, string> = {
   "fix-tests": "Fix flaky upload tests",
   "broker-backoff": "Broker reconnect backoff",
   "sync-tests": "Replace the sleeps in the sync tests",
@@ -302,35 +329,128 @@ const SESSION_TITLES: Record<string, string> = {
   "ci-logs": "Collect upload failures from CI",
   "edge-builder": "Edge cache for staging",
   "settings-builder": "Settings search",
+  "gtk-search": "Settings search on Linux",
   "docs-layout": "Docs: workspace layout",
   "deps-nightly": "Nightly dependency updates",
 };
+export const titleOfAgent = (agent: string) => SESSION_TITLES[agent] ?? agent.replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase());
+
+/** Where each agent runs */
+const RUNS_ON: Record<string, MachineId> = {
+  "flake-runner": "studio",
+  "ci-logs": "cloud",
+  "settings-builder": "studio",
+  "deps-nightly": "cloud",
+};
+/** What an agent was started with, where Chats doesn't show it: from the agent that started it, or a schedule of yours */
+const STARTED_WITH: Record<string, string> = {
+  "sync-tests": "Two sync tests sleep for the reconnect, like the upload test did. Make them wait for the event instead.",
+  "flake-runner": "Run the two sync tests 20 times each and tell me if one fails.",
+  "gtk-search": "Bring the settings search to the Linux app. The Mac version is on feat/settings-search.",
+  "ci-logs": "Go through the last 50 CI runs and list every upload failure with its cause.",
+  "deps-nightly": "Update the dependencies and open a branch if the tests pass.",
+};
+
+/** The time in the samples: "now" in the Inbox and in Chats */
+export const SAMPLE_NOW = "09:46";
+const clock = (at: string) => Number(at.slice(0, 2)) * 60 + Number(at.slice(3));
+/** How many minutes ago a message was sent */
+const minutesAgo = (x: { day: string; at: string }) => clock(SAMPLE_NOW) - clock(x.at) + (x.day === "Yesterday" ? 24 * 60 : 0);
+/** How many minutes ago an agent last did something: 0 while it works. The one source for every "… ago" about it */
+export function idleMinutes(c: AgentChat): number {
+  if (c.presence === "working") return 0;
+  const [, n, unit] = c.lastSeen?.match(/^(\d+) (min|h) ago$/) ?? [];
+  if (n) return Number(n) * (unit === "h" ? 60 : 1);
+  const last = c.messages.at(-1);
+  return last ? Math.max(0, minutesAgo(last)) : 0;
+}
+
+/** The session's transcript: what you and the agent wrote in Chats, threads included, in time order */
+function turnsOf(c: AgentChat): Turn[] {
+  const order = (x: ChatMessage) => -minutesAgo(x);
+  const said = c.messages
+    .flatMap((x) => [x, ...(x.replies ?? [])])
+    .filter((x) => x.from !== "person")
+    .sort((a, b) => order(a) - order(b))
+    .map((x): Turn => {
+      if (x.from === "me") return { role: "user", text: x.text };
+      const files = ARTIFACTS.filter((f) => f.msg === x.id && f.kind === "file" && f.diff);
+      return { role: "agent", text: x.text, steps: files.map((f) => ({ kind: "edit", target: f.detail, added: f.diff!.add, removed: f.diff!.del })) };
+    });
+  const start = STARTED_WITH[c.agent];
+  return start ? [{ role: "user", text: start, by: c.spawnedBy }, ...said] : said;
+}
+
 const STATUS_OF: Record<Presence, Status> = { working: "active", idle: "idle", ended: "finished" };
+
+/** An agent's session, written from its chat; `from` lends only what Chats doesn't know (upload state, tokens) */
+function sessionOf(c: AgentChat, from: DesktopSession, own: boolean): DesktopSession {
+  const title = titleOfAgent(c.agent);
+  const machine = RUNS_ON[c.agent] ?? "mbp";
+  const status = STATUS_OF[c.presence];
+  const turns = turnsOf(c);
+  const at = (minutes: number) => new Date(Date.parse(fixtureClock) - minutes * 60_000).toISOString();
+  const updated = at(idleMinutes(c));
+  const created = at(Math.max(idleMinutes(c), ...c.messages.map(minutesAgo)));
+  const texts = (role: Turn["role"]) => turns.filter((t) => t.role === role).map((t) => t.text);
+  const id = own ? from.id : `chat-${c.agent}`;
+  return {
+    ...from,
+    id,
+    item: {
+      ...from.item,
+      id,
+      title,
+      agent: c.agent,
+      source: c.harness,
+      machine: machineName(machine),
+      status,
+      summary: null,
+      prompt: texts("user")[0] ?? "",
+      result: texts("agent").at(-1) ?? "",
+      turns,
+      firstTs: created,
+      lastTs: updated,
+    },
+    title,
+    harness: c.harness,
+    model: (MODELS[c.harness] ?? ["unknown"])[0]!,
+    agentName: c.agent,
+    machine,
+    project: c.repo,
+    directory: `~/Developer/${c.repo}`,
+    status,
+    messages: c.presence !== "ended",
+    hidden: false,
+    unread: c.unread > 0,
+    spawnedBy: c.spawnedBy ? `@${c.spawnedBy}` : undefined,
+    stuck: c.stuck,
+    task: GROUPS.find((g) => g.chats.some((x) => x.agent === c.agent))?.id,
+    runningIn: c.presence === "ended" || c.spawnedBy || machine === "cloud" ? undefined : "Terminal on ttys001",
+    created,
+    updated,
+  };
+}
+
+/**
+ * Chats is the source for its agents: each has exactly one session, and that session's title, agent, state, project,
+ * parent, times and transcript are the chat's – so Sessions, Agents, Inbox, "Running now" and the session itself can't
+ * disagree (Florian, 23.12.). The other sessions stay as the sample has them.
+ * The worst cases (long names in the first rows) keep their own sessions; there, only missing ones are added.
+ */
 export function withChatSessions(sessions: DesktopSession[]): DesktopSession[] {
   const mine = sessions.filter((x) => x.owner === ME);
   if (!mine.length) return sessions;
-  const agents = [...GROUPS.flatMap((g) => g.chats), ...DIRECT_CHATS];
-  const added = agents
-    .filter((c, i) => agents.findIndex((x) => x.agent === c.agent) === i && !sessions.some((x) => x.agentName === c.agent))
-    .map((c, i): DesktopSession => {
-      const from = mine[i % mine.length]!;
-      const title = SESSION_TITLES[c.agent] ?? c.agent.replace(/-/g, " ").replace(/^./, (x) => x.toUpperCase());
-      return {
-        ...from,
-        id: `chat-${c.agent}`,
-        item: { ...from.item, title, agent: c.agent, source: c.harness },
-        title,
-        harness: c.harness,
-        agentName: c.agent,
-        project: c.repo,
-        directory: `~/Developer/${c.repo}`,
-        status: STATUS_OF[c.presence],
-        messages: c.presence !== "ended",
-        hidden: false,
-        unread: false,
-        spawnedBy: c.spawnedBy ? `@${c.spawnedBy}` : undefined,
-        runningIn: c.presence === "ended" ? undefined : c.spawnedBy ? undefined : from.runningIn,
-      };
-    });
-  return [...sessions, ...added];
+  const agents = [...GROUPS.flatMap((g) => g.chats), ...DIRECT_CHATS].filter((c, i, all) => all.findIndex((x) => x.agent === c.agent) === i);
+  // The work groups are the tasks. The sample's "Edge migration" is the same work as Edge cache rollout: one name for it
+  for (const g of GROUPS) TASK_NAMES[g.id] = g.name;
+  const edge = GROUPS.find((g) => g.id === "edge-cache");
+  const base = sessions.map((s) => (edge && s.task === "initiative-1" ? { ...s, task: edge.id } : s));
+  const stressed = DATA_MODE === "worst" || DATA_MODE === "many";
+  const kept = base.map((s) => {
+    const c = !stressed && s.owner === ME ? agents.find((x) => x.agent === s.agentName) : undefined;
+    return c ? sessionOf(c, s, true) : s;
+  });
+  const added = agents.filter((c) => !sessions.some((x) => x.owner === ME && x.agentName === c.agent)).map((c, i) => sessionOf(c, mine[i % mine.length]!, false));
+  return [...kept, ...added];
 }

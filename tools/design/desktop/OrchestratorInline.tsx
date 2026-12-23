@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUp, Filter, MessageSquare, Waypoints, X } from "lucide-react";
 import { HarnessLogo } from "../operator/WeekPanel";
 import { MACHINES, machineName, ME, STATUS_LABEL, TASK_NAMES, type DesktopSession } from "./model";
+import { waitingAgents } from "./inbox";
 import { desktopDemo } from "../demo";
 import { SENTENCE_TASK } from "./demos/todos-data";
 import { TaskCard } from "./demos/TaskCard";
@@ -117,7 +118,7 @@ function answer(question: string, scope: OrchScope, all: DesktopSession[]): Answ
     text: (
       <>
         <p>
-          {plural(rows.length, "session")}: {[active && `${active} running`, idle && `${idle} waiting for a reply`, finished && `${finished} finished`, archived && `${archived} archived`].filter(Boolean).join(", ") || "none running"}.
+          {plural(rows.length, "session")}: {[active && `${active} running`, idle && `${idle} idle`, finished && `${finished} finished`, archived && `${archived} archived`].filter(Boolean).join(", ") || "none running"}.
           {people.size > 0 && ` ${plural(people.size, "teammate")} ${people.size === 1 ? "is" : "are"} in here too.`}
         </p>
         {top && (
@@ -129,24 +130,28 @@ function answer(question: string, scope: OrchScope, all: DesktopSession[]): Answ
     ),
     actions: [
       ...(active ? [{ kind: "filter" as const, label: `Show the ${active} running`, query: "is:active" }] : []),
-      ...(idle ? [{ kind: "filter" as const, label: `Show the ${idle} waiting`, query: "is:idle" }] : []),
+      ...(idle ? [{ kind: "filter" as const, label: `Show the ${idle} idle`, query: "is:idle" }] : []),
       ...(top ? [{ kind: "filter" as const, label: `Show ${TASK_NAMES[top[0]] ?? "that task"}`, query: `task:${top[0]} ` }] : []),
     ],
   };
 }
 
 function needsMe(rows: DesktopSession[]): Answer {
-  const waiting = rows.filter((s) => s.status === "idle" && s.owner === ME).slice(0, 3);
+  // What waits is what the Inbox says waits: an agent that's only idle doesn't need you
+  const asking = waitingAgents();
+  const waiting = rows.filter((s) => s.owner === ME && asking.has(s.agentName));
   const retry = rows.filter((s) => s.upload === "retry" && s.owner === ME);
-  if (!waiting.length && !retry.length) return { text: <p>Nothing here is waiting on you.</p>, actions: [] };
+  const stuck = rows.filter((s) => s.owner === ME && s.stuck);
+  if (!waiting.length && !retry.length && !stuck.length) return { text: <p>Nothing here is waiting on you.</p>, actions: [] };
   return {
     text: (
       <>
-        {waiting.length > 0 && <p>{plural(waiting.length, "session")} stopped and {waiting.length === 1 ? "waits" : "wait"} for your reply:</p>}
+        {waiting.length > 0 && <p>{plural(waiting.length, "session")} {waiting.length === 1 ? "waits" : "wait"} on you:</p>}
+        {stuck.length > 0 && <p>{stuck.map((s) => `${s.agentName} is stuck: ${s.stuck}.`).join(" ")}</p>}
         {retry.length > 0 && <p>{plural(retry.length, "upload")} keeps failing – {retry.map((s) => s.title).join(", ")}.</p>}
       </>
     ),
-    actions: [...waiting.map((s) => ({ kind: "open" as const, s })), ...retry.slice(0, 1).map((s) => ({ kind: "open" as const, s }))],
+    actions: [...waiting.slice(0, 4).map((s) => ({ kind: "open" as const, s })), ...stuck.slice(0, 1).map((s) => ({ kind: "open" as const, s })), ...retry.slice(0, 1).map((s) => ({ kind: "open" as const, s }))],
   };
 }
 

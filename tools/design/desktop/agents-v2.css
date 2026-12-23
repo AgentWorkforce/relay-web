@@ -1,0 +1,579 @@
+/* Agents v2: the agents as a table (AgentsPageV2.tsx). Colours come from .dk-ag.ui-marc in desktop.css */
+.dk-window[data-page="agents"] main.dk-page:has(.dk-a2) {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 22px 0 var(--dk-space-8) !important; /* starts at the height of Sessions' search field */
+}
+.dk-ag.ui-marc.dk-a2 {
+  --row: 40px;
+  --mid: calc(var(--row) / 2); /* where the logo sits in a row */
+  --step: 24px; /* how far a level moves in */
+  --inset: var(--dk-space-5);
+  --cols: minmax(232px, 1fr) minmax(0, 1.4fr) 128px 132px 40px 28px;
+  max-width: none;
+  gap: var(--dk-space-4);
+  overflow: visible;
+  container: agents / inline-size;
+}
+.dk-a2[data-view="task"] {
+  --cols: minmax(0, 1.5fr) minmax(140px, 0.8fr) minmax(100px, 0.6fr) 128px 132px 40px 28px !important;
+}
+
+/* Filters on the left, how it's grouped on the right */
+.dk-a2__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dk-space-3);
+  padding-inline: var(--inset);
+}
+.dk-a2__right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-3);
+}
+/* As tall as the filters, and as small as "Updated" beside it */
+.dk-a2 .dk-seg > button {
+  height: 24px;
+  min-height: 0;
+  padding: 0 var(--dk-space-2);
+  font-size: var(--dk-text-xs);
+}
+.dk-a2__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dk-space-1);
+}
+.dk-a2 .dk-a2__filters > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 28px;
+  min-height: 0;
+  padding: 0 var(--dk-space-2-5);
+  border: 0;
+  border-radius: var(--dk-radius-md);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-a2 .dk-a2__filters > button:hover {
+  color: var(--ar-ink);
+}
+.dk-a2 .dk-a2__filters > button[aria-checked="true"] {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
+}
+.dk-a2__filters span {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every row has the same columns, so each can be read straight down */
+.dk-a2__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--cols);
+  align-items: center;
+  column-gap: var(--dk-space-4);
+  height: var(--row);
+  padding-inline: var(--inset);
+  font-size: var(--dk-text-sm);
+}
+.dk-a2__row > * {
+  min-width: 0;
+}
+.dk-a2__row:not(.dk-a2__cols):hover {
+  background: var(--v2-hover);
+}
+.dk-a2__cols {
+  height: 32px;
+  border-bottom: 1px solid var(--v2-line);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-a2__cols > [data-col="Active"] {
+  text-align: right;
+}
+.dk-a2[data-view="agent"] .dk-a2__cols > [data-col="Agent"] {
+  padding-left: 24px; /* over the logos, past the arrows */
+}
+
+/* A lead is a bar, its agents hang below it. The line keeps two leads without agents apart */
+.dk-a2__group + .dk-a2__group {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-a2__head {
+  background: color-mix(in srgb, var(--ar-ink) 4%, transparent);
+}
+.dk-a2__head .dk-a2__name,
+.dk-a2__head--done .dk-a2__open {
+  font-weight: 500;
+}
+.dk-a2__head[data-context] :is(.dk-a2__name, .dk-a2__task, .dk-a2__status, .dk-a2__ago) {
+  color: var(--ar-faint);
+}
+
+.dk-a2__who {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-a2__name,
+.dk-a2__task,
+.dk-a2__lead {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-a2__name {
+  color: var(--ar-ink);
+}
+.dk-a2__name[data-none],
+.dk-a2__task,
+.dk-a2__lead {
+  color: var(--ar-muted);
+}
+.dk-a2[data-view="task"] .dk-a2__task {
+  color: var(--ar-ink);
+}
+.dk-a2[data-view="task"] .dk-a2__name {
+  color: var(--ar-muted);
+}
+.dk-a2 :is(.dk-a2__open, .dk-a2__text) {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  white-space: nowrap;
+}
+.dk-a2 .dk-a2__open {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-align: left; /* also for a title written right to left */
+  cursor: pointer;
+}
+.dk-a2 .dk-a2__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.dk-a2 .dk-a2__open:focus-visible {
+  outline: none;
+}
+.dk-a2 .dk-a2__open:focus-visible::after,
+.dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__msg, .dk-a2__filters > button):focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+.dk-a2 .dk-a2__fold {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0 -2px 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-faint);
+  cursor: pointer;
+}
+.dk-a2 .dk-a2__fold:hover {
+  color: var(--ar-ink);
+}
+.dk-a2 .dk-a2__fold:disabled {
+  visibility: hidden;
+}
+.dk-a2__fold > svg {
+  width: 14px;
+  height: 14px;
+  transition: rotate var(--dk-motion-base, 180ms) var(--dk-motion-ease, ease);
+}
+.dk-a2__fold[aria-expanded="false"] > svg {
+  rotate: -90deg;
+}
+.dk-a2__more {
+  flex: none;
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dk-a2__more[data-waiting] {
+  color: color-mix(in srgb, var(--v2-amber) 55%, var(--ar-ink));
+}
+
+/* The branch: from the logo above (or the last sibling) into this row. --in = level, --up = rows back */
+.dk-a2 .ui-marc__fold {
+  margin-top: 0;
+}
+.dk-a2 .ui-marc__fold > .ui-marc__subs {
+  padding: 0;
+}
+.dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__who {
+  padding-left: calc(48px + var(--step) * var(--in, 0));
+}
+.dk-a2 .dk-a2__row > .ui-marc__twig {
+  /* 8px is the curve: a line starts where the one before it turns off, so they read as one */
+  top: calc(var(--mid) - var(--row) * var(--up) - var(--extra, 0px) * var(--tall, 0) - 8px);
+  left: calc(var(--inset) + 34px + var(--step) * var(--in));
+  width: 10px;
+  height: calc(var(--row) * var(--up) + var(--extra, 0px) * var(--tall, 0) + 8px);
+  pointer-events: none;
+}
+.dk-a2 .dk-a2__row > .ui-marc__twig[data-first] {
+  top: 0;
+  height: var(--mid);
+}
+.dk-a2 .dk-a2__row > .ui-marc__twig[data-first][data-nested] {
+  top: calc(var(--mid) - var(--row) - var(--extra, 0px) * var(--tall, 0) + 11px);
+  height: calc(var(--row) + var(--extra, 0px) * var(--tall, 0) - 11px);
+}
+.dk-a2 .dk-a2__row > .ui-marc__twig[data-nested] {
+  width: calc(var(--step) - 14px);
+}
+/* The lead's own piece, from its logo down to the first row */
+.dk-a2[data-view="agent"] .dk-a2__head[data-line]::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--mid) + 11px);
+  bottom: 0;
+  left: calc(var(--inset) + 34px);
+  border-left: 1.5px solid var(--ui-marc-line);
+  pointer-events: none;
+}
+
+/* One status per row: a dot and a word. Only what waits on you has a colour in its text */
+.dk-a2__status,
+.dk-a2 .dk-a2__wait {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  color: var(--ar-muted);
+  white-space: nowrap;
+}
+.dk-a2__status i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.dk-a2__status[data-state="working"] {
+  color: var(--ar-ink);
+}
+.dk-a2__status[data-state="working"] i {
+  background: var(--v2-green);
+}
+.dk-a2__status[data-state="idle"] i {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--ar-faint);
+}
+.dk-a2__status[data-state="stuck"] {
+  color: var(--ar-ink);
+}
+.dk-a2__status[data-state="stuck"] i {
+  background: var(--status-danger);
+}
+.dk-a2__status:is([data-state="open"], [data-state="starting"], [data-state="archived"]) i {
+  border: 1px dashed var(--ar-faint);
+  background: none;
+}
+.dk-a2__status[data-state="waiting"] i {
+  background: var(--v2-amber);
+}
+.dk-a2 .dk-a2__wait {
+  position: relative;
+  z-index: 1;
+  height: 24px;
+  min-height: 0;
+  margin-left: calc(-1 * var(--dk-space-2));
+  padding: 0 var(--dk-space-2);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: color-mix(in srgb, var(--v2-amber) 55%, var(--ar-ink));
+  font: inherit;
+  cursor: pointer;
+}
+.dk-a2 .dk-a2__wait:hover {
+  background: color-mix(in srgb, var(--v2-amber) 16%, transparent);
+}
+.dk-a2__ago {
+  color: var(--ar-faint);
+  font-size: var(--dk-text-xs);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dk-a2 .dk-a2__msg {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  opacity: 0;
+  cursor: pointer;
+}
+.dk-a2 .dk-a2__msg:hover {
+  color: var(--ar-ink);
+}
+.dk-a2 .dk-a2__msg:focus-visible,
+.dk-a2__row:hover .dk-a2__msg {
+  opacity: 1;
+}
+.dk-a2__empty {
+  margin: 0;
+  padding: var(--dk-space-4) var(--inset);
+  color: var(--ar-muted);
+}
+
+/* Why it's stuck: a second, quiet line under the task */
+.dk-a2__task:has(.dk-a2__why) {
+  line-height: 16px;
+}
+.dk-a2__why {
+  display: block;
+  overflow: hidden;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  text-overflow: ellipsis;
+}
+
+/* Quiet text buttons inside a row: the pull request, starting an agent, the older tasks */
+.dk-a2 :is(.dk-a2__pr, .dk-a2__older) button,
+.dk-a2 .dk-a2__start {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  height: 24px;
+  min-height: 0;
+  margin-left: calc(-1 * var(--dk-space-1-5));
+  padding: 0 var(--dk-space-1-5);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-a2 :is(.dk-a2__pr, .dk-a2__older) button:hover,
+.dk-a2 .dk-a2__start:hover {
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-ink);
+}
+.dk-a2 :is(.dk-a2__pr, .dk-a2__older) button:focus-visible,
+.dk-a2 .dk-a2__start:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+.dk-a2__pr svg {
+  flex: none;
+  color: var(--ar-faint);
+}
+.dk-a2__pr [data-state="ready"] svg {
+  color: var(--v2-green);
+}
+.dk-a2__pr [data-state="merged"] svg {
+  color: var(--ar-blue);
+}
+.dk-a2 .dk-a2__pr [data-state="failing"] {
+  color: var(--ar-ink);
+}
+.dk-a2__pr [data-state="failing"] svg {
+  color: var(--status-danger);
+}
+/* Among the archived, taking one back is what you're there for: always shown */
+.dk-a2 .dk-a2__msg[data-restore] {
+  opacity: 1;
+}
+.dk-a2 .dk-a2__older {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-a2__older > span,
+.dk-a2__older > span > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-4);
+  color: var(--ar-faint);
+}
+.dk-a2[data-view="agent"] .dk-a2__older > span {
+  padding-left: 48px;
+}
+.dk-a2__older > span > span {
+  gap: var(--dk-space-2);
+}
+
+@container agents (min-width: 781px) and (max-width: 900px) {
+  .dk-a2[data-view="task"] .dk-a2__row:not(.dk-a2__older) {
+    grid-template-columns: minmax(0, 1.5fr) minmax(130px, 0.8fr) 128px 132px 40px 28px;
+  }
+  .dk-a2[data-view="agent"] .dk-a2__row:not(.dk-a2__older) {
+    grid-template-columns: minmax(180px, 1fr) minmax(0, 1.4fr) 128px 132px 40px 28px;
+  }
+}
+@container agents (max-width: 900px) {
+  .dk-a2 :is(.dk-a2__lead, [data-col="Led by"]) {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .dk-a2 .dk-a2__msg {
+    opacity: 1;
+  }
+}
+/* Fingers: taller rows, and small buttons react a little beyond their edge */
+@media (pointer: coarse) {
+  .dk-a2__row:not(.dk-a2__cols) {
+    --row: 48px;
+    --mid: calc(var(--row) / 2);
+  }
+  .dk-a2 .dk-a2__filters > button {
+    height: 36px;
+  }
+  .dk-a2 .dk-seg > button {
+    height: 32px;
+    padding: 0 var(--dk-space-3);
+  }
+  .dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__start, .dk-a2__msg, .dk-a2__pr button, .dk-a2__older button)::before {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
+  }
+}
+/* Narrow: two lines per row instead of columns – who and the status, then the task and the pull request.
+   A stuck row gets a third for the reason (--extra). Has to come after the finger sizes above */
+@container agents (max-width: 780px) {
+  .dk-a2 .dk-a2__row:not(.dk-a2__cols, .dk-a2__older, .dk-a2__head--done) {
+    --row: 60px;
+    --mid: 19px;
+    --step: 20px;
+    --extra: 16px;
+    grid-template: 22px 20px / minmax(0, 1fr) auto 28px;
+    align-content: center;
+    column-gap: var(--dk-space-2);
+  }
+  .dk-a2 .dk-a2__row[data-state="stuck"]:not(.dk-a2__head--done) {
+    grid-template-rows: 22px 36px;
+    height: calc(var(--row) + var(--extra));
+  }
+  .dk-a2[data-view="task"] .dk-a2__row[data-state="stuck"]:not(.dk-a2__head--done) {
+    grid-template-rows: 36px 22px;
+  }
+  .dk-a2[data-view="task"] .dk-a2__row[data-state="stuck"] .dk-a2__status {
+    align-self: start;
+  }
+  .dk-a2[data-view="agent"] .dk-a2__who,
+  .dk-a2[data-view="task"] .dk-a2__task {
+    grid-area: 1 / 1;
+  }
+  .dk-a2[data-view="agent"] .dk-a2__task,
+  .dk-a2[data-view="task"] .dk-a2__who {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .dk-a2 .dk-a2__row:has(.dk-a2__pr button) :is(.dk-a2__who, .dk-a2__task) {
+    --pr: 28px;
+  }
+  .dk-a2[data-view="agent"] .dk-a2__task,
+  .dk-a2[data-view="task"] .dk-a2__who {
+    margin-right: calc(36px + var(--pr, 0px)); /* room for the time and the pull request */
+  }
+  /* The task starts under the agent's name */
+  .dk-a2[data-view="agent"] .dk-a2__task {
+    padding-left: 52px;
+  }
+  .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__task {
+    padding-left: calc(76px + var(--step) * var(--in, 0));
+  }
+  .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__row[data-state="open"] .dk-a2__task {
+    padding-left: 48px;
+  }
+  .dk-a2 .dk-a2__status {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .dk-a2 .dk-a2__wait {
+    margin-right: calc(-1 * var(--dk-space-2));
+  }
+  .dk-a2 .dk-a2__pr {
+    grid-area: 2 / 1 / 3 / 3;
+    align-self: start;
+    justify-self: end;
+    margin-right: 36px;
+    height: 20px;
+  }
+  /* The pull request is its icon; the words stay for screen readers */
+  .dk-a2 .dk-a2__pr button {
+    height: 20px;
+    margin: 0;
+    padding: 0 3px;
+  }
+  .dk-a2__pr button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .dk-a2__ago {
+    grid-area: 2 / 1 / 3 / 3;
+    align-self: start;
+    justify-self: end;
+    line-height: 20px;
+  }
+  .dk-a2__act {
+    grid-area: 1 / 3 / 3 / 4;
+  }
+  .dk-a2__cols {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .dk-a2__table {
+    border-top: 1px solid var(--v2-line);
+  }
+  .dk-a2__right {
+    flex: 1;
+    justify-content: space-between;
+  }
+}
+.dk-a2 .dk-ag__fresh > [role="status"] {
+  white-space: nowrap;
+}
+@container agents (max-width: 340px) {
+  .dk-a2 .dk-ag__fresh > [role="status"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

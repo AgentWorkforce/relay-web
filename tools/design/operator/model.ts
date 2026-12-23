@@ -3,6 +3,7 @@
 // model or an API. Proposed fields stay marked as proposed, missing data stays missing (null).
 import { operatorData } from "../operator-data";
 import { overlapsFor, type Overlap } from "./overlaps";
+import type { Turn } from "../operator2/transcripts";
 import { dataset, fixtureClock, people as usagePeople, proposedInitiatives, seed, usage, type ScenarioId } from "../scenarios";
 
 /** The periods the page can show; the panel's heading uses `title`, the picker `label` */
@@ -33,6 +34,8 @@ export type SessionItem = {
   firstTs: string;
   lastTs: string;
   workType: string | null;
+  /** The whole conversation, where it's written out (the desktop prototype's agents) */
+  turns?: Turn[];
 };
 
 export type Initiative = {
