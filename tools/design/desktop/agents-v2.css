@@ -115,7 +115,7 @@
 .dk-a2__head--plain .dk-a2__open {
   font-weight: 500;
 }
-.dk-a2__head[data-context] :is(.dk-a2__name, .dk-a2__task, .dk-a2__status, .dk-a2__ago) {
+.dk-a2__row[data-context] :is(.dk-a2__name, .dk-a2__task, .dk-a2__status, .dk-a2__ago) {
   color: var(--ar-faint);
 }
 
@@ -286,15 +286,18 @@
   background: none;
   box-shadow: inset 0 0 0 1.5px var(--ar-faint);
 }
-.dk-a2__status:is([data-state="stuck"], [data-state="failed"]) {
+.dk-a2__status:is([data-state="stuck"], [data-state="failed"], [data-state="dropped"]) {
   color: var(--ar-ink);
 }
-.dk-a2__status:is([data-state="stuck"], [data-state="failed"]) i {
+.dk-a2__status:is([data-state="stuck"], [data-state="failed"], [data-state="dropped"]) i {
   background: var(--status-danger);
 }
 .dk-a2__status:is([data-state="open"], [data-state="starting"], [data-state="archived"]) i {
   border: 1px dashed var(--ar-faint);
   background: none;
+}
+.dk-a2__status[data-state="unknown"] i {
+  height: 1.5px; /* a dash: nothing to say */
 }
 .dk-a2__status[data-state="waiting"] i {
   background: var(--v2-amber);
@@ -349,6 +352,22 @@
   margin: 0;
   padding: var(--dk-space-4) var(--inset);
   color: var(--ar-muted);
+}
+
+/* A deadline, beside the task it belongs to: the title gives way, the tag doesn't */
+.dk-a2__task:has(.dk-a2__due) {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+}
+.dk-a2__due {
+  flex: none;
+  padding: 0 var(--dk-space-1-5);
+  border-radius: var(--dk-radius-xs);
+  background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  line-height: 18px;
 }
 
 /* The list isn't the whole workspace's, or there is none: what happened, and the way on */
@@ -506,7 +525,7 @@
   .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__task {
     padding-left: calc(76px + var(--step) * var(--in, 0));
   }
-  .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__row:is([data-state="open"], [data-state="failed"]) .dk-a2__task {
+  .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__row:is([data-state="open"], [data-state="failed"], [data-state="dropped"]) .dk-a2__task {
     padding-left: 48px;
   }
   .dk-a2 .dk-a2__status {

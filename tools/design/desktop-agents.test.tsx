@@ -1,7 +1,7 @@
 // The Agents page (v2): pull requests, stuck agents, starting an agent on a task nobody has, and older tasks
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { archive, startOn } from "./desktop/agents";
+import { archive, startOn, withParents } from "./desktop/agents";
 import { AgentsPageV2, type AgentsShow } from "./desktop/AgentsPageV2";
 import { withChatSessions } from "./desktop/chats";
 import { receive, resetInbox } from "./desktop/inbox";
@@ -96,7 +96,7 @@ it("keeps the focus nearby after archiving, undoing and starting an agent", () =
   const button = (name: string | RegExp) => screen.getByRole("button", { name });
   button("Archive “Test the asset pages on staging”").focus();
   fireEvent.click(document.activeElement!);
-  expect(document.activeElement).toBe(button("Archive “Add the settings search to the docs”"));
+  expect(document.activeElement).toBe(button("Archive “Measure the cache hit rate on staging”"));
   fireEvent.click(button("Undo"));
   expect(document.activeElement).toBe(button("Start an agent on “Test the asset pages on staging”"));
   fireEvent.click(document.activeElement!);
@@ -138,4 +138,23 @@ it.each([["unavailable", true], ["denied", false]] as const)("shows no list or f
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.queryByRole("radio")).toBeNull();
   expect(!!screen.queryByRole("button", { name: "Try again" })).toBe(retry);
+});
+
+it("keeps the agents above a match deep in the tree, marked as context", () => {
+  const rows = [{ k: "a", depth: 0 }, { k: "b", depth: 1 }, { k: "c", depth: 1 }, { k: "d", depth: 2 }, { k: "e", depth: 0 }];
+  expect(withParents(rows, (r) => r.k === "d")).toEqual([{ k: "a", depth: 0, context: true }, { k: "c", depth: 1, context: true }, { k: "d", depth: 2 }]);
+});
+
+it("asks for you on a dropped task, but only tags one that is late", () => {
+  page("agent", "needs");
+  const dropped = row("Measure the cache hit rate on staging");
+  expect(within(dropped).getByText("Dropped")).toBeInTheDocument();
+  expect(within(dropped).getByRole("button", { name: /Start an agent on/ })).toBeInTheDocument();
+  expect(screen.queryByText("Overdue")).toBeNull();
+});
+
+it("tags a task that is late", () => {
+  page();
+  expect(within(row("sync-tests")).getByText("Overdue")).toBeInTheDocument();
+  expect(within(row("sync-tests")).getByText("At work")).toBeInTheDocument();
 });

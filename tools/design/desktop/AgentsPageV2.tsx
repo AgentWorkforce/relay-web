@@ -7,7 +7,7 @@ import { Archive, ArchiveRestore, GitMerge, GitPullRequest, GitPullRequestDraft,
 import { Chevron, css } from "../../../src/affectui/registry/multi-agent-run/component.clean";
 import { branchOf, Logo, Refresh, type AgentsView } from "./AgentsPage";
 import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
-import { agoOf, archive, DONE_TASKS, looseTasks, openTasks, taskOf, unarchive, useHandled, type OpenTask, type Tree } from "./agents";
+import { agoOf, archive, DONE_TASKS, dueOf, looseTasks, openTasks, taskOf, unarchive, useHandled, withParents, type OpenTask, type Tree } from "./agents";
 import { PR_LABEL, prOf, prStatus } from "./artifacts";
 import { machineOf, type AgentChat } from "./chats";
 import { AGENTS, treeOf } from "./ChatsPage";
@@ -17,8 +17,9 @@ import type { StartFrom } from "./NewSessionDialog";
 import "./agents-v2.css";
 
 export type AgentsShow = "needs" | "open" | "archived";
-type State = "waiting" | "stuck" | "failed" | "working" | "starting" | "idle" | "open" | "done" | "archived";
-type Row = { key: string; depth: number; agent?: AgentChat; task: string; state: State; ago?: string; lead?: string; project?: string; on?: { harness: string; machine: string }; request?: { id: string; title: string; more: number } };
+type State = "waiting" | "stuck" | "failed" | "dropped" | "working" | "starting" | "idle" | "unknown" | "open" | "done" | "archived";
+/** context: it only shows whose the rows below it are */
+type Row = { key: string; context?: boolean; depth: number; agent?: AgentChat; task: string; state: State; ago?: string; lead?: string; project?: string; on?: { harness: string; machine: string }; request?: { id: string; title: string; more: number } };
 
 /** A lead with its rows; the last group has no lead to name */
 type Group = { key: string; head?: Row; rows: Row[] };
@@ -26,12 +27,14 @@ const NO_LEAD = "no-lead";
 
 /** Each stands for something the back end sends: "Stuck" is its "stalled", and it gives no reason for it. At work and
     Idle come from the agents' presence, not from the tasks. Start agent and Archive have no back end yet */
-const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", failed: "Launch failed", working: "At work", starting: "Starting", idle: "Idle", open: "Not started", done: "Done", archived: "Archived" };
-/** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting, stuck or not launched all mean it's your turn */
+const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", failed: "Launch failed", dropped: "Dropped", working: "At work", starting: "Starting", idle: "Idle", unknown: "Unknown", open: "Not started", done: "Done", archived: "Archived" };
+/** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting, stuck, not launched or given up all mean it's your turn */
 const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "needs", label: "Needs you" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
-const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? ["waiting", "stuck", "failed"].includes(r.state) : r.state === show);
+const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? ["waiting", "stuck", "failed", "dropped"].includes(r.state) : r.state === show);
 /** By task: what needs you first, then what moves, then what stands still */
-const ORDER: State[] = ["waiting", "stuck", "failed", "working", "starting", "idle", "open", "done", "archived"];
+const ORDER: State[] = ["waiting", "stuck", "failed", "dropped", "working", "starting", "idle", "unknown", "open", "done", "archived"];
+/** Nobody is on it: an agent can start, or it can be archived */
+const nobodyOn = (r: Row) => r.state === "open" || r.state === "failed" || r.state === "dropped";
 const EMPTY: Record<AgentsShow, string> = { needs: "Nothing needs you right now.", open: "Every task has an agent.", archived: "Nothing is archived. Tasks you archive wait here, so you can restore them." };
 /** Tasks nobody has pile up: only the newest are listed, under each lead and by task */
 const NEWEST = { agent: 3, task: 5 };
@@ -181,13 +184,13 @@ export function AgentsPageV2({
     // One agent can wait with several requests; the Inbox and "Running now" count those, this page counts agents
     const asks = REQUESTS.filter((r) => r.agent === c.agent && isOpen(inbox, r.id));
     const request = asks[0] && { id: asks[0].id, title: asks[0].title, more: asks.length - 1 };
-    const state: State = request ? "waiting" : c.stuck ? "stuck" : c.presence === "working" ? "working" : c.presence === "idle" ? "idle" : "done";
+    const state: State = request ? "waiting" : c.stuck ? "stuck" : c.presence === "ended" ? "done" : c.silent ? "unknown" : c.presence;
     return { key: c.agent, depth, agent: c, task: taskOf(c), state, ago: agoOf(c), lead: lost(c) ? undefined : c.spawnedBy, request };
   };
   const walk = (c: AgentChat, depth: number): Row[] => kidsOf(c).filter(alive).flatMap((k) => [rowOf(k, depth), ...walk(k, depth + 1)]);
   const taskRow = (t: OpenTask): Row => {
     const on = handled.starting[t.id];
-    return { key: t.id, depth: 0, task: t.title, state: on ? "starting" : t.failed ? "failed" : "open", on, ago: on ? "now" : t.ago, lead: t.lead, project: t.project };
+    return { key: t.id, depth: 0, task: t.title, state: on ? "starting" : (t.went ?? "open"), on, ago: on ? "now" : t.ago, lead: t.lead, project: t.project };
   };
   const strays = [...roots.filter((c) => alive(c) && lost(c)).flatMap((c) => [rowOf(c, 0), ...walk(c, 1)]), ...free.filter((t) => !t.lead).map(taskRow)];
   const groups: Group[] = [
@@ -201,7 +204,7 @@ export function AgentsPageV2({
   const count = (s?: AgentsShow) => (s === "archived" ? away : all.filter((r) => fits(r, s))).length;
 
   // Filtered: only what fits, under its lead – which stays as the heading even when it doesn't fit itself
-  const shown = (show ? groups.map((g) => ({ ...g, rows: (show === "archived" ? away.filter((r) => (r.lead ?? NO_LEAD) === g.key) : g.rows.filter((r) => fits(r, show))).map((r) => ({ ...r, depth: 0 })) })) : groups).filter((g) => g.rows.length || (g.head && fits(g.head, show)));
+  const shown = (show ? groups.map((g) => ({ ...g, rows: (show === "archived" ? away.filter((r) => (r.lead ?? NO_LEAD) === g.key) : withParents(g.rows, (r) => fits(r, show))) })) : groups).filter((g) => g.rows.length || (g.head && fits(g.head, show)));
   const newest = new Map(free.map((t, i) => [t.id, i]));
   const tasks = (show === "archived" ? away : all).filter((r) => fits(r, show)).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (a.state === "open" ? newest.get(a.key)! - newest.get(b.key)! : 0));
   const none = view === "agent" ? !shown.length : !tasks.length;
@@ -221,7 +224,7 @@ export function AgentsPageV2({
     const who = (
       <span className="dk-a2__who" role="cell" key="who">
         {view === "agent" && opts.fold}
-        {r.state === "open" || r.state === "failed" ? (
+        {nobodyOn(r) ? (
           // The empty place is where an agent goes, so that's where you start one
           <button type="button" className="dk-a2__start" aria-label={r.state === "failed" ? `Try again to start an agent on “${r.task}”` : `Start an agent on “${r.task}”`} onClick={() => {
               begin(r.key);
@@ -247,9 +250,11 @@ export function AgentsPageV2({
         {opts.more}
       </span>
     );
+    const due = r.state === "done" ? undefined : dueOf(r.key);
     const what = (
       <span className="dk-a2__task" role="cell" key="what" title={r.task}>
         {view === "task" ? open(r.task) : <span className="dk-a2__text" dir="auto">{r.task}</span>}
+        {due && <span className="dk-a2__due">{due}</span>}
       </span>
     );
     const pr = c && prOf(c.agent);
@@ -290,7 +295,7 @@ export function AgentsPageV2({
           {r.ago ?? "unknown"}
         </span>
         <span className="dk-a2__act" role="cell">
-          {(r.state === "open" || r.state === "failed") && (
+          {nobodyOn(r) && (
             <button type="button" className="dk-a2__msg" data-do="archive" aria-label={`Archive “${r.task}”`} data-tip="Archive" onClick={() => put(view === "task" ? "task" : (r.lead ?? NO_LEAD), [r.key])}>
               <Archive size={14} aria-hidden="true" />
             </button>
@@ -362,7 +367,7 @@ export function AgentsPageV2({
       // Below the deepest level a row hangs from the one before it, like a sibling
       const own = first && r.depth <= DEEPEST;
       return (
-        <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} tabIndex={r.state === "starting" ? -1 : undefined} style={{ "--in": depth, "--up": up } as CSSProperties}>
+        <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} data-context={r.context ? "" : undefined} tabIndex={r.state === "starting" ? -1 : undefined} style={{ "--in": depth, "--up": up } as CSSProperties}>
           <span className="ui-marc__twig" data-first={own ? "" : undefined} data-nested={depth ? "" : undefined} aria-hidden="true" />
           {cells(r)}
         </div>

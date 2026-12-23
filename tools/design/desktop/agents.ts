@@ -13,8 +13,8 @@ export type OpenTask = {
   lead?: string;
   /** Missing when the back end doesn't know when it last changed */
   ago?: string;
-  /** An agent was to start on it, but didn't (the back end's spawn_state) */
-  failed?: boolean;
+  /** An agent was to start on it but didn't (the back end's spawn_state), or the one that had it gave it up (reconcile_state) */
+  went?: "failed" | "dropped";
   /** Where its agent would work; otherwise in its lead's project */
   project?: string;
 };
@@ -47,10 +47,11 @@ const WORST_TASKS: OpenTask[] = [
 /** Handed out by a lead, but no agent has it yet. The newest first */
 const UNASSIGNED: OpenTask[] = [
   ...(DATA_MODE === "worst" ? WORST_TASKS : []),
-  { id: "windows", title: "Check the upload retry on Windows", lead: "fix-tests", ago: "24m", failed: true },
+  { id: "windows", title: "Check the upload retry on Windows", lead: "fix-tests", ago: "24m", went: "failed" },
   { id: "search-docs", title: "Add the settings search to the docs", lead: "settings-builder", ago: "1h" },
   { id: "asset-pages", title: "Test the asset pages on staging", lead: "edge-builder", ago: "2h" },
   { id: "edge-docs", title: "Write up the new cache headers", lead: "edge-builder", ago: "3h" },
+  { id: "hit-rate", title: "Measure the cache hit rate on staging", lead: "edge-builder", ago: "6h", went: "dropped" },
   // Nobody the back end can name handed these out
   { id: "release-notes", title: "Draft the release notes for 2026.12.23", ago: "5h", project: "relay-desktop" },
   { id: "old-flags", title: "Remove the old feature flags", project: "cloud" },
@@ -72,6 +73,27 @@ export const openTasks = (leads: string[]) => UNASSIGNED.filter((t) => !!t.lead 
 /** Tasks without a known lead */
 export const looseTasks = () => (DATA_MODE === "empty" || DATA_MODE === "one" ? [] : UNASSIGNED.filter((t) => !t.lead));
 export const DONE_TASKS: DoneTask[] = DATA_MODE === "empty" || DATA_MODE === "one" ? [] : DONE;
+
+/** Tasks with a deadline that's near or over, by agent or task. Late isn't stuck: only a tag, not "Needs you" (Khaliq's agent, 23.12.) */
+const DUE: Record<string, "Due soon" | "Overdue"> = { "sync-tests": "Overdue", "asset-pages": "Due soon" };
+export const dueOf = (key: string) => DUE[key];
+
+/** The rows of a tree that fit a filter, with the agents above each, so it's clear whose they are */
+export function withParents<R extends { depth: number }>(rows: R[], fits: (r: R) => boolean): (R & { context?: boolean })[] {
+  const keep = new Set<R>();
+  rows.forEach((r, i) => {
+    if (!fits(r)) return;
+    keep.add(r);
+    let depth = r.depth;
+    for (let up = i - 1; up >= 0 && depth > 0; up--) {
+      const above = rows[up]!;
+      if (above.depth >= depth) continue;
+      keep.add(above);
+      depth = above.depth;
+    }
+  });
+  return rows.filter((r) => keep.has(r)).map((r) => (fits(r) ? r : { ...r, context: true }));
+}
 
 /** An agent's task in words: its session's title */
 export const taskOf = (c: AgentChat) => titleOfAgent(c.agent);

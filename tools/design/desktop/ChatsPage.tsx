@@ -23,7 +23,7 @@ import { ACTIVE_PEOPLE, DIRECT_CHATS, GROUPS, type AgentChat, type Attachment, t
 export const AGENTS: AgentChat[] = [...GROUPS.flatMap((g) => g.chats), ...DIRECT_CHATS].filter((c, i, all) => all.findIndex((x) => x.agent === c.agent) === i);
 const groupOf = (agent: string) => GROUPS.find((g) => g.chats.some((c) => c.agent === agent));
 const PRESENCE_LABEL = { working: "Working", idle: "Idle", ended: "Ended" } as const;
-const presenceOf = (c: AgentChat) => (c.stuck ? "Stuck" : PRESENCE_LABEL[c.presence]);
+const presenceOf = (c: AgentChat) => (c.stuck ? "Stuck" : c.silent ? "Unknown" : PRESENCE_LABEL[c.presence]);
 // The Groups and Agents column: drag its edge to resize, like the app's own sidebar; remembered in this browser
 const SIDE = { default: 260, min: 200, max: 420 } as const;
 const SIDE_KEY = "agent-relay.desktop.chats-width";
@@ -1466,7 +1466,7 @@ function ChatDetails({
                   <span className="dk-ch-card__label">Status</span>
                   <span className="dk-ch-card__value">
                     <span className={`dk-ch-presence is-${one.presence}`} aria-hidden="true" />
-                    {one.stuck ? `Stuck: ${one.stuck}` : PRESENCE_LABEL[one.presence]}
+                    {one.stuck ? `Stuck: ${one.stuck}` : presenceOf(one)}
                     {one.presence === "working" ? `: ${one.doing ?? ""}` : one.lastSeen ? `, last active ${one.lastSeen}` : ""}
                   </span>
                 </div>

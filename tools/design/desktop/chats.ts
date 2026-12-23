@@ -48,6 +48,8 @@ export type AgentChat = {
   branch: string;
   /** It can't get on by itself and asked nothing: why, in a few words */
   stuck?: string;
+  /** Its computer doesn't report what it does: whether it works or idles is unknown */
+  silent?: boolean;
   /** How long ago it was last active, for an idle or ended agent */
   lastSeen?: string;
   /** Messages you haven't read; the last ones in the list */
@@ -307,7 +309,7 @@ const WORST: WorkGroup[] = [
     ...DEMO[0]!,
     chats: [
       ...DEMO[0]!.chats,
-      ...["flake-runner", "deep-1", "deep-2"].map((by, i): AgentChat => ({ ...DEMO[0]!.chats[3]!, agent: `deep-${i + 1}`, spawnedBy: by, messages: [] })),
+      ...["flake-runner", "deep-1", "deep-2"].map((by, i): AgentChat => ({ ...DEMO[0]!.chats[3]!, agent: `deep-${i + 1}`, spawnedBy: by, messages: [], silent: i === 1, stuck: i === 2 ? "No answer from the broker" : undefined })),
     ],
   },
   // A stuck agent quotes the error it got, however long that is
