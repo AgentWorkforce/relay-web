@@ -70,6 +70,7 @@ const inboxQuestionSchema = z.object({
   request_id: z.string(),
   requester: requesterSchema,
   question: z.string(),
+  choices: z.array(z.object({ id: z.string(), label: z.string() })).nullish(),
   severity: severitySchema,
   status: z.string(),
   created_at: z.string(),
