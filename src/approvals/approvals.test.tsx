@@ -381,3 +381,119 @@ it("shows an expired question's refusal inline", async () => {
   fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
   expect(await within(list).findByRole("alert")).toHaveTextContent("This question has expired");
 });
+
+// A structured question as relay-control's inbox lists it (human-inbox/choices.ts).
+function structuredQuestion(over: Record<string, unknown> = {}) {
+  return {
+    kind: "question",
+    request_id: QUESTION_ID,
+    requester: { agent_id: "a2", name: "skip" },
+    question: "Can you confirm custody of acme/web#7 on this machine?",
+    choices: [
+      { id: "yes", label: "Yes", description: "Keep it on this machine" },
+      { id: "no", label: "No", description: "Hand it back" },
+      { id: "later", label: "Ask me later" },
+    ],
+    multi_select: false,
+    allow_other: false,
+    source: null,
+    severity: "blocking",
+    status: "pending",
+    answer: null,
+    choice_ids: null,
+    created_at: "2026-12-10T10:00:00.000Z",
+    answered_at: null,
+    expires_at: null,
+    ...over,
+  };
+}
+
+// Control's resolveSelection, enough to refuse what it refuses with its 400.
+function controlAnswers(question: ReturnType<typeof structuredQuestion>) {
+  return (body: Record<string, unknown>): Answer => {
+    const ids = (body.choice_ids as string[] | undefined) ?? [];
+    const other = typeof body.answer === "string" ? body.answer : null;
+    const known = ids.every((id) => question.choices.some((choice) => choice.id === id));
+    const count = ids.length + (other === null ? 0 : 1);
+    const fits =
+      known && count > 0 && (other === null || question.allow_other) && (question.multi_select || count === 1);
+    return fits
+      ? { status: 200, body: { ...question, status: "answered", choice_ids: ids } }
+      : {
+          status: 400,
+          body: {
+            error: "invalid_choice",
+            message: "Pick one of this question's choice_ids (several only when multi_select; free text only when allow_other)",
+          },
+        };
+  };
+}
+
+async function openStructured(question: ReturnType<typeof structuredQuestion>) {
+  inbox = () => ({ status: 200, body: { items: [question], truncated: false } });
+  answer = controlAnswers(question);
+  window.location.hash = "#/approvals";
+  render(<App />);
+  return screen.findByRole("list", { name: "Waiting for you" });
+}
+const answerBody = () => calls.find((call) => call.path.includes("/inbox/questions/"))?.body;
+
+it("answers a single-choice question with its choice_ids, not free text Control refuses", async () => {
+  const list = await openStructured(structuredQuestion());
+  // The agent's choices and descriptions show; there is no free-text field to send "Yes" as words.
+  expect(within(list).getByRole("radio", { name: /Yes/ })).toBeInTheDocument();
+  expect(within(list).getByText("Keep it on this machine")).toBeInTheDocument();
+  expect(within(list).queryByLabelText("Your answer")).not.toBeInTheDocument();
+  expect(within(list).getByRole("button", { name: "Send answer" })).toBeDisabled();
+
+  fireEvent.click(within(list).getByRole("radio", { name: /No/ }));
+  fireEvent.click(within(list).getByRole("radio", { name: /Yes/ }));
+  fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
+  await waitFor(() => expect(answerBody()).toEqual({ choice_ids: ["yes"] }));
+  expect(await within(list).findByText(/^Answered\./)).toBeInTheDocument();
+});
+
+it("sends several picks in the question's order, with typed text, on a multi-select that allows another answer", async () => {
+  const list = await openStructured(structuredQuestion({ multi_select: true, allow_other: true }));
+  fireEvent.click(within(list).getByRole("checkbox", { name: /Ask me later/ }));
+  fireEvent.click(within(list).getByRole("checkbox", { name: /Yes/ }));
+  fireEvent.click(within(list).getByRole("checkbox", { name: /No/ }));
+  fireEvent.click(within(list).getByRole("checkbox", { name: /No/ }));
+  fireEvent.change(within(list).getByLabelText("Add your own answer (optional)"), { target: { value: "  after CI  " } });
+  fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
+  await waitFor(() => expect(answerBody()).toEqual({ choice_ids: ["yes", "later"], answer: "after CI" }));
+  expect(await within(list).findByText(/^Answered\./)).toBeInTheDocument();
+});
+
+it("sends typed words alone on a single-choice question that allows another answer", async () => {
+  const list = await openStructured(structuredQuestion({ allow_other: true }));
+  fireEvent.click(within(list).getByRole("radio", { name: /Yes/ }));
+  // Typing replaces the pick: Control takes one answer on a single-choice question.
+  fireEvent.change(within(list).getByLabelText("Or type your own answer"), { target: { value: "Only after review" } });
+  expect(within(list).getByRole("radio", { name: /Yes/ })).not.toBeChecked();
+  fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
+  await waitFor(() => expect(answerBody()).toEqual({ answer: "Only after review" }));
+  expect(await within(list).findByText(/^Answered\./)).toBeInTheDocument();
+});
+
+it("explains Control's invalid_choice refusal instead of a generic failure", async () => {
+  const question = structuredQuestion();
+  const list = await openStructured(question);
+  answer = () => controlAnswers(question)({ choice_ids: ["gone"] });
+  fireEvent.click(within(list).getByRole("radio", { name: /Yes/ }));
+  fireEvent.click(within(list).getByRole("button", { name: "Send answer" }));
+  expect(await within(list).findByRole("alert")).toHaveTextContent(
+    "That answer doesn’t fit this question’s choices. Reload to see them again.",
+  );
+});
+
+it("counts a question whose choices it can't read as unreadable, never as free text", async () => {
+  inbox = () => ({
+    status: 200,
+    body: { items: [structuredQuestion({ choices: [{ id: "only", label: "One" }] })], truncated: false },
+  });
+  window.location.hash = "#/approvals";
+  render(<App />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("1 request waiting for you couldn’t be shown here.");
+  expect(screen.queryByLabelText("Your answer")).not.toBeInTheDocument();
+});

@@ -4,7 +4,7 @@
 //   GET  /v1/workspaces/{ws}/delegates/approval-requests/{apq_…}
 //   POST /v1/workspaces/{ws}/delegates/approval-requests/{apq_…} {decision}
 //   GET  /v1/workspaces/{ws}/delegates/inbox?limit=N            -> {items, truncated}
-//   POST /v1/workspaces/{ws}/delegates/inbox/questions/{huq_…}  {answer}
+//   POST /v1/workspaces/{ws}/delegates/inbox/questions/{huq_…}  {answer?, choice_ids?}
 //
 // Control answers only the request's owner; anyone else gets 404. Approving
 // mints the tier O approval server-side; this client never mints anything.
@@ -65,17 +65,39 @@ export type ApprovalRequest = z.infer<typeof approvalRequestSchema>;
 const inboxApprovalSchema = approvalRequestSchema.extend({
   kind: z.literal("approval"),
 });
+// A structured question (relay-control human-inbox/choices.ts) offers 2-10
+// ordered choices. Control accepts only their IDs for it: free text only when
+// `allow_other`, several only when `multi_select`. A question with choices
+// this page can't read is counted unreadable rather than shown as free text.
+const choiceSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  label: z.string().min(1),
+  description: z.string().min(1).optional(),
+});
+export type InboxChoice = z.infer<typeof choiceSchema>;
+
 const inboxQuestionSchema = z.object({
   kind: z.literal("question"),
   request_id: z.string(),
   requester: requesterSchema,
   question: z.string(),
+  choices: z
+    .array(choiceSchema)
+    .min(2)
+    .max(10)
+    .refine((choices) => new Set(choices.map((choice) => choice.id)).size === choices.length)
+    .nullable()
+    .optional()
+    .transform((choices) => choices ?? null),
+  multi_select: z.boolean().optional().transform((value) => value === true),
+  allow_other: z.boolean().optional().transform((value) => value === true),
   severity: severitySchema,
   status: z.string(),
   created_at: z.string(),
   expires_at: timestamp.nullable(),
 });
 export type InboxQuestion = z.infer<typeof inboxQuestionSchema>;
+export type InboxAnswer = { answer?: string; choice_ids?: string[] };
 export type InboxApproval = z.infer<typeof inboxApprovalSchema>;
 export type InboxItem = InboxQuestion | InboxApproval;
 
@@ -197,13 +219,22 @@ export const approvalsApi = {
     );
   },
 
-  async answer(workspace: string, questionId: string, answer: string): Promise<void> {
+  /**
+   * A free-text question takes `answer`. A structured one takes the picked
+   * `choice_ids` in the question's order and, where `allow_other`, typed text
+   * as `answer` instead of, or on a multi-select alongside, the choices.
+   */
+  async answer(workspace: string, questionId: string, reply: InboxAnswer): Promise<void> {
     const { status, body } = await call(`${ws(workspace)}/inbox/questions/${enc(questionId)}`, {
       method: "POST",
-      body: { answer },
+      body: {
+        ...(reply.choice_ids?.length ? { choice_ids: reply.choice_ids } : {}),
+        ...(reply.answer !== undefined ? { answer: reply.answer } : {}),
+      },
     });
     if (status === 200) return;
     const message = (body as { message?: unknown; error?: unknown } | null) ?? {};
+    const code = typeof message.error === "string" ? message.error : null;
     throw failure(
       status,
       body,
@@ -211,7 +242,9 @@ export const approvalsApi = {
         ? (typeof message.message === "string" && message.message) || "This question can no longer be answered."
         : status === 404
           ? "This question does not exist, or it was not sent to you."
-          : "That didn’t go through. Try again.",
+          : code === "invalid_choice"
+            ? "That answer doesn’t fit this question’s choices. Reload to see them again."
+            : "That didn’t go through. Try again.",
     );
   },
 };

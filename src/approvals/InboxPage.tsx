@@ -169,18 +169,51 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
 
 function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion; workspace: string; onDone: () => void }) {
   const [answer, setAnswer] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = `answer-${question.request_id}`;
+  const choices = question.choices;
+  // Free text goes only where Control takes it: a free-text question, or a
+  // structured one that allows another answer.
+  const typing = !choices || question.allow_other;
+  const text = answer.trim();
+  const ready = choices ? picked.length > 0 || (question.allow_other && text.length > 0) : text.length > 0;
+
+  function pick(choiceId: string) {
+    setError(null);
+    if (question.multi_select) {
+      setPicked((current) => (current.includes(choiceId) ? current.filter((idPicked) => idPicked !== choiceId) : [...current, choiceId]));
+      return;
+    }
+    // One answer on a single-choice question: a pick replaces typed text.
+    setPicked([choiceId]);
+    setAnswer("");
+  }
+
+  function type(value: string) {
+    setError(null);
+    setAnswer(value);
+    if (choices && !question.multi_select && value.trim()) setPicked([]);
+  }
 
   async function submit() {
-    const text = answer.trim();
-    if (!text) return;
+    if (!ready) return;
     setBusy(true);
     setError(null);
     try {
-      await approvalsApi.answer(workspace, question.request_id, text);
+      await approvalsApi.answer(
+        workspace,
+        question.request_id,
+        choices
+          ? {
+              // Control binds the IDs in the question's order.
+              choice_ids: choices.filter((choice) => picked.includes(choice.id)).map((choice) => choice.id),
+              ...(question.allow_other && text ? { answer: text } : {}),
+            }
+          : { answer: text },
+      );
       // Stays answered while the list reloads, so it can't be sent twice.
       setAnswered(true);
       onDone();
@@ -210,24 +243,59 @@ function QuestionForm({ question, workspace, onDone }: { question: InboxQuestion
       }}
     >
       <p className="whitespace-pre-wrap break-words text-sm">{question.question}</p>
-      <label htmlFor={id} className="text-sm font-medium">
-        Your answer
-      </label>
-      <textarea
-        id={id}
-        value={answer}
-        maxLength={4000}
-        rows={3}
-        onChange={(event) => setAnswer(event.target.value)}
-        className="w-full rounded-md border border-[var(--border-default)] bg-transparent p-2 text-sm"
-      />
+      {choices && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium">{question.multi_select ? "Pick one or more" : "Pick one"}</legend>
+          {choices.map((choice) => {
+            const inputId = `${id}-${choice.id}`;
+            return (
+              <label
+                key={choice.id}
+                htmlFor={inputId}
+                className="flex cursor-pointer items-start gap-2 rounded-md border border-[var(--border-default)] p-2 text-sm"
+              >
+                <input
+                  id={inputId}
+                  type={question.multi_select ? "checkbox" : "radio"}
+                  name={id}
+                  value={choice.id}
+                  checked={picked.includes(choice.id)}
+                  onChange={() => pick(choice.id)}
+                  className="mt-0.5"
+                />
+                <span className="flex flex-col">
+                  <span className="break-words font-medium">{choice.label}</span>
+                  {choice.description && (
+                    <span className="break-words text-[var(--text-secondary)]">{choice.description}</span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+      {typing && (
+        <>
+          <label htmlFor={id} className="text-sm font-medium">
+            {choices ? (question.multi_select ? "Add your own answer (optional)" : "Or type your own answer") : "Your answer"}
+          </label>
+          <textarea
+            id={id}
+            value={answer}
+            maxLength={4000}
+            rows={3}
+            onChange={(event) => type(event.target.value)}
+            className="w-full rounded-md border border-[var(--border-default)] bg-transparent p-2 text-sm"
+          />
+        </>
+      )}
       {error && (
         <p role="alert" className="text-sm text-[var(--status-danger)]">
           {error}
         </p>
       )}
       <div>
-        <Button type="submit" disabled={busy || !answer.trim()}>
+        <Button type="submit" disabled={busy || !ready}>
           {busy ? "Sending…" : "Send answer"}
         </Button>
       </div>
