@@ -7132,7 +7132,7 @@ li:last-child > .dk-ch-people__row {
   background: color-mix(in srgb, var(--ar-ink) 8%, transparent);
   color: var(--ar-muted);
 }
-.dk-ch-art__icon:is([data-state="ready"], [data-state="review"], [data-state="running"]) {
+.dk-ch-art__icon:is([data-state="open"], [data-state="running"]) {
   background: color-mix(in srgb, var(--v2-green) 16%, transparent);
   color: var(--v2-green);
 }
@@ -7172,7 +7172,7 @@ li:last-child > .dk-ch-people__row {
   color: var(--ar-muted);
   font-weight: 500;
 }
-.dk-ch-art__state:is([data-state="ready"], [data-state="review"], [data-state="running"]) {
+.dk-ch-art__state:is([data-state="open"], [data-state="running"]) {
   color: var(--v2-green);
 }
 .dk-ch-art__state[data-state="merged"] {

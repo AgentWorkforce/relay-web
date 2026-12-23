@@ -134,7 +134,7 @@ export function AgentsPage({
       >
         {branch([
           ...team.map(({ c: k, depth }): Row => ({ key: k.agent, depth, agent: k, text: taskOf(k), ago: agoOf(k), ...stateOf(k) })),
-          ...own.map((t): Row => ({ key: t.id, depth: 0, text: t.title, state: "queued", label: "Not started", ago: t.ago })),
+          ...own.map((t): Row => ({ key: t.id, depth: 0, text: t.title, state: "queued", label: "Not started", ago: t.ago ?? "" })),
         ])}
       </Group>
     );
@@ -154,7 +154,7 @@ export function AgentsPage({
     ...free
       .filter((t) => t.lead === lead.agent)
       .map((t) => (
-        <Group key={t.id} name={t.title} face={<Status state="queued" />} title={t.title} meta={`Led by ${lead.agent}`} ago={t.ago}>
+        <Group key={t.id} name={t.title} face={<Status state="queued" />} title={t.title} meta={`Led by ${lead.agent}`} ago={t.ago ?? ""}>
           {branch([{ key: t.id, depth: 0, text: "", state: "queued", label: "", ago: "" }])}
         </Group>
       )),

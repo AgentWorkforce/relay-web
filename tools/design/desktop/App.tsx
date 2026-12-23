@@ -56,7 +56,7 @@ import { MessageDialog } from "./MessageDialog";
 import { NewSessionDialog, type StartFrom } from "./NewSessionDialog";
 import { InboxPage } from "./InboxPage";
 import { ChatsPage } from "./ChatsPage";
-import { startOn } from "./agents";
+import { startOn, TREES, type Tree } from "./agents";
 import { AgentsPage, type AgentsView } from "./AgentsPage";
 import { AgentsPageV2, type AgentsShow } from "./AgentsPageV2";
 import { IconTips } from "./IconTips";
@@ -72,7 +72,7 @@ type Route =
   /** Chats (22.12.): the Slack-style page; chat = the agent whose chat is open */
   | { page: "chats"; chat?: string }
   /** Agents (23.12.): who works on what, and who started whom */
-  | { page: "agents"; by?: AgentsView; show?: AgentsShow }
+  | { page: "agents"; by?: AgentsView; show?: AgentsShow; tree?: Tree }
   | { page: "sessions" }
   /** from: the Inbox request it was opened from, so the session offers the way back to it */
   | { page: "session"; id: string; from?: string }
@@ -84,7 +84,7 @@ const routeFrom = (): Route => {
   if (page === "orchestrator") return { page: "orchestrator", chat: q.get("chat") ?? undefined };
   if (page === "inbox") return { page: "inbox", id: q.get("id") ?? undefined };
   if (page === "chats") return { page: "chats", chat: q.get("chat") ?? undefined };
-  if (page === "agents") return { page: "agents", by: q.get("by") === "task" ? "task" : undefined, show: (["needs", "open", "archived"] as const).find((x) => x === q.get("show")) };
+  if (page === "agents") return { page: "agents", by: q.get("by") === "task" ? "task" : undefined, show: (["needs", "open", "archived"] as const).find((x) => x === q.get("show")), tree: TREES.find((x) => x === q.get("tree")) };
   if (page === "settings")
     return {
       page: "settings",
@@ -244,6 +244,7 @@ export function DesktopApp() {
     if (route.page === "chats" && route.chat) q.set("chat", route.chat);
     if (route.page === "agents" && route.by) q.set("by", route.by);
     if (route.page === "agents" && route.show && agentsV === 2) q.set("show", route.show);
+    if (route.page === "agents" && route.tree && agentsV === 2) q.set("tree", route.tree);
     if (route.page === "agents" && agentsV === 1) q.set("agentsv", "1");
     if (DATA_MODE !== "demo") q.set("data", DATA_MODE);
     if (route.page === "settings" && route.tab && route.tab !== "general") q.set("tab", route.tab);
@@ -458,7 +459,7 @@ export function DesktopApp() {
       openChat: (agent: string) => go({ page: "chats", chat: `a:${agent}` }),
       openInbox: (id: string) => go({ page: "inbox", id }),
     };
-    page = agentsV === 1 ? <AgentsPage {...props} /> : <AgentsPageV2 {...props} show={route.show} setShow={(show) => setRoute({ ...route, show })} startOnTask={setStarting} openPr={(pr) => setToast(`${pr} opens on GitHub`)} />;
+    page = agentsV === 1 ? <AgentsPage {...props} /> : <AgentsPageV2 {...props} show={route.show} setShow={(show) => setRoute({ ...route, show })} startOnTask={setStarting} openPr={(pr) => setToast(`${pr} opens on GitHub`)} tree={route.tree} reload={() => setRoute({ ...route, tree: undefined })} />;
   }
   // Demo 4: the Connect room opens like a session, from its row in the list
   else if (route.page === "session" && desktopDemo() && route.id === ROOM.id) page = <ConnectRoom openInbox={(id) => go({ page: "inbox", id })} />;
@@ -716,6 +717,16 @@ export function DesktopApp() {
             {([1, 2] as const).map((v) => (
               <button key={v} type="button" role="radio" aria-checked={agentsV === v} onClick={() => setAgentsV(v)}>
                 v{v}
+              </button>
+            ))}
+          </div>
+        )}
+        {/* What the task list answers with: everything, or one of the states without it */}
+        {route.page === "agents" && agentsV === 2 && (
+          <div className="dk-datatoggle" role="radiogroup" aria-label="Task list">
+            {([undefined, ...TREES] as const).map((t) => (
+              <button key={t ?? "all"} type="button" role="radio" aria-checked={route.tree === t} onClick={() => setRoute({ ...route, tree: t })}>
+                {t ? { local: "This computer", unavailable: "Unavailable", denied: "No access" }[t] : "Workspace"}
               </button>
             ))}
           </div>

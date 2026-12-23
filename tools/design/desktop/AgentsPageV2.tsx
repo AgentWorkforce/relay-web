@@ -3,13 +3,13 @@
 // one status in words per row, and filters for "what needs me". By task is one line per task instead of a group each.
 // Runs edge to edge like Sessions. Faces, branch lines and the fold are affectUI's Multi-Agent Run, as in v1.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { Archive, ArchiveRestore, GitMerge, GitPullRequest, GitPullRequestDraft, MessageSquareText, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, GitMerge, GitPullRequest, GitPullRequestDraft, MessageSquareText, Plus, RotateCw } from "lucide-react";
 import { Chevron, css } from "../../../src/affectui/registry/multi-agent-run/component.clean";
 import { branchOf, Logo, Refresh, type AgentsView } from "./AgentsPage";
 import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
-import { agoOf, archive, DONE_TASKS, openTasks, taskOf, unarchive, useHandled } from "./agents";
+import { agoOf, archive, DONE_TASKS, looseTasks, openTasks, taskOf, unarchive, useHandled, type OpenTask, type Tree } from "./agents";
 import { PR_LABEL, prOf, prStatus } from "./artifacts";
-import type { AgentChat } from "./chats";
+import { machineOf, type AgentChat } from "./chats";
 import { AGENTS, treeOf } from "./ChatsPage";
 import { isOpen, REQUESTS, useInbox, wasApproved } from "./inbox";
 import type { DesktopSession } from "./model";
@@ -17,15 +17,21 @@ import type { StartFrom } from "./NewSessionDialog";
 import "./agents-v2.css";
 
 export type AgentsShow = "needs" | "open" | "archived";
-type State = "waiting" | "stuck" | "working" | "starting" | "idle" | "open" | "done" | "archived";
-type Row = { key: string; depth: number; agent?: AgentChat; task: string; state: State; ago: string; lead?: string; stuck?: string; on?: { harness: string; machine: string }; request?: { id: string; title: string; more: number } };
+type State = "waiting" | "stuck" | "failed" | "working" | "starting" | "idle" | "open" | "done" | "archived";
+type Row = { key: string; depth: number; agent?: AgentChat; task: string; state: State; ago?: string; lead?: string; project?: string; on?: { harness: string; machine: string }; request?: { id: string; title: string; more: number } };
 
-const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", working: "At work", starting: "Starting", idle: "Idle", open: "Not started", done: "Done", archived: "Archived" };
-/** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting or stuck both mean it's your turn */
+/** A lead with its rows; the last group has no lead to name */
+type Group = { key: string; head?: Row; rows: Row[] };
+const NO_LEAD = "no-lead";
+
+/** Each stands for something the back end sends: "Stuck" is its "stalled", and it gives no reason for it. At work and
+    Idle come from the agents' presence, not from the tasks. Start agent and Archive have no back end yet */
+const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", failed: "Launch failed", working: "At work", starting: "Starting", idle: "Idle", open: "Not started", done: "Done", archived: "Archived" };
+/** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting, stuck or not launched all mean it's your turn */
 const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "needs", label: "Needs you" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
-const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? r.state === "waiting" || r.state === "stuck" : r.state === show);
+const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? ["waiting", "stuck", "failed"].includes(r.state) : r.state === show);
 /** By task: what needs you first, then what moves, then what stands still */
-const ORDER: State[] = ["waiting", "stuck", "working", "starting", "idle", "open", "done", "archived"];
+const ORDER: State[] = ["waiting", "stuck", "failed", "working", "starting", "idle", "open", "done", "archived"];
 const EMPTY: Record<AgentsShow, string> = { needs: "Nothing needs you right now.", open: "Every task has an agent.", archived: "Nothing is archived. Tasks you archive wait here, so you can restore them." };
 /** Tasks nobody has pile up: only the newest are listed, under each lead and by task */
 const NEWEST = { agent: 3, task: 5 };
@@ -33,6 +39,11 @@ const NEWEST = { agent: 3, task: 5 };
 const STEP = 50;
 /** From this level on, names stay put and keep their room (as in Chats) */
 const DEEPEST = 3;
+const TREE_TEXT: Record<Tree, string> = {
+  local: "Only the agents on this computer. The workspace's tasks can't be loaded right now.",
+  unavailable: "The tasks can't be loaded right now.",
+  denied: "You don't have access to this workspace's tasks. A workspace admin can give it to you.",
+};
 const num = (n: number) => n.toLocaleString("en-US");
 
 /** Arrow keys choose within a group of options, as in any radio group; Tab goes on to the next control */
@@ -85,9 +96,9 @@ function useFocusNext(starting: Record<string, unknown>) {
     next.current = null;
     to?.focus({ preventScroll: true });
   });
-  const goOn = (kind: "archive" | "restore" | "undo", ids: string[]) => {
+  const goOn = (kind: "archive" | "restore" | "undo" | "retry", ids: string[]) => {
     const find = (sel: string) => page.current?.querySelector<HTMLElement>(sel);
-    if (ids.length > 1 || kind === "undo") {
+    if (ids.length > 1 || kind === "undo" || kind === "retry") {
       next.current = () => (kind === "archive" ? find("[data-undo]") : kind === "undo" ? find(`[data-key="${ids[0]}"] .dk-a2__start`) : null) ?? find('.dk-a2__filters [aria-checked="true"]');
       return;
     }
@@ -113,6 +124,8 @@ export function AgentsPageV2({
   openInbox,
   startOnTask,
   openPr,
+  tree,
+  reload,
 }: {
   sessions: DesktopSession[];
   view: AgentsView;
@@ -124,6 +137,9 @@ export function AgentsPageV2({
   openInbox: (id: string) => void;
   startOnTask: (from: StartFrom) => void;
   openPr: (name: string) => void;
+  /** The task list isn't the whole workspace's, and loading it again */
+  tree?: Tree;
+  reload?: () => void;
 }) {
   const inbox = useInbox();
   const handled = useHandled();
@@ -151,31 +167,41 @@ export function AgentsPageV2({
     });
 
   // Everyone still around, and an ended agent only while one it started is
-  const { roots, kidsOf } = treeOf(AGENTS);
+  const local = tree === "local";
+  const here = local ? AGENTS.filter((c) => machineOf(c.agent) === "mbp") : AGENTS;
+  const { roots, kidsOf } = treeOf(here);
   const alive = (c: AgentChat): boolean => c.presence !== "ended" || kidsOf(c).some(alive);
-  const leads = roots.filter(alive);
-  const unassigned = openTasks(leads.map((c) => c.agent));
+  // An agent whose starter isn't in the list hangs under nobody
+  const lost = (c: AgentChat) => !!c.spawnedBy && !here.some((x) => x.agent === c.spawnedBy);
+  const leads = roots.filter((c) => alive(c) && !lost(c));
+  // This computer only knows its agents, not the tasks nobody has
+  const unassigned = local ? [] : [...openTasks(leads.map((c) => c.agent)), ...looseTasks()];
   const free = unassigned.filter((t) => !handled.archived.has(t.id));
   const rowOf = (c: AgentChat, depth: number): Row => {
     // One agent can wait with several requests; the Inbox and "Running now" count those, this page counts agents
     const asks = REQUESTS.filter((r) => r.agent === c.agent && isOpen(inbox, r.id));
     const request = asks[0] && { id: asks[0].id, title: asks[0].title, more: asks.length - 1 };
     const state: State = request ? "waiting" : c.stuck ? "stuck" : c.presence === "working" ? "working" : c.presence === "idle" ? "idle" : "done";
-    return { key: c.agent, depth, agent: c, task: taskOf(c), state, ago: agoOf(c), lead: c.spawnedBy, stuck: c.stuck, request };
+    return { key: c.agent, depth, agent: c, task: taskOf(c), state, ago: agoOf(c), lead: lost(c) ? undefined : c.spawnedBy, request };
   };
   const walk = (c: AgentChat, depth: number): Row[] => kidsOf(c).filter(alive).flatMap((k) => [rowOf(k, depth), ...walk(k, depth + 1)]);
-  const groups = leads.map((c) => ({
-    head: rowOf(c, 0),
-    rows: [...walk(c, 0), ...free.filter((t) => t.lead === c.agent).map((t): Row => ({ key: t.id, depth: 0, task: t.title, state: handled.starting[t.id] ? "starting" : "open", on: handled.starting[t.id], ago: handled.starting[t.id] ? "now" : t.ago, lead: t.lead }))],
-  }));
-  const all = groups.flatMap((g) => [g.head, ...g.rows]);
+  const taskRow = (t: OpenTask): Row => {
+    const on = handled.starting[t.id];
+    return { key: t.id, depth: 0, task: t.title, state: on ? "starting" : t.failed ? "failed" : "open", on, ago: on ? "now" : t.ago, lead: t.lead, project: t.project };
+  };
+  const strays = [...roots.filter((c) => alive(c) && lost(c)).flatMap((c) => [rowOf(c, 0), ...walk(c, 1)]), ...free.filter((t) => !t.lead).map(taskRow)];
+  const groups: Group[] = [
+    ...leads.map((c) => ({ key: c.agent, head: rowOf(c, 0), rows: [...walk(c, 0), ...free.filter((t) => t.lead === c.agent).map(taskRow)] })),
+    ...(strays.length || (!local && looseTasks().length) ? [{ key: NO_LEAD, rows: strays }] : []),
+  ];
+  const all = groups.flatMap((g) => [...(g.head ? [g.head] : []), ...g.rows]);
   // Archived tasks are in their own tab only: "All" is what's still on
   const away = unassigned.filter((t) => handled.archived.has(t.id)).map((t): Row => ({ key: t.id, depth: 0, task: t.title, state: "archived", ago: t.ago, lead: t.lead }));
-  const done = DONE_TASKS.map((t): Row => ({ key: t.id, depth: 0, agent: AGENTS.find((c) => c.agent === t.agent), task: t.title, state: "done", ago: t.ago }));
+  const done = DONE_TASKS.filter((t) => !local || here.some((c) => c.agent === t.agent)).map((t): Row => ({ key: t.id, depth: 0, agent: AGENTS.find((c) => c.agent === t.agent), task: t.title, state: "done", ago: t.ago }));
   const count = (s?: AgentsShow) => (s === "archived" ? away : all.filter((r) => fits(r, s))).length;
 
   // Filtered: only what fits, under its lead – which stays as the heading even when it doesn't fit itself
-  const shown = show ? groups.map((g) => ({ ...g, rows: (show === "archived" ? away.filter((r) => r.lead === g.head.key) : g.rows.filter((r) => fits(r, show))).map((r) => ({ ...r, depth: 0 })) })).filter((g) => g.rows.length || fits(g.head, show)) : groups;
+  const shown = (show ? groups.map((g) => ({ ...g, rows: (show === "archived" ? away.filter((r) => (r.lead ?? NO_LEAD) === g.key) : g.rows.filter((r) => fits(r, show))).map((r) => ({ ...r, depth: 0 })) })) : groups).filter((g) => g.rows.length || (g.head && fits(g.head, show)));
   const newest = new Map(free.map((t, i) => [t.id, i]));
   const tasks = (show === "archived" ? away : all).filter((r) => fits(r, show)).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (a.state === "open" ? newest.get(a.key)! - newest.get(b.key)! : 0));
   const none = view === "agent" ? !shown.length : !tasks.length;
@@ -195,14 +221,14 @@ export function AgentsPageV2({
     const who = (
       <span className="dk-a2__who" role="cell" key="who">
         {view === "agent" && opts.fold}
-        {r.state === "open" ? (
+        {r.state === "open" || r.state === "failed" ? (
           // The empty place is where an agent goes, so that's where you start one
-          <button type="button" className="dk-a2__start" aria-label={`Start an agent on “${r.task}”`} onClick={() => {
+          <button type="button" className="dk-a2__start" aria-label={r.state === "failed" ? `Try again to start an agent on “${r.task}”` : `Start an agent on “${r.task}”`} onClick={() => {
               begin(r.key);
-              startOnTask({ id: r.key, task: r.task, project: AGENTS.find((x) => x.agent === r.lead)?.repo ?? "" });
+              startOnTask({ id: r.key, task: r.task, project: r.project ?? AGENTS.find((x) => x.agent === r.lead)?.repo ?? "" });
             }}>
-            <Plus size={14} aria-hidden="true" />
-            Start agent
+            {r.state === "failed" ? <RotateCw size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+            {r.state === "failed" ? "Try again" : "Start agent"}
           </button>
         ) : (
           <>
@@ -222,9 +248,8 @@ export function AgentsPageV2({
       </span>
     );
     const what = (
-      <span className="dk-a2__task" role="cell" key="what" title={r.stuck ? `${r.task}: ${r.stuck}` : r.task}>
+      <span className="dk-a2__task" role="cell" key="what" title={r.task}>
         {view === "task" ? open(r.task) : <span className="dk-a2__text" dir="auto">{r.task}</span>}
-        {r.state === "stuck" && <span className="dk-a2__why" dir="auto">{r.stuck}</span>}
       </span>
     );
     const pr = c && prOf(c.agent);
@@ -261,12 +286,12 @@ export function AgentsPageV2({
             </>
           )}
         </span>
-        <span className="dk-a2__ago" role="cell">
-          {r.ago}
+        <span className="dk-a2__ago" role="cell" data-unknown={r.ago ? undefined : ""}>
+          {r.ago ?? "unknown"}
         </span>
         <span className="dk-a2__act" role="cell">
-          {r.state === "open" && (
-            <button type="button" className="dk-a2__msg" data-do="archive" aria-label={`Archive “${r.task}”`} data-tip="Archive" onClick={() => put(view === "task" ? "task" : r.lead!, [r.key])}>
+          {(r.state === "open" || r.state === "failed") && (
+            <button type="button" className="dk-a2__msg" data-do="archive" aria-label={`Archive “${r.task}”`} data-tip="Archive" onClick={() => put(view === "task" ? "task" : (r.lead ?? NO_LEAD), [r.key])}>
               <Archive size={14} aria-hidden="true" />
             </button>
           )}
@@ -336,10 +361,8 @@ export function AgentsPageV2({
       const depth = Math.min(r.depth, DEEPEST);
       // Below the deepest level a row hangs from the one before it, like a sibling
       const own = first && r.depth <= DEEPEST;
-      // On narrow screens a stuck row is one line taller: the branch reaches past that too
-      const tall = rows.slice(Math.max(0, i - up), i).filter((x) => x.state === "stuck").length;
       return (
-        <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} tabIndex={r.state === "starting" ? -1 : undefined} style={{ "--in": depth, "--up": up, "--tall": tall } as CSSProperties}>
+        <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} tabIndex={r.state === "starting" ? -1 : undefined} style={{ "--in": depth, "--up": up } as CSSProperties}>
           <span className="ui-marc__twig" data-first={own ? "" : undefined} data-nested={depth ? "" : undefined} aria-hidden="true" />
           {cells(r)}
         </div>
@@ -358,6 +381,28 @@ export function AgentsPageV2({
       </div>
     </div>
   );
+
+  const again = (
+    <button
+      type="button"
+      onClick={() => {
+        goOn("retry", []);
+        reload?.();
+      }}
+    >
+      Try again
+    </button>
+  );
+  // No list at all: filters and counts would be wrong, so there's only what happened and the way on
+  if (tree === "unavailable" || tree === "denied")
+    return (
+      <div ref={page} className="dk-a2 ui-marc dk-ag">
+        <div className="dk-a2__note" role="status">
+          {TREE_TEXT[tree]}
+          {tree === "unavailable" && again}
+        </div>
+      </div>
+    );
 
   const listedTasks = cut(tasks, "task");
   const doneOpen = !folded.has("done");
@@ -386,6 +431,12 @@ export function AgentsPageV2({
           </span>
         </span>
       </div>
+      {local && (
+        <div className="dk-a2__note" role="status">
+          {TREE_TEXT.local}
+          {again}
+        </div>
+      )}
       {!all.length && !done.length ? (
         <p className="dk-a2__empty">No agents yet. When one starts, it shows up here with the agents it starts.</p>
       ) : (
@@ -401,21 +452,33 @@ export function AgentsPageV2({
           {none && <p className="dk-a2__empty">{show ? EMPTY[show] : "No agent is running."}</p>}
           {view === "agent"
             ? shown.map((g) => {
-                const open = !!show || !folded.has(g.head.key);
+                const { key, head } = g;
+                const open = !!show || !folded.has(key);
                 const hidden = open ? 0 : g.rows.length;
-                const listed = cut(g.rows, g.head.key);
+                const listed = cut(g.rows, key);
+                const has = g.rows.length > 0 || !!listed.tail;
+                const more = hidden > 0 && (
+                  <span className="dk-a2__more" data-waiting={g.rows.some((r) => r.state === "waiting") ? "" : undefined}>
+                    +{num(hidden)}
+                  </span>
+                );
                 return (
-                  <div key={g.head.key} className="dk-a2__group" role="rowgroup">
-                    <div className="dk-a2__row dk-a2__head" role="row" data-state={g.head.state} data-line={open && listed.rows.length > 0 ? "" : undefined} data-context={!fits(g.head, show) ? "" : undefined}>
-                      {cells(g.head, {
-                        fold: foldBtn(g.head.key, g.head.key, g.rows.length > 0 || !!listed.tail),
-                        more: hidden > 0 && (
-                          <span className="dk-a2__more" data-waiting={g.rows.some((r) => r.state === "waiting") ? "" : undefined}>
-                            +{num(hidden)}
-                          </span>
-                        ),
-                      })}
-                    </div>
+                  <div key={key} className="dk-a2__group" role="rowgroup">
+                    {head ? (
+                      <div className="dk-a2__row dk-a2__head" role="row" data-state={head.state} data-line={open && listed.rows.length > 0 ? "" : undefined} data-context={!fits(head, show) ? "" : undefined}>
+                        {cells(head, { fold: foldBtn(key, key, has), more })}
+                      </div>
+                    ) : (
+                      <div className="dk-a2__row dk-a2__head dk-a2__head--plain" role="row" title="Agent Relay can't tell which agent these belong to">
+                        <span className="dk-a2__who" role="cell">
+                          {foldBtn(key, "No orchestrator", has)}
+                          <button type="button" className="dk-a2__open" tabIndex={-1} disabled={!!show} onClick={() => toggle(key)}>
+                            No orchestrator
+                          </button>
+                          {more}
+                        </span>
+                      </div>
+                    )}
                     {fold(
                       open,
                       <>
@@ -443,7 +506,7 @@ export function AgentsPageV2({
           )}
           {!show && done.length > 0 && (
             <div className="dk-a2__group" role="rowgroup">
-              <div className="dk-a2__row dk-a2__head dk-a2__head--done" role="row">
+              <div className="dk-a2__row dk-a2__head dk-a2__head--plain" role="row">
                 <span className="dk-a2__who" role="cell">
                   {foldBtn("done", "Done", true)}
                   <button type="button" className="dk-a2__open" tabIndex={-1} onClick={() => toggle("done")}>

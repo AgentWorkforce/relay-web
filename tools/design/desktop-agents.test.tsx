@@ -22,7 +22,7 @@ beforeEach(() => {
 it("shows where each agent's pull request stands, and opens it", () => {
   page();
   expect(within(row("gtk-search")).getByText("Checks failing")).toBeInTheDocument();
-  fireEvent.click(within(row("settings-builder")).getByText("Ready to merge"));
+  fireEvent.click(within(row("settings-builder")).getByText("Open"));
   expect(openPr).toHaveBeenCalledWith("relay-desktop #476");
 });
 
@@ -32,9 +32,12 @@ it("merges the pull request once you approve the merge", () => {
   expect(within(row("settings-builder")).getByText("Merged")).toBeInTheDocument();
 });
 
-it("filters to the agents that need you, and says why one is stuck", () => {
+it("filters to what needs you, with a launch that failed to try again", () => {
   page("agent", "needs");
-  expect(within(row("gtk-search")).getByText("The Linux build failed three times")).toBeInTheDocument();
+  expect(within(row("gtk-search")).getByText("Stuck")).toBeInTheDocument();
+  expect(within(row("Check the upload retry on Windows")).getByText("Launch failed")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Try again to start an agent on “Check the upload retry/ }));
+  expect(startOnTask).toHaveBeenCalledWith({ id: "windows", task: "Check the upload retry on Windows", project: "relay-desktop" });
   expect(within(row("broker-backoff")).getByText("Waiting for you")).toBeInTheDocument();
   expect(screen.queryByText("sync-tests")).toBeNull();
   expect(screen.queryByRole("radio", { name: /Archived/ })).toBeNull();
@@ -110,4 +113,29 @@ it("has one tab stop per group of options, and arrow keys choose in it", () => {
   fireEvent.keyDown(options[0]!, { key: "ArrowRight" });
   expect(document.activeElement).toBe(options[1]);
   expect(setShow).toHaveBeenCalledWith("needs");
+});
+
+it("groups tasks without a known lead, and says when their age is unknown", () => {
+  page();
+  const group = screen.getByRole("button", { name: "Fold No orchestrator" }).closest<HTMLElement>("[role=rowgroup]")!;
+  expect(within(group).getByText("Draft the release notes for 2026.12.23")).toBeInTheDocument();
+  expect(within(row("Remove the old feature flags")).getByText("unknown")).toBeInTheDocument();
+});
+
+it("falls back to this computer's agents: one started elsewhere has no orchestrator, and no open tasks", () => {
+  const reload = vi.fn();
+  render(<AgentsPageV2 sessions={sessions} view="agent" setView={vi.fn()} setShow={vi.fn()} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} tree="local" reload={reload} />);
+  const group = screen.getByRole("button", { name: "Fold No orchestrator" }).closest<HTMLElement>("[role=rowgroup]")!;
+  expect(within(group).getByText("gtk-search")).toBeInTheDocument();
+  expect(screen.queryByText("settings-builder")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Start an agent on/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(reload).toHaveBeenCalled();
+});
+
+it.each([["unavailable", true], ["denied", false]] as const)("shows no list or filters when it is %s", (tree, retry) => {
+  render(<AgentsPageV2 sessions={sessions} view="agent" setView={vi.fn()} setShow={vi.fn()} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} tree={tree} />);
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(!!screen.queryByRole("button", { name: "Try again" })).toBe(retry);
 });

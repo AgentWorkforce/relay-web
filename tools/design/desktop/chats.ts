@@ -342,6 +342,7 @@ const RUNS_ON: Record<string, MachineId> = {
   "settings-builder": "studio",
   "deps-nightly": "cloud",
 };
+export const machineOf = (agent: string): MachineId => RUNS_ON[agent] ?? "mbp";
 /** What an agent was started with, where Chats doesn't show it: from the agent that started it, or a schedule of yours */
 const STARTED_WITH: Record<string, string> = {
   "sync-tests": "Two sync tests sleep for the reconnect, like the upload test did. Make them wait for the event instead.",
@@ -386,7 +387,7 @@ const STATUS_OF: Record<Presence, Status> = { working: "active", idle: "idle", e
 /** An agent's session, written from its chat; `from` lends only what Chats doesn't know (upload state, tokens) */
 function sessionOf(c: AgentChat, from: DesktopSession, own: boolean): DesktopSession {
   const title = titleOfAgent(c.agent);
-  const machine = RUNS_ON[c.agent] ?? "mbp";
+  const machine = machineOf(c.agent);
   const status = STATUS_OF[c.presence];
   const turns = turnsOf(c);
   const at = (minutes: number) => new Date(Date.parse(fixtureClock) - minutes * 60_000).toISOString();

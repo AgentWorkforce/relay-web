@@ -6,7 +6,22 @@ import { DIRECT_CHATS, GROUPS, idleMinutes, titleOfAgent, type AgentChat } from 
 import { ARTIFACTS } from "./artifacts";
 import { DATA_MODE } from "./model";
 
-export type OpenTask = { id: string; title: string; lead: string; ago: string };
+export type OpenTask = {
+  id: string;
+  title: string;
+  /** Who handed it out; none when the back end can't say, or you can't see that agent */
+  lead?: string;
+  /** Missing when the back end doesn't know when it last changed */
+  ago?: string;
+  /** An agent was to start on it, but didn't (the back end's spawn_state) */
+  failed?: boolean;
+  /** Where its agent would work; otherwise in its lead's project */
+  project?: string;
+};
+/** What the task list answers with when it isn't the whole workspace's (?tree=…): only the agents on this computer,
+    nothing, or no access – as the back end's outcome and source say (relay-tasks-tree/1) */
+export const TREES = ["local", "unavailable", "denied"] as const;
+export type Tree = (typeof TREES)[number];
 export type DoneTask = {
   id: string;
   title: string;
@@ -32,10 +47,13 @@ const WORST_TASKS: OpenTask[] = [
 /** Handed out by a lead, but no agent has it yet. The newest first */
 const UNASSIGNED: OpenTask[] = [
   ...(DATA_MODE === "worst" ? WORST_TASKS : []),
-  { id: "windows", title: "Check the upload retry on Windows", lead: "fix-tests", ago: "24m" },
+  { id: "windows", title: "Check the upload retry on Windows", lead: "fix-tests", ago: "24m", failed: true },
   { id: "search-docs", title: "Add the settings search to the docs", lead: "settings-builder", ago: "1h" },
   { id: "asset-pages", title: "Test the asset pages on staging", lead: "edge-builder", ago: "2h" },
   { id: "edge-docs", title: "Write up the new cache headers", lead: "edge-builder", ago: "3h" },
+  // Nobody the back end can name handed these out
+  { id: "release-notes", title: "Draft the release notes for 2026.12.23", ago: "5h", project: "relay-desktop" },
+  { id: "old-flags", title: "Remove the old feature flags", project: "cloud" },
   // One for each upload failure ci-logs found: agents file tasks faster than anyone picks them up, as in the real app
   ...Array.from({ length: DATA_MODE === "many" ? 1284 : DATA_MODE === "worst" ? 140 : 11 }, (_, i): OpenTask => ({ id: `ci-${i}`, title: `Repeat CI run #${48213 - i * 7} with the fix`, lead: "fix-tests", ago: "17h" })),
 ];
@@ -50,7 +68,9 @@ const DONE: DoneTask[] = [
 ]
   .sort((a, b) => a.minutes - b.minutes)
   .map(({ minutes, ...t }) => ({ ...t, ago: short(minutes) }));
-export const openTasks = (leads: string[]) => UNASSIGNED.filter((t) => leads.includes(t.lead));
+export const openTasks = (leads: string[]) => UNASSIGNED.filter((t) => !!t.lead && leads.includes(t.lead));
+/** Tasks without a known lead */
+export const looseTasks = () => (DATA_MODE === "empty" || DATA_MODE === "one" ? [] : UNASSIGNED.filter((t) => !t.lead));
 export const DONE_TASKS: DoneTask[] = DATA_MODE === "empty" || DATA_MODE === "one" ? [] : DONE;
 
 /** An agent's task in words: its session's title */

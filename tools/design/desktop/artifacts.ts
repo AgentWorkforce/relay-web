@@ -22,8 +22,6 @@ export type Artifact = {
   state?: "open" | "draft" | "merged";
   /** An open pull request's checks on GitHub */
   checks?: "passing" | "failing" | "running";
-  /** A teammate approved it: only the merge is left */
-  approved?: boolean;
   /** The request in the Inbox that merges it once you approve */
   mergedBy?: string;
   /** For a changed file: lines added and removed */
@@ -47,7 +45,7 @@ const DEMO: Artifact[] = [
   a({ id: "a10", team: "edge-cache", kind: "link", title: "Local preview", detail: "localhost:8787/assets", by: "edge-builder", day: "Today", at: "09:43", msg: "eb4" }),
   a({ id: "a11", team: "edge-cache", kind: "image", title: "Cache hit rate with the mock CDN", detail: "hit-rate.png", by: "edge-builder", day: "Today", at: "09:43", msg: "eb4" }),
   // Settings search
-  a({ id: "a12", team: "settings-search", kind: "pr", title: "Search field in Settings", detail: "relay-desktop #476", by: "settings-builder", day: "Today", at: "08:41", msg: "sb2", state: "open", checks: "passing", approved: true, mergedBy: "settings-merge" }),
+  a({ id: "a12", team: "settings-search", kind: "pr", title: "Search field in Settings", detail: "relay-desktop #476", by: "settings-builder", day: "Today", at: "08:41", msg: "sb2", state: "open", checks: "passing", mergedBy: "settings-merge" }),
   a({ id: "a13", team: "settings-search", kind: "image", title: "Settings search, results for “sync”", detail: "settings-search.png", by: "settings-builder", day: "Today", at: "08:41", msg: "sb2" }),
   a({ id: "a14", team: "settings-search", kind: "pr", title: "Workspace layout for the GTK folders", detail: "relay-desktop #471", by: "docs-layout", day: "Yesterday", at: "15:22", msg: "dl2", state: "merged" }),
   a({ id: "a15", team: "settings-search", kind: "file", title: "workspace-layout.md", detail: "relay-desktop/docs/workspace-layout.md", by: "docs-layout", day: "Yesterday", at: "15:22", msg: "dl2", diff: { add: 22, del: 7 } }),
@@ -76,11 +74,13 @@ const WORST: Artifact[] = [
 
 export const ARTIFACTS: Artifact[] = DATA_MODE === "empty" || DATA_MODE === "one" ? [] : DATA_MODE === "worst" ? WORST : DEMO;
 
-/** Where a pull request stands, in one word or two: the same on the Agents page and in a team's Artifacts */
-export type PrStatus = "failing" | "running" | "ready" | "review" | "draft" | "merged";
-export const PR_LABEL: Record<PrStatus, string> = { failing: "Checks failing", running: "Checks running", ready: "Ready to merge", review: "In review", draft: "Draft", merged: "Merged" };
+/** Where a pull request stands, in one word or two: the same on the Agents page and in a team's Artifacts. Only what
+    the back end sends (relay-tasks-tree/1: pr_state and ci_state): it doesn't know about reviews, so no "In review"
+    or "Ready to merge" (Khaliq's agent, 23.12.) */
+export type PrStatus = "failing" | "running" | "open" | "draft" | "merged";
+export const PR_LABEL: Record<PrStatus, string> = { failing: "Checks failing", running: "Checks running", open: "Open", draft: "Draft", merged: "Merged" };
 /** `approved` says whether you approved a request in the Inbox: approving the merge merges it */
 export const prStatus = (x: Artifact, approved: (request: string) => boolean): PrStatus =>
-  x.state === "merged" || (x.mergedBy && approved(x.mergedBy)) ? "merged" : x.checks === "failing" ? "failing" : x.state === "draft" ? "draft" : x.checks === "running" ? "running" : x.approved ? "ready" : "review";
+  x.state === "merged" || (x.mergedBy && approved(x.mergedBy)) ? "merged" : x.checks === "failing" ? "failing" : x.state === "draft" ? "draft" : x.checks === "running" ? "running" : "open";
 /** The pull request an agent opened */
 export const prOf = (agent: string) => ARTIFACTS.find((x) => x.kind === "pr" && x.by === agent);
