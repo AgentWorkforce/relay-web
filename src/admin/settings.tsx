@@ -17,6 +17,7 @@ import { useLoad } from "./use-load";
 import "./admin.css";
 import { loginHref } from "../app-path";
 import {
+  AppWindow,
   BarChart3,
   Building2,
   CircleUserRound,
@@ -178,6 +179,9 @@ export function Settings(props: {
   const shown = visible.filter((item) =>
     item.label.toLowerCase().includes(filter.trim().toLowerCase()),
   );
+  // Control's own page for owners and admins, so a link and not a section.
+  const assistantApps = manage && capabilities.assistants
+    && "assistant applications".includes(filter.trim().toLowerCase());
   const groups = ["Preferences", "Workspace", "Organization"];
   // While the context loads, head the page with the requested section.
   const requested = SETTINGS_SECTIONS.find((item) => item.id === props.section);
@@ -205,7 +209,8 @@ export function Settings(props: {
           <nav className={s.tabs} aria-label="Settings">
             {groups.map((group) => {
               const items = shown.filter((item) => item.group === group);
-              if (!items.length) return null;
+              const apps = group === "Workspace" && assistantApps;
+              if (!items.length && !apps) return null;
               return (
                 <div key={group} role="group" aria-label={`${group} settings`}>
                   <p className={s.groupLabel}>{group}</p>
@@ -221,11 +226,17 @@ export function Settings(props: {
                       {label}
                     </a>
                   ))}
+                  {apps && (
+                    <a href="/cloud/assistants/apps" className={s.tab} data-state="inactive">
+                      <AppWindow size={16} aria-hidden="true" />
+                      Assistant applications
+                    </a>
+                  )}
                 </div>
               );
             })}
           </nav>
-          {shown.length === 0 && (
+          {shown.length === 0 && !assistantApps && (
             <p className={s.noResults} role="status">
               No settings found.
             </p>

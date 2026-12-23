@@ -9,7 +9,7 @@ import {
 import { adminApi, ApiError } from "./api";
 import { Settings } from "./settings";
 import { App } from "../app";
-import { ProductCapabilitiesProvider } from "../features/product-capabilities";
+import { ProductCapabilitiesProvider, useProductCapabilities } from "../features/product-capabilities";
 
 type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Handler = (call: Call) => { status?: number; body?: unknown } | undefined;
@@ -1161,3 +1161,37 @@ it("reset links: admins only for members; hidden on a relaycontrol without them"
   await screen.findByTestId("invite-old@acme.test");
   expect(screen.queryByRole("button", { name: "Reset link" })).toBeNull();
 });
+
+it.each([
+  ["owner", true, true],
+  ["admin", true, true],
+  ["member", true, false],
+  ["guest", true, false],
+  ["owner", false, false],
+] as const)("assistant applications: %s, feature %s, link %s", async (as, assistants, shown) => {
+  role = as;
+  extra = (call) =>
+    call.path === "/cloud/api/v1/capabilities"
+      ? { body: { capabilities: { flows: false, chief: false, relayfile: false, assistants } } }
+      : undefined;
+  render(
+    <ProductCapabilitiesProvider>
+      <Settings section="account" />
+      <CapabilityStatus />
+    </ProductCapabilitiesProvider>,
+  );
+  await screen.findByText("ready");
+  await screen.findByText("me@acme.test");
+  const link = () => screen.queryByRole("link", { name: "Assistant applications" });
+  if (!shown) return expect(link()).toBeNull();
+  expect(link()).toHaveAttribute("href", "/cloud/assistants/apps");
+  const search = screen.getByLabelText("Search settings");
+  fireEvent.change(search, { target: { value: "applications" } });
+  expect(link()).toBeInTheDocument();
+  expect(screen.queryByText("No settings found.")).toBeNull();
+  fireEvent.change(search, { target: { value: "members" } });
+  expect(link()).toBeNull();
+});
+function CapabilityStatus() {
+  return <span>{useProductCapabilities().status}</span>;
+}
