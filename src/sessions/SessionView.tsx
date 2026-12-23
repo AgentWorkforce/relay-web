@@ -461,7 +461,7 @@ export function SessionView({
     }
   }, [initial, event]);
 
-  const loadMore = useCallback(async () => {
+  const loadMore = useCallback(async (retryTurns = false) => {
     // Later pages wait until both first reads settle, so neither stream's cursor is lost.
     if (!data || !historySettled || (!data.nextCursor && !data.turnsNextCursor && !data.turnsError) || moreRequest.current) return;
     const controller = new AbortController();
@@ -472,7 +472,9 @@ export function SessionView({
     try {
       const [eventPage, turnPage] = await Promise.allSettled([
         data.nextCursor ? sessionEvents(workspaceId, { sessionId, source }, data.nextCursor, controller.signal) : Promise.resolve(null),
-        data.turnsNextCursor || data.turnsError ? sessionTurns(workspaceId, { sessionId, source }, controller.signal, data.turnsNextCursor) : Promise.resolve(null),
+        (data.turnsNextCursor || data.turnsError) && (retryTurns || !data.turnsError)
+          ? sessionTurns(workspaceId, { sessionId, source }, controller.signal, data.turnsNextCursor)
+          : Promise.resolve(null),
       ]);
       if (controller.signal.aborted) return;
       for (const result of [eventPage, turnPage]) if (result.status === "rejected" && result.reason instanceof SignedOut) throw result.reason;
@@ -495,9 +497,8 @@ export function SessionView({
           turnsError: turnPage.status === "rejected" ? "Some recorded messages could not be loaded." : null,
         });
       if (eventPage.status === "rejected") throw eventPage.reason;
-      if (turnPage.status === "rejected") throw turnPage.reason;
       visitedPairs.values.add(pair);
-      if ((nextCursor || turnsNextCursor) && visitedPairs.values.has(JSON.stringify([nextCursor, turnsNextCursor]))) throw new Error("History pagination did not advance.");
+      if ((events || turns) && (nextCursor || turnsNextCursor) && visitedPairs.values.has(JSON.stringify([nextCursor, turnsNextCursor]))) throw new Error("History pagination did not advance.");
     } catch (reason) {
       if (!controller.signal.aborted) setMoreFailure({ key: historyKey, error: reason as Error });
     } finally {
@@ -505,12 +506,13 @@ export function SessionView({
     }
   }, [data, extraEvents, extraTurns, eventsKey, turnsKey, historyKey, historySettled, sessionId, source, workspaceId, visitedPairs]);
   const historyPending = historySettled && Boolean(data?.nextCursor || data?.turnsNextCursor);
+  const autoPage = historySettled && Boolean(data?.nextCursor || (data?.turnsNextCursor && !data.turnsError));
   useEffect(() => {
-    if (visibleView === "conversation" || !historyPending || more || moreError || data?.turnsError || visitedPairs.values.size >= MAX_TURN_PAGES) return;
+    if (visibleView === "conversation" || !autoPage || more || moreError || visitedPairs.values.size >= MAX_TURN_PAGES) return;
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) void loadMore(); });
     return () => { cancelled = true; };
-  }, [visibleView, historyPending, more, moreError, data?.turnsError, visitedPairs, loadMore]);
+  }, [visibleView, autoPage, more, moreError, visitedPairs, loadMore]);
 
   function jumpToNextActivity() {
     // The shell's content region scrolls, below the topbar.
@@ -871,8 +873,8 @@ export function SessionView({
             </aside>
             {visibleView !== "conversation" ? <section className="min-w-0 flex-1 px-5 py-5 md:px-9" aria-label={visibleView === "timeline" ? "Timeline" : "Decision tree"}>
               {historyNotices}
-              {visibleView === "timeline" ? <TraceWaterfall historyLoading={historyPending && !moreError && !data.turnsError && visitedPairs.values.size < MAX_TURN_PAGES} events={replay} transcript={cells} source={source} owners={data.members} partial={Boolean(historyPending || data.turnsError || moreError || historyIncomplete)} onOpenTranscript={openTranscript} /> : <SessionDecisionTree events={replay} transcript={cells} source={source} owners={data.members} partial={Boolean(historyPending || data.turnsError || moreError || historyIncomplete)} onOpenTranscript={openTranscript} />}
-              {(historyPending || data.turnsError) && <Button variant="ghost" size="sm" onClick={() => void loadMore()} disabled={more}>{more ? "Loading…" : moreError || data.turnsError ? "Retry loading history" : "Load later events"}</Button>}
+              {visibleView === "timeline" ? <TraceWaterfall historyLoading={autoPage && !moreError && visitedPairs.values.size < MAX_TURN_PAGES} events={replay} transcript={cells} source={source} owners={data.members} partial={Boolean(historyPending || data.turnsError || moreError || historyIncomplete)} onOpenTranscript={openTranscript} /> : <SessionDecisionTree events={replay} transcript={cells} source={source} owners={data.members} partial={Boolean(historyPending || data.turnsError || moreError || historyIncomplete)} onOpenTranscript={openTranscript} />}
+              {(historyPending || data.turnsError) && <Button variant="ghost" size="sm" onClick={() => void loadMore(true)} disabled={more}>{more ? "Loading…" : moreError || data.turnsError ? "Retry loading history" : "Load later events"}</Button>}
             </section> : (
             <section
               aria-label="Conversation"
@@ -913,7 +915,7 @@ export function SessionView({
                     variant="ghost"
                     size="sm"
                     className="more"
-                    onClick={() => void loadMore()}
+                    onClick={() => void loadMore(true)}
                     disabled={more}
                   >
                     {more ? "Loading…" : moreError || data.turnsError ? "Retry loading history" : "Load later events"}

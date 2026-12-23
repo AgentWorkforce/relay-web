@@ -670,7 +670,7 @@ async function probeSource(workspace: string, sessionId: string, source: string,
  * activity first. Every read needs a source, and a Desktop "View on web" link
  * carries only the id. Candidate sources come from the known harnesses, the
  * newest list page, recent activity, and (when enabled) the read API's
- * source-less event read; then one event is read per candidate, so a match on
+ * source-less event read; then one event is read per unconfirmed candidate, so a match on
  * one source never hides the same id under another. Discovery is best effort;
  * a lookup that found nothing and could not check everything throws instead
  * of reporting the session missing.
@@ -698,10 +698,13 @@ export async function findSessionSources(
     ...knownSources(),
     ...rows.map((row) => row.source),
     ...(active.status === "fulfilled" ? active.value : []),
-    ...found.keys(),
   ]);
+  // A list or direct read already proves that this session exists under that
+  // source. Probing it again can fail on large transcripts even though the
+  // source is known, leaving an otherwise valid deep link stuck at discovery.
+  const unconfirmed = [...candidates].filter((source) => !found.has(source));
   const probes = await Promise.allSettled(
-    [...candidates].map((source) => probeSource(workspace, sessionId, source, signal)),
+    unconfirmed.map((source) => probeSource(workspace, sessionId, source, signal)),
   );
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
   const failures: unknown[] = [];
