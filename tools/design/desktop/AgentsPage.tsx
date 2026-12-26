@@ -274,7 +274,8 @@ function Group({
 }
 
 /** How fresh the list is, and a way to load it again (made up: it only resets the clock) */
-export function Refresh() {
+/** `quiet`: the time only shows as the button's tip */
+export function Refresh({ quiet }: { quiet?: boolean }) {
   const [at, setAt] = useState(() => Date.now());
   const [now, setNow] = useState(at);
   const [turns, setTurns] = useState(0);
@@ -283,14 +284,15 @@ export function Refresh() {
     return () => clearInterval(t);
   }, []);
   const min = Math.floor(Math.max(0, now - at) / 60_000);
+  const text = min ? `Updated ${min} min ago` : "Updated just now";
   return (
-    <span className="dk-ag__fresh">
-      <span role="status">{min ? `Updated ${min} min ago` : "Updated just now"}</span>
+    <span className="dk-ag__fresh" data-quiet={quiet ? "" : undefined}>
+      <span role="status">{text}</span>
       <button
         type="button"
         className="ui-as-icon-btn"
         aria-label="Refresh"
-        data-tip="Refresh"
+        data-tip={quiet ? `Refresh · ${text}` : "Refresh"}
         onClick={() => {
           setAt(Date.now());
           setNow(Date.now());

@@ -1,0 +1,195 @@
+/* The Agents page's timeline (AgentsLanes.tsx). Rows, names and statuses are the table's, in agents-v2.css */
+.dk-a2[data-lanes] {
+  --cols: minmax(176px, 232px) minmax(0, 1fr) 132px !important;
+  --bar: 22px;
+}
+/* The lines run down to the window's edge, however few agents there are; the page's space below is the table's here */
+.dk-window[data-page="agents"] main.dk-page:has(.dk-a2[data-lanes]) {
+  grid-template-rows: minmax(max-content, 1fr);
+  align-content: stretch;
+  padding-bottom: 0 !important;
+}
+.dk-a2[data-lanes] .dk-a2__table {
+  position: relative;
+  flex: 1 0 auto;
+  padding-bottom: var(--dk-space-8);
+}
+.dk-lane {
+  position: relative;
+  align-self: stretch;
+}
+
+/* How far back it goes, right where the times start */
+.dk-lane__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dk-window .dk-a2 .dk-lane__range {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  height: 24px;
+  min-height: 0;
+  padding: 0 var(--dk-space-1-5);
+  border: 0;
+  background: none !important; /* a ghost like the bar's buttons; the selects set theirs with !important */
+  box-shadow: none !important;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-window .dk-a2 .dk-lane__range:is(:hover, [data-open]) {
+  background: var(--v2-hover) !important;
+  color: var(--ar-ink);
+}
+
+/* The times, and a line down from each. The lines lie over the rows' backgrounds and under the bars */
+.dk-lane__axis {
+  position: relative;
+  align-self: stretch;
+  font-variant-numeric: tabular-nums;
+}
+.dk-lane__axis > span {
+  position: absolute;
+  bottom: 7px;
+  padding-left: var(--dk-space-1-5);
+  color: var(--ar-faint);
+  white-space: nowrap;
+}
+.dk-lane__axis > [data-now] {
+  right: 0;
+  padding: 0 var(--dk-space-1-5) 0 0;
+  color: var(--ar-ink);
+}
+.dk-lane__grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: var(--dk-space-4);
+  padding-inline: var(--inset);
+  pointer-events: none;
+}
+.dk-lane__grid > span {
+  position: relative;
+  grid-column: 2;
+}
+.dk-lane__grid i {
+  position: absolute;
+  top: 8px;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--v2-line) 60%, transparent);
+}
+.dk-lane__grid i[data-now] {
+  right: -1px;
+  background: color-mix(in srgb, var(--ar-ink) 35%, transparent);
+}
+
+/* Work is quiet; only what needs you has a colour, and says what it is */
+.dk-lane__bar {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--mid) - var(--bar) / 2);
+  overflow: hidden;
+  height: var(--bar);
+  min-width: 4px;
+  margin-right: 2px; /* parts of a lane stand side by side, each its own */
+  box-sizing: border-box;
+  border-radius: var(--dk-radius-sm);
+  background: color-mix(in srgb, var(--ar-blue) 20%, var(--lane-bg));
+  font-size: var(--dk-text-xs);
+  line-height: var(--bar);
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Only with words in it: a minute stays as short as it is */
+.dk-lane__bar:not(:empty) {
+  padding-inline: var(--dk-space-2);
+}
+.dk-ag.dk-a2 {
+  --lane-bg: var(--dk-ch-bg, var(--aui-surface, #fff));
+}
+.dk-lane__bar[data-kind="waiting"] {
+  background: color-mix(in srgb, var(--v2-amber) 18%, var(--lane-bg));
+  color: color-mix(in srgb, var(--v2-amber) 55%, var(--ar-ink));
+}
+.dk-lane__bar[data-kind="stuck"] {
+  background: color-mix(in srgb, var(--status-danger) 18%, var(--lane-bg));
+  color: color-mix(in srgb, var(--status-danger) 55%, var(--ar-ink));
+}
+.dk-lane__point {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--mid) - 4px);
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--status-danger);
+}
+
+.dk-lane__text {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--mid) - 10px);
+  right: 0;
+  overflow: hidden;
+  padding-inline: var(--dk-space-2);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-xs);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dk-lane__text[data-before] {
+  right: auto;
+  left: 0;
+  padding-right: var(--dk-space-3);
+  text-align: right;
+}
+.dk-lane__text[data-quiet] {
+  color: var(--ar-muted);
+}
+.dk-lane__text[data-point] {
+  padding-inline: var(--dk-space-3);
+  color: var(--ar-muted);
+}
+.dk-a2__row[data-context] .dk-lane__text {
+  color: var(--ar-faint);
+}
+.dk-a2__row[data-context] .dk-lane__bar {
+  opacity: 0.5;
+}
+
+/* Who started whom shows in the tree; when, for the row you're on: down from its starter's bar into its own start */
+.dk-lane__link {
+  position: absolute;
+  top: calc(var(--mid) - var(--row) * var(--rows) + var(--bar) / 2);
+  display: none;
+  width: 8px;
+  height: calc(var(--row) * var(--rows) - var(--bar) / 2);
+  margin-left: -8px;
+  border: solid var(--ar-blue);
+  border-width: 0 0 1.5px 1.5px;
+  border-bottom-left-radius: 6px;
+  pointer-events: none;
+}
+.dk-a2__row:is(:hover, :focus-within) .dk-lane__link {
+  display: block;
+}
+/* The line reaches up into the lead's row, out of the fold that would cut it off */
+.dk-a2[data-lanes] .ui-marc__fold[data-open] > .ui-marc__subs:has(.dk-a2__row:is(:hover, :focus-within)) {
+  overflow: visible;
+}
+/* Fewer boxes than the table: the bars are what to look at, so the leads go without theirs */
+.dk-a2[data-lanes] .dk-a2__head:not(:hover) {
+  background: none;
+}
+.dk-lane__open {
+  border-top: 1px solid var(--v2-line);
+}
+.dk-a2[data-lanes] .dk-lane__open > span {
+  padding-left: 24px;
+}

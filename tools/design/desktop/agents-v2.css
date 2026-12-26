@@ -19,7 +19,7 @@
   --cols: minmax(0, 1.5fr) minmax(140px, 0.8fr) minmax(100px, 0.6fr) 128px 132px 52px 28px !important;
 }
 
-/* Filters on the left, how it's grouped on the right */
+/* The same bar in every view: the views on the left, what's shown on the right */
 .dk-a2__bar {
   display: flex;
   flex-wrap: wrap;
@@ -28,24 +28,12 @@
   gap: var(--dk-space-3);
   padding-inline: var(--inset);
 }
-.dk-a2__right {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--dk-space-3);
-}
-/* As tall as the filters, and as small as "Updated" beside it */
-.dk-a2 .dk-seg > button {
-  height: 24px;
-  min-height: 0;
-  padding: 0 var(--dk-space-2);
-  font-size: var(--dk-text-xs);
-}
 .dk-a2__filters {
   display: flex;
   flex-wrap: wrap;
   gap: var(--dk-space-1);
 }
-.dk-a2 .dk-a2__filters > button {
+.dk-a2 .dk-a2__filters :is(button:not(.ui-as-icon-btn, [role^="menuitem"])) {
   display: inline-flex;
   align-items: center;
   gap: var(--dk-space-1-5);
@@ -61,14 +49,17 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.dk-a2 .dk-a2__filters > button:hover {
+.dk-a2 .dk-a2__filters :is(button:not(.ui-as-icon-btn, [role^="menuitem"])):is(:hover, [data-open]) {
   color: var(--ar-ink);
 }
-.dk-a2 .dk-a2__filters > button[aria-checked="true"] {
+.dk-a2 .dk-a2__filters :is([role="radio"][aria-checked="true"], [aria-pressed="true"], .dk-a2__filter[data-on]) {
   background: var(--v2-hover);
   color: var(--ar-ink);
 }
-.dk-a2__filters span {
+.dk-a2__filter > b {
+  font-weight: inherit;
+}
+.dk-a2__filters > button > span {
   color: var(--ar-faint);
   font-size: var(--dk-text-xs);
   font-variant-numeric: tabular-nums;
@@ -175,7 +166,7 @@
   outline: none;
 }
 .dk-a2 .dk-a2__open:focus-visible::after,
-.dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__msg, .dk-a2__filters > button):focus-visible {
+.dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__msg, .dk-a2__filters button):focus-visible {
   outline: 2px solid var(--ar-blue);
   outline-offset: -2px;
 }
@@ -477,12 +468,8 @@
     --row: 48px;
     --mid: calc(var(--row) / 2);
   }
-  .dk-a2 .dk-a2__filters > button {
+  .dk-a2 .dk-a2__filters :is(button:not(.ui-as-icon-btn, [role^="menuitem"])) {
     height: 36px;
-  }
-  .dk-a2 .dk-seg > button {
-    height: 32px;
-    padding: 0 var(--dk-space-3);
   }
   .dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__start, .dk-a2__msg, .dk-a2__pr button, .dk-a2__older button)::before {
     content: "";
@@ -490,9 +477,9 @@
     inset: -8px -6px;
   }
 }
-/* Narrow: two lines per row instead of columns – who and the status, then the task and the pull request. Has to come after the finger sizes above */
+/* Narrow: two lines per row instead of columns (lanes keep theirs, and are only there from 640px) – who and the status, then the task and the pull request. Has to come after the finger sizes above */
 @container agents (max-width: 780px) {
-  .dk-a2 .dk-a2__row:not(.dk-a2__cols, .dk-a2__older, .dk-a2__head--plain) {
+  .dk-a2:not([data-lanes]) .dk-a2__row:not(.dk-a2__cols, .dk-a2__older, .dk-a2__head--plain) {
     --row: 60px;
     --mid: 19px;
     --step: 20px;
@@ -500,42 +487,42 @@
     align-content: center;
     column-gap: var(--dk-space-2);
   }
-  .dk-a2[data-view="agent"] .dk-a2__who,
-  .dk-a2[data-view="task"] .dk-a2__task {
+  .dk-a2:not([data-lanes])[data-view="agent"] .dk-a2__who,
+  .dk-a2:not([data-lanes])[data-view="task"] .dk-a2__task {
     grid-area: 1 / 1;
   }
-  .dk-a2[data-view="agent"] .dk-a2__task,
-  .dk-a2[data-view="task"] .dk-a2__who {
+  .dk-a2:not([data-lanes])[data-view="agent"] .dk-a2__task,
+  .dk-a2:not([data-lanes])[data-view="task"] .dk-a2__who {
     grid-area: 2 / 1 / 3 / 3;
   }
-  .dk-a2 .dk-a2__row:has([data-unknown]) {
+  .dk-a2:not([data-lanes]) .dk-a2__row:has([data-unknown]) {
     --ago: 56px;
   }
-  .dk-a2 .dk-a2__row:has(.dk-a2__pr button) :is(.dk-a2__who, .dk-a2__task) {
+  .dk-a2:not([data-lanes]) .dk-a2__row:has(.dk-a2__pr button) :is(.dk-a2__who, .dk-a2__task) {
     --pr: 28px;
   }
-  .dk-a2[data-view="agent"] .dk-a2__task,
-  .dk-a2[data-view="task"] .dk-a2__who {
+  .dk-a2:not([data-lanes])[data-view="agent"] .dk-a2__task,
+  .dk-a2:not([data-lanes])[data-view="task"] .dk-a2__who {
     margin-right: calc(var(--ago, 36px) + var(--pr, 0px)); /* room for the time and the pull request */
   }
   /* The task starts under the agent's name */
-  .dk-a2[data-view="agent"] .dk-a2__task {
+  .dk-a2:not([data-lanes])[data-view="agent"] .dk-a2__task {
     padding-left: 52px;
   }
-  .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__task {
+  .dk-a2:not([data-lanes])[data-view="agent"] .ui-marc__subs .dk-a2__task {
     padding-left: calc(76px + var(--step) * var(--in, 0));
   }
-  .dk-a2[data-view="agent"] .ui-marc__subs .dk-a2__row:is([data-state="open"], [data-state="failed"], [data-state="dropped"]) .dk-a2__task {
+  .dk-a2:not([data-lanes])[data-view="agent"] .ui-marc__subs .dk-a2__row:is([data-state="open"], [data-state="failed"], [data-state="dropped"]) .dk-a2__task {
     padding-left: 48px;
   }
-  .dk-a2 .dk-a2__status {
+  .dk-a2:not([data-lanes]) .dk-a2__status {
     grid-area: 1 / 2;
     justify-self: end;
   }
-  .dk-a2 .dk-a2__wait {
+  .dk-a2:not([data-lanes]) .dk-a2__wait {
     margin-right: calc(-1 * var(--dk-space-2));
   }
-  .dk-a2 .dk-a2__pr {
+  .dk-a2:not([data-lanes]) .dk-a2__pr {
     grid-area: 2 / 1 / 3 / 3;
     align-self: start;
     justify-self: end;
@@ -543,51 +530,49 @@
     height: 20px;
   }
   /* The pull request is its icon; the words stay for screen readers */
-  .dk-a2 .dk-a2__pr button {
+  .dk-a2:not([data-lanes]) .dk-a2__pr button {
     height: 20px;
     margin: 0;
     padding: 0 3px;
   }
-  .dk-a2__pr button > span {
+  .dk-a2:not([data-lanes]) .dk-a2__pr button > span {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .dk-a2__ago {
+  .dk-a2:not([data-lanes]) .dk-a2__ago {
     grid-area: 2 / 1 / 3 / 3;
     align-self: start;
     justify-self: end;
     line-height: 20px;
   }
-  .dk-a2__act {
+  .dk-a2:not([data-lanes]) .dk-a2__act {
     grid-area: 1 / 3 / 3 / 4;
   }
-  .dk-a2__cols {
+  .dk-a2:not([data-lanes]) .dk-a2__cols {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .dk-a2__table {
+  .dk-a2:not([data-lanes]) .dk-a2__table {
     border-top: 1px solid var(--v2-line);
   }
-  .dk-a2__right {
-    flex: 1;
-    justify-content: space-between;
-  }
 }
-.dk-a2 .dk-ag__fresh > [role="status"] {
+/* When it was updated is the refresh button's tip; read out it still is */
+.dk-ag__fresh[data-quiet] > [role="status"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
-@container agents (max-width: 340px) {
-  .dk-a2 .dk-ag__fresh > [role="status"] {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+@container agents (max-width: 440px) {
+  .dk-a2__filter > b {
+    display: none;
   }
 }

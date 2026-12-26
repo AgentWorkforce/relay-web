@@ -3,19 +3,26 @@
 // one status in words per row, and filters for "what needs me". By task is one line per task instead of a group each.
 // Runs edge to edge like Sessions. Faces, branch lines and the fold are affectUI's Multi-Agent Run, as in v1.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { Archive, ArchiveRestore, GitMerge, GitPullRequest, GitPullRequestDraft, MessageSquareText, Plus, RotateCw } from "lucide-react";
+import { Archive, ArchiveRestore, GitMerge, GitPullRequest, GitPullRequestDraft, ListFilter, MessageSquareText, Plus, RotateCw } from "lucide-react";
 import { Chevron, css } from "../../../src/affectui/registry/multi-agent-run/component.clean";
+import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { branchOf, Logo, Refresh, type AgentsView } from "./AgentsPage";
 import { HARNESS_LABELS, HarnessLogo } from "../operator/WeekPanel";
 import { agoOf, archive, DONE_TASKS, dueOf, looseTasks, openTasks, taskOf, unarchive, useHandled, withParents, type OpenTask, type Tree } from "./agents";
 import { PR_LABEL, prOf, prStatus } from "./artifacts";
 import { machineOf, type AgentChat } from "./chats";
 import { AGENTS, treeOf } from "./ChatsPage";
+import { Lane, LaneAxis, LaneGrid, LanePoint, lengthOf, RANGES, type LaneRange } from "./AgentsLanes";
+import { spansOf, type LaneKind } from "./lanes";
+import { Select } from "./parts";
+import { fixtureClock } from "../scenarios";
 import { isOpen, REQUESTS, useInbox, wasApproved } from "./inbox";
 import type { DesktopSession } from "./model";
 import type { StartFrom } from "./NewSessionDialog";
 import "./agents-v2.css";
 
+/** Timeline: the same agents along the clock, one lane each */
+export type AgentsViewV2 = AgentsView | "timeline";
 export type AgentsShow = "needs" | "open" | "archived";
 type State = "waiting" | "stuck" | "failed" | "dropped" | "working" | "starting" | "idle" | "unknown" | "open" | "done" | "archived";
 /** context: it only shows whose the rows below it are */
@@ -29,7 +36,9 @@ const NO_LEAD = "no-lead";
     Idle come from the agents' presence, not from the tasks. Start agent and Archive have no back end yet */
 const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", failed: "Launch failed", dropped: "Dropped", working: "At work", starting: "Starting", idle: "Idle", unknown: "Unknown", open: "Not started", done: "Done", archived: "Archived" };
 /** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting, stuck, not launched or given up all mean it's your turn */
-const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "needs", label: "Needs you" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
+/** "Needs you" is a button of its own in the bar; these are what's left, behind "Filter" (Florian, 25.12.: one bar for
+    every view, compact, nothing twice – views left, filters right, as in Linear, Plane and Programa) */
+const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
 const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? ["waiting", "stuck", "failed", "dropped"].includes(r.state) : r.state === show);
 /** By task: what needs you first, then what moves, then what stands still */
 const ORDER: State[] = ["waiting", "stuck", "failed", "dropped", "working", "starting", "idle", "unknown", "open", "done", "archived"];
@@ -47,6 +56,15 @@ const TREE_TEXT: Record<Tree, string> = {
   unavailable: "The tasks can't be loaded right now.",
   denied: "You don't have access to this workspace's tasks. A workspace admin can give it to you.",
 };
+/** Lanes need this much width; below it the list stands in for them */
+const LANES_FROM = 640;
+/** What the other columns and the gaps take from it (--cols in agents-lanes.css) */
+const BESIDE_LANES = 436;
+const VIEWS: { id: AgentsViewV2; label: string }[] = [{ id: "agent", label: "By agent" }, { id: "task", label: "By task" }, { id: "timeline", label: "Timeline" }];
+/** What an agent does now, as its lane shows it; an ended one does nothing */
+const KIND: Partial<Record<State, LaneKind>> = { waiting: "waiting", stuck: "stuck", working: "working", idle: "idle", unknown: "unknown" };
+/** The samples' weekday, for the days on the axis */
+const TODAY = new Date(fixtureClock).getDay();
 const num = (n: number) => n.toLocaleString("en-US");
 
 /** Arrow keys choose within a group of options, as in any radio group; Tab goes on to the next control */
@@ -65,6 +83,8 @@ const KINDS = [".dk-a2__open, .dk-a2__start", ".dk-a2__fold", ".dk-a2__pr button
 const move = (e: KeyboardEvent<HTMLElement>) => {
   const at = (e.target as HTMLElement).closest<HTMLElement>('[role="row"]');
   if (!at || e.metaKey || e.ctrlKey || e.altKey) return;
+  // The time range in the header has a menu with arrow keys of its own
+  if ((e.target as HTMLElement).closest('[role="menu"], [aria-haspopup]')) return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     const fold = at.querySelector<HTMLButtonElement>(".dk-a2__fold:not(:disabled)");
     if (!fold || (fold.getAttribute("aria-expanded") === "true") !== (e.key === "ArrowLeft")) return;
@@ -118,8 +138,10 @@ function useFocusNext(starting: Record<string, unknown>) {
 
 export function AgentsPageV2({
   sessions,
-  view,
+  view: wanted,
   setView,
+  range = "2h",
+  setRange,
   show,
   setShow,
   openSession,
@@ -131,8 +153,12 @@ export function AgentsPageV2({
   reload,
 }: {
   sessions: DesktopSession[];
-  view: AgentsView;
-  setView: (v: AgentsView) => void;
+  view: AgentsViewV2;
+  /** `show` changes the filter along with it */
+  setView: (v: AgentsViewV2, show?: AgentsShow) => void;
+  /** How far back the lanes go */
+  range?: LaneRange;
+  setRange?: (r: LaneRange) => void;
   show?: AgentsShow;
   setShow: (s?: AgentsShow) => void;
   openSession: (id: string) => void;
@@ -151,6 +177,18 @@ export function AgentsPageV2({
   /** The last tasks archived, for Undo */
   const [undo, setUndo] = useState<{ at: string; ids: string[] } | null>(null);
   const { page, goOn, begin } = useFocusNext(handled.starting);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!page.current || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    watch.observe(page.current);
+    return () => watch.disconnect();
+  }, [page]);
+  // 0: not measured yet
+  const narrow = width > 0 && width < LANES_FROM;
+  // Lanes are the tree by agent with time in place of the other columns
+  const lanes = wanted === "timeline" && !narrow;
+  const view: AgentsView = wanted === "task" ? "task" : "agent";
   const put = (at: string, ids: string[]) => {
     goOn("archive", ids);
     archive(ids);
@@ -209,7 +247,8 @@ export function AgentsPageV2({
   const tasks = (show === "archived" ? away : all).filter((r) => fits(r, show)).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (a.state === "open" ? newest.get(a.key)! - newest.get(b.key)! : 0));
   const none = view === "agent" ? !shown.length : !tasks.length;
 
-  const cells = (r: Row, opts: { lead?: boolean; fold?: ReactNode; more?: ReactNode } = {}) => {
+  const laneOf = (c: AgentChat, state: State) => spansOf(c, KIND[state]);
+  const cells = (r: Row, opts: { fold?: ReactNode; more?: ReactNode; up?: number } = {}) => {
     const c = r.agent;
     const s = c && sessions.find((x) => x.agentName === c.agent);
     const open = (text: string) =>
@@ -257,6 +296,30 @@ export function AgentsPageV2({
         {due && <span className="dk-a2__due">{due}</span>}
       </span>
     );
+    const status = (
+      <span className="dk-a2__status" role="cell" data-state={r.state}>
+        {r.request ? (
+          <button type="button" className="dk-a2__wait" title={r.request.more ? `${r.request.title}, and ${r.request.more} more` : r.request.title} onClick={() => openInbox(r.request!.id)}>
+            <i aria-hidden="true" />
+            {LABEL.waiting}
+            {r.request.more > 0 && ` (${r.request.more + 1})`}
+          </button>
+        ) : (
+          <>
+            <i aria-hidden="true" />
+            {LABEL[r.state]}
+          </>
+        )}
+      </span>
+    );
+    if (lanes)
+      return (
+        <>
+          {who}
+          {c ? <Lane spans={laneOf(c, r.state)} task={r.task} range={range} rows={opts.up} width={(width || 1000) - BESIDE_LANES} /> : <LanePoint when={r.ago} task={r.task} label={LABEL[r.state]} range={range} />}
+          {status}
+        </>
+      );
     const pr = c && prOf(c.agent);
     // The agent has moved on to other work than this finished task: its pull request isn't this one's
     const prIs = pr && !(r.state === "done" && r.key !== c.agent) ? prStatus(pr, (id) => wasApproved(inbox, id)) : undefined;
@@ -277,20 +340,7 @@ export function AgentsPageV2({
             </button>
           )}
         </span>
-        <span className="dk-a2__status" role="cell" data-state={r.state}>
-          {r.request ? (
-            <button type="button" className="dk-a2__wait" title={r.request.more ? `${r.request.title}, and ${r.request.more} more` : r.request.title} onClick={() => openInbox(r.request!.id)}>
-              <i aria-hidden="true" />
-              {LABEL.waiting}
-              {r.request.more > 0 && ` (${r.request.more + 1})`}
-            </button>
-          ) : (
-            <>
-              <i aria-hidden="true" />
-              {LABEL[r.state]}
-            </>
-          )}
-        </span>
+        {status}
         <span className="dk-a2__ago" role="cell" data-unknown={r.ago ? undefined : ""}>
           {r.ago ?? "unknown"}
         </span>
@@ -360,7 +410,13 @@ export function AgentsPageV2({
     return { rows: hide.size ? rows.filter((r) => !hide.has(r)) : rows, tail };
   };
 
-  const branch = (rows: Row[]) =>
+  /** How many rows up the agent is that started this one; a lead heads its group */
+  const starterOf = (rows: Row[], i: number, lead: boolean) => {
+    if (!rows[i]!.agent) return;
+    for (let up = 1; i - up >= 0; up++) if (rows[i - up]!.depth < rows[i]!.depth) return up;
+    return lead ? i + 1 : undefined;
+  };
+  const branch = (rows: Row[], lead: boolean) =>
     rows.map((r, i) => {
       const { up, first } = branchOf(rows, i);
       const depth = Math.min(r.depth, DEEPEST);
@@ -369,7 +425,7 @@ export function AgentsPageV2({
       return (
         <div key={r.key} className="dk-a2__row" role="row" data-key={r.key} data-state={r.state} data-context={r.context ? "" : undefined} tabIndex={r.state === "starting" ? -1 : undefined} style={{ "--in": depth, "--up": up } as CSSProperties}>
           <span className="ui-marc__twig" data-first={own ? "" : undefined} data-nested={depth ? "" : undefined} aria-hidden="true" />
-          {cells(r)}
+          {cells(r, { up: starterOf(rows, i, lead) })}
         </div>
       );
     });
@@ -409,31 +465,50 @@ export function AgentsPageV2({
       </div>
     );
 
+  /** On the timeline a task nobody started has no time to show: one line at the end says how many there are */
+  const laned = (rows: Row[]) => ({ rows: rows.filter((r) => r.state !== "open"), tail: null });
+  // Tasks alone have no lanes: say so, and where they are
+  const timeless = lanes && (show === "open" || show === "archived");
+  const past = lanes ? done.filter((r) => r.agent?.agent === r.key && laneOf(r.agent, "done").some((s) => s.to < lengthOf(range))) : done;
   const listedTasks = cut(tasks, "task");
   const doneOpen = !folded.has("done");
   return (
-    <div ref={page} className="dk-a2 ui-marc dk-ag" data-view={view}>
+    <div ref={page} className="dk-a2 ui-marc dk-ag" data-view={view} data-lanes={lanes ? "" : undefined}>
       <style href="ui-multi-agent-run-clean" precedence="default">
         {css}
       </style>
       <div className="dk-a2__bar">
-        <div className="dk-a2__filters" role="radiogroup" aria-label="Show" onKeyDown={pick}>
-          {FILTERS.filter((f) => f.id !== "archived" || away.length > 0 || show === "archived").map((f) => (
-            <button key={f.label} type="button" role="radio" tabIndex={show === f.id ? 0 : -1} aria-checked={show === f.id} onClick={() => setShow(f.id)}>
-              {f.label}
-              <span>{num(count(f.id))}</span>
-            </button>
-          ))}
-        </div>
-        <span className="dk-a2__right">
-          <Refresh />
-          <span className="dk-seg" role="radiogroup" aria-label="Group by" onKeyDown={pick}>
-            {(["agent", "task"] as const).map((v) => (
-              <button key={v} type="button" role="radio" tabIndex={view === v ? 0 : -1} aria-checked={view === v} onClick={() => setView(v)}>
-                {v === "agent" ? "By agent" : "By task"}
+        <div className="dk-a2__filters" role="radiogroup" aria-label="View" onKeyDown={pick}>
+          {VIEWS.filter((v) => !narrow || v.id !== "timeline").map((v) => {
+            const on = (lanes ? "timeline" : view) === v.id;
+            return (
+              <button key={v.id} type="button" role="radio" tabIndex={on ? 0 : -1} aria-checked={on} onClick={() => setView(v.id)}>
+                {v.label}
               </button>
-            ))}
-          </span>
+            );
+          })}
+        </div>
+        <span className="dk-a2__filters dk-a2__right">
+          <button type="button" aria-pressed={show === "needs"} onClick={() => setShow(show === "needs" ? undefined : "needs")}>
+            Needs you
+            {count("needs") > 0 && <span>{num(count("needs"))}</span>}
+          </button>
+          <DropdownMenu
+            align="end"
+            aria-label="Filter"
+            menuClassName="dk-ib-filtermenu"
+            items={FILTERS.filter((f) => f.id !== "archived" || away.length > 0 || show === "archived").map((f) => ({ label: f.label, shortcut: num(count(f.id)), checked: show === f.id, onSelect: () => setShow(f.id) }))}
+            trigger={({ open, triggerProps }) => {
+              const on = show && show !== "needs" ? FILTERS.find((f) => f.id === show) : undefined;
+              return (
+                <button type="button" className="dk-a2__filter" data-open={open || undefined} data-on={on ? "" : undefined} {...triggerProps} aria-label={on ? `Filter: ${on.label}` : "Filter"}>
+                  <ListFilter size={14} aria-hidden="true" />
+                  <b>{on?.label ?? "Filter"}</b>
+                </button>
+              );
+            }}
+          />
+          <Refresh quiet />
         </span>
       </div>
       {local && (
@@ -444,24 +519,49 @@ export function AgentsPageV2({
       )}
       {!all.length && !done.length ? (
         <p className="dk-a2__empty">No agents yet. When one starts, it shows up here with the agents it starts.</p>
+      ) : timeless ? (
+        <div className="dk-a2__note">
+          {count(show) ? "Tasks nobody has started have no time to show." : EMPTY[show!]}
+          {count(show) > 0 && (
+            <button type="button" onClick={() => setView("agent")}>
+              Show them by agent
+            </button>
+          )}
+        </div>
       ) : (
-        <div className="dk-a2__table" role="table" onKeyDown={move} aria-label={view === "agent" ? "Agents and their tasks" : "Tasks and their agents"}>
+        <div className="dk-a2__table" role="table" onKeyDown={move} aria-label={lanes ? "Agents over time" : view === "agent" ? "Agents and their tasks" : "Tasks and their agents"}>
           <div className="dk-a2__row dk-a2__cols" role="row">
-            {(view === "agent" ? ["Agent", "Task"] : ["Task", "Agent", "Led by"]).concat("Pull request", "Status", "Active").map((h) => (
-              <span key={h} role="columnheader" data-col={h}>
-                {h}
-              </span>
-            ))}
-            <span role="columnheader" aria-label="Actions" />
+            {lanes ? (
+              <>
+                <span role="columnheader" data-col="Agent" className="dk-lane__head">
+                  Agent
+                  {/* It belongs to the times beside it, so the bar above is the same in every view */}
+                  <Select value={range} options={RANGES.map((x) => ({ value: x.id, label: x.label }))} onChange={(r) => setRange?.(r)} label="Time range" className="dk-lane__range" />
+                </span>
+                <LaneAxis range={range} today={TODAY} width={(width || 1000) - BESIDE_LANES} />
+                <span role="columnheader">Status</span>
+              </>
+            ) : (
+              <>
+                {(view === "agent" ? ["Agent", "Task"] : ["Task", "Agent", "Led by"]).concat("Pull request", "Status", "Active").map((h) => (
+                  <span key={h} role="columnheader" data-col={h}>
+                    {h}
+                  </span>
+                ))}
+                <span role="columnheader" aria-label="Actions" />
+              </>
+            )}
           </div>
           {none && <p className="dk-a2__empty">{show ? EMPTY[show] : "No agent is running."}</p>}
           {view === "agent"
             ? shown.map((g) => {
                 const { key, head } = g;
                 const open = !!show || !folded.has(key);
-                const hidden = open ? 0 : g.rows.length;
-                const listed = cut(g.rows, key);
-                const has = g.rows.length > 0 || !!listed.tail;
+                const listed = lanes ? laned(g.rows) : cut(g.rows, key);
+                const hidden = open ? 0 : lanes ? listed.rows.length : g.rows.length;
+                // Only tasks without a time: the line at the end counts them
+                if (lanes && !head && !listed.rows.length) return null;
+                const has = (lanes ? listed.rows : g.rows).length > 0 || !!listed.tail;
                 const more = hidden > 0 && (
                   <span className="dk-a2__more" data-waiting={g.rows.some((r) => r.state === "waiting") ? "" : undefined}>
                     +{num(hidden)}
@@ -487,7 +587,7 @@ export function AgentsPageV2({
                     {fold(
                       open,
                       <>
-                        {branch(listed.rows)}
+                        {branch(listed.rows, !!head)}
                         {listed.tail}
                       </>,
                     )}
@@ -509,7 +609,16 @@ export function AgentsPageV2({
               </span>
             </div>
           )}
-          {!show && done.length > 0 && (
+          {lanes && !show && count("open") > 0 && (
+            <div className="dk-a2__row dk-a2__older dk-lane__open" role="row">
+              <span role="cell">
+                <button type="button" title="Show them by agent" onClick={() => setView("agent", "open")}>
+                  {num(count("open"))} not started
+                </button>
+              </span>
+            </div>
+          )}
+          {!show && past.length > 0 && (
             <div className="dk-a2__group" role="rowgroup">
               <div className="dk-a2__row dk-a2__head dk-a2__head--plain" role="row">
                 <span className="dk-a2__who" role="cell">
@@ -517,12 +626,12 @@ export function AgentsPageV2({
                   <button type="button" className="dk-a2__open" tabIndex={-1} onClick={() => toggle("done")}>
                     Done
                   </button>
-                  <span className="dk-a2__more">{done.length}</span>
+                  <span className="dk-a2__more">{past.length}</span>
                 </span>
               </div>
               {fold(
                 doneOpen,
-                done.map((r) => (
+                past.map((r) => (
                   <div key={r.key} className="dk-a2__row" role="row">
                     {cells(r)}
                   </div>
@@ -530,6 +639,7 @@ export function AgentsPageV2({
               )}
             </div>
           )}
+          {lanes && !none && <LaneGrid range={range} today={TODAY} />}
         </div>
       )}
     </div>

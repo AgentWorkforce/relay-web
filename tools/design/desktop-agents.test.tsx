@@ -3,15 +3,17 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { archive, startOn, withParents } from "./desktop/agents";
 import { AgentsPageV2, type AgentsShow } from "./desktop/AgentsPageV2";
-import { withChatSessions } from "./desktop/chats";
+import { DIRECT_CHATS, GROUPS, withChatSessions } from "./desktop/chats";
+import { spansOf } from "./desktop/lanes";
 import { receive, resetInbox } from "./desktop/inbox";
 import { desktopData } from "./desktop/model";
 
 const sessions = withChatSessions(desktopData().sessions);
 const startOnTask = vi.fn();
 const openPr = vi.fn();
-const page = (view: "agent" | "task" = "agent", show?: AgentsShow) =>
-  render(<AgentsPageV2 sessions={sessions} view={view} setView={vi.fn()} show={show} setShow={vi.fn()} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} />);
+const setView = vi.fn();
+const page = (view: "agent" | "task" | "timeline" = "agent", show?: AgentsShow) =>
+  render(<AgentsPageV2 sessions={sessions} view={view} setView={setView} show={show} setShow={vi.fn()} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} />);
 const row = (text: string | RegExp) => screen.getAllByText(text)[0]!.closest<HTMLElement>("[role=row]")!;
 
 beforeEach(() => {
@@ -40,7 +42,12 @@ it("filters to what needs you, with a launch that failed to try again", () => {
   expect(startOnTask).toHaveBeenCalledWith({ id: "windows", task: "Check the upload retry on Windows", project: "relay-desktop" });
   expect(within(row("broker-backoff")).getByText("Waiting for you")).toBeInTheDocument();
   expect(screen.queryByText("sync-tests")).toBeNull();
-  expect(screen.queryByRole("radio", { name: /Archived/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Needs you/ })).toHaveAttribute("aria-pressed", "true");
+  // Nothing archived yet, so there's nothing to filter to
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  const menu = screen.getByRole("menu", { hidden: true });
+  expect(within(menu).getByText("Not started")).toBeInTheDocument();
+  expect(within(menu).queryByText("Archived")).toBeNull();
 });
 
 it("starts an agent on a task, which then is no longer open", () => {
@@ -66,10 +73,10 @@ it.each(["agent", "task"] as const)("lists the newest open tasks by %s, archives
   expect(screen.getByRole("button", { name: /Show \d+ more/ })).toBeInTheDocument();
 });
 
-it.each(["agent", "task"] as const)("lists archived tasks in their own tab by %s and restores them", (view) => {
+it.each(["agent", "task"] as const)("lists archived tasks behind the filter by %s and restores them", (view) => {
   act(() => archive(["windows", "search-docs", "asset-pages"]));
   page(view, "archived");
-  expect(screen.getByRole("radio", { name: /Archived/ })).toHaveTextContent("Archived3");
+  expect(screen.getByRole("button", { name: "Filter: Archived" })).toBeInTheDocument();
   expect(screen.queryByText("broker-backoff")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Restore “Check the upload retry on Windows”" }));
   expect(screen.queryByText("Check the upload retry on Windows")).toBeNull();
@@ -104,15 +111,20 @@ it("keeps the focus nearby after archiving, undoing and starting an agent", () =
   expect(document.activeElement).toBe(row("Test the asset pages on staging"));
 });
 
-it("has one tab stop per group of options, and arrow keys choose in it", () => {
+it.each(["agent", "task", "timeline"] as const)("has the same bar by %s: views, what needs you, the filter", (view) => {
   const setShow = vi.fn();
-  render(<AgentsPageV2 sessions={sessions} view="agent" setView={vi.fn()} setShow={setShow} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} />);
-  const group = screen.getByRole("radiogroup", { name: "Show" });
-  const options = within(group).getAllByRole("radio");
-  expect(options.filter((o) => o.tabIndex === 0)).toEqual([options[0]]);
+  render(<AgentsPageV2 sessions={sessions} view={view} setView={setView} setShow={setShow} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} />);
+  const options = within(screen.getByRole("radiogroup", { name: "View" })).getAllByRole("radio");
+  expect(options.map((o) => o.textContent)).toEqual(["By agent", "By task", "Timeline"]);
+  expect(options.filter((o) => o.tabIndex === 0)).toEqual(options.filter((o) => o.getAttribute("aria-checked") === "true"));
   fireEvent.keyDown(options[0]!, { key: "ArrowRight" });
   expect(document.activeElement).toBe(options[1]);
+  expect(setView).toHaveBeenCalledWith("task");
+  fireEvent.click(screen.getByRole("button", { name: /Needs you/ }));
   expect(setShow).toHaveBeenCalledWith("needs");
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  fireEvent.click(within(screen.getByRole("menu", { hidden: true })).getByText("Not started"));
+  expect(setShow).toHaveBeenCalledWith("open");
 });
 
 it("groups tasks without a known lead, and says when their age is unknown", () => {
@@ -157,4 +169,35 @@ it("tags a task that is late", () => {
   page();
   expect(within(row("sync-tests")).getByText("Overdue")).toBeInTheDocument();
   expect(within(row("sync-tests")).getByText("At work")).toBeInTheDocument();
+});
+
+it("shows each agent on the timeline, with since when it waits", () => {
+  page("timeline");
+  expect(within(row("broker-backoff")).getByLabelText(/Worked 08:30 to 08:49, waiting for you since 08:49/)).toBeInTheDocument();
+  expect(within(row("gtk-search")).getByLabelText(/stuck since 09:04/)).toBeInTheDocument();
+  expect(within(row("broker-backoff")).getByText("Waiting 57m")).toBeInTheDocument();
+  expect(within(row("gtk-search")).getByText("Stuck 42m")).toBeInTheDocument();
+  expect(screen.getByLabelText(/Check the upload retry on Windows. Launch failed at 09:22/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "14 not started" }));
+  expect(setView).toHaveBeenCalledWith("agent", "open");
+});
+
+it("says where the tasks without a time are", () => {
+  page("timeline", "open");
+  fireEvent.click(screen.getByRole("button", { name: "Show them by agent" }));
+  expect(setView).toHaveBeenLastCalledWith("agent");
+});
+
+it("keeps every lane in order, and starts no agent before the one that started it", () => {
+  const all = [...DIRECT_CHATS, ...GROUPS.flatMap((g) => g.chats)];
+  for (const c of all) {
+    const spans = spansOf(c, c.presence === "ended" ? undefined : c.presence);
+    expect(spans.length, c.agent).toBeGreaterThan(0);
+    spans.forEach((s, i) => {
+      expect(s.from, c.agent).toBeGreaterThanOrEqual(s.to);
+      if (i) expect(s.from, c.agent).toBe(spans[i - 1]!.to);
+    });
+    const by = all.find((x) => x.agent === c.spawnedBy);
+    if (by) expect(spansOf(by)[0]!.from, c.agent).toBeGreaterThanOrEqual(spans[0]!.from);
+  }
 });

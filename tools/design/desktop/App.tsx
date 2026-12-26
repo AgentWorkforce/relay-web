@@ -57,8 +57,9 @@ import { NewSessionDialog, type StartFrom } from "./NewSessionDialog";
 import { InboxPage } from "./InboxPage";
 import { ChatsPage } from "./ChatsPage";
 import { startOn, TREES, type Tree } from "./agents";
-import { AgentsPage, type AgentsView } from "./AgentsPage";
-import { AgentsPageV2, type AgentsShow } from "./AgentsPageV2";
+import { AgentsPage } from "./AgentsPage";
+import { RANGES, type LaneRange } from "./AgentsLanes";
+import { AgentsPageV2, type AgentsShow, type AgentsViewV2 } from "./AgentsPageV2";
 import { IconTips } from "./IconTips";
 import { withChatSessions } from "./chats";
 import { workspaceOverview } from "./workspace";
@@ -72,7 +73,7 @@ type Route =
   /** Chats (22.12.): the Slack-style page; chat = the agent whose chat is open */
   | { page: "chats"; chat?: string }
   /** Agents (23.12.): who works on what, and who started whom */
-  | { page: "agents"; by?: AgentsView; show?: AgentsShow; tree?: Tree }
+  | { page: "agents"; by?: AgentsViewV2; range?: LaneRange; show?: AgentsShow; tree?: Tree }
   | { page: "sessions" }
   /** from: the Inbox request it was opened from, so the session offers the way back to it */
   | { page: "session"; id: string; from?: string }
@@ -84,7 +85,7 @@ const routeFrom = (): Route => {
   if (page === "orchestrator") return { page: "orchestrator", chat: q.get("chat") ?? undefined };
   if (page === "inbox") return { page: "inbox", id: q.get("id") ?? undefined };
   if (page === "chats") return { page: "chats", chat: q.get("chat") ?? undefined };
-  if (page === "agents") return { page: "agents", by: q.get("by") === "task" ? "task" : undefined, show: (["needs", "open", "archived"] as const).find((x) => x === q.get("show")), tree: TREES.find((x) => x === q.get("tree")) };
+  if (page === "agents") return { page: "agents", by: (["task", "timeline"] as const).find((x) => x === q.get("by")), range: RANGES.find((x) => x.id === q.get("range"))?.id, show: (["needs", "open", "archived"] as const).find((x) => x === q.get("show")), tree: TREES.find((x) => x === q.get("tree")) };
   if (page === "settings")
     return {
       page: "settings",
@@ -243,6 +244,7 @@ export function DesktopApp() {
     if (route.page === "orchestrator" && route.chat) q.set("chat", route.chat);
     if (route.page === "chats" && route.chat) q.set("chat", route.chat);
     if (route.page === "agents" && route.by) q.set("by", route.by);
+    if (route.page === "agents" && route.by === "timeline" && route.range) q.set("range", route.range);
     if (route.page === "agents" && route.show && agentsV === 2) q.set("show", route.show);
     if (route.page === "agents" && route.tree && agentsV === 2) q.set("tree", route.tree);
     if (route.page === "agents" && agentsV === 1) q.set("agentsv", "1");
@@ -452,14 +454,13 @@ export function DesktopApp() {
   else if (route.page === "agents") {
     const props = {
       sessions,
-      view: route.by ?? "agent",
       // Switching the view just updates the address, like picking a chat
-      setView: (by: AgentsView) => setRoute({ ...route, by: by === "task" ? "task" : undefined }),
+      setView: (by: AgentsViewV2, show = route.show) => setRoute({ ...route, by: by === "agent" ? undefined : by, show }),
       openSession: (id: string) => go({ page: "session", id }),
       openChat: (agent: string) => go({ page: "chats", chat: `a:${agent}` }),
       openInbox: (id: string) => go({ page: "inbox", id }),
     };
-    page = agentsV === 1 ? <AgentsPage {...props} /> : <AgentsPageV2 {...props} show={route.show} setShow={(show) => setRoute({ ...route, show })} startOnTask={setStarting} openPr={(pr) => setToast(`${pr} opens on GitHub`)} tree={route.tree} reload={() => setRoute({ ...route, tree: undefined })} />;
+    page = agentsV === 1 ? <AgentsPage {...props} view={route.by === "task" ? "task" : "agent"} /> : <AgentsPageV2 {...props} view={route.by ?? "agent"} range={route.range} setRange={(range) => setRoute({ ...route, range })} show={route.show} setShow={(show) => setRoute({ ...route, show })} startOnTask={setStarting} openPr={(pr) => setToast(`${pr} opens on GitHub`)} tree={route.tree} reload={() => setRoute({ ...route, tree: undefined })} />;
   }
   // Demo 4: the Connect room opens like a session, from its row in the list
   else if (route.page === "session" && desktopDemo() && route.id === ROOM.id) page = <ConnectRoom openInbox={(id) => go({ page: "inbox", id })} />;

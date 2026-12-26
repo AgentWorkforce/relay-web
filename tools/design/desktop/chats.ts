@@ -358,19 +358,33 @@ const STARTED_WITH: Record<string, string> = {
 export const SAMPLE_NOW = "09:46";
 const clock = (at: string) => Number(at.slice(0, 2)) * 60 + Number(at.slice(3));
 /** How many minutes ago a message was sent */
-const minutesAgo = (x: { day: string; at: string }) => clock(SAMPLE_NOW) - clock(x.at) + (x.day === "Yesterday" ? 24 * 60 : 0);
+export const minutesSince = (x: { day: string; at: string }) => clock(SAMPLE_NOW) - clock(x.at) + (x.day === "Yesterday" ? 24 * 60 : 0);
 /** How many minutes ago an agent last did something: 0 while it works. The one source for every "… ago" about it */
 export function idleMinutes(c: AgentChat): number {
   if (c.presence === "working") return 0;
   const [, n, unit] = c.lastSeen?.match(/^(\d+) (min|h) ago$/) ?? [];
   if (n) return Number(n) * (unit === "h" ? 60 : 1);
   const last = c.messages.at(-1);
-  return last ? Math.max(0, minutesAgo(last)) : 0;
+  return last ? Math.max(0, minutesSince(last)) : 0;
+}
+
+/** When an agent was started, where that isn't its first message: these write only once they have something */
+const STARTED_AT: Record<string, { day: string; at: string }> = {
+  "sync-tests": { day: "Today", at: "09:02" },
+  "flake-runner": { day: "Today", at: "09:24" },
+  "gtk-search": { day: "Today", at: "08:12" },
+  "ci-logs": { day: "Yesterday", at: "16:41" },
+  "deps-nightly": { day: "Today", at: "03:00" },
+};
+/** How many minutes ago an agent was started: the start of its session, and of its lane on the Agents page */
+export function startedMinutes(c: AgentChat): number {
+  const start = STARTED_AT[c.agent];
+  return Math.max(idleMinutes(c), start ? minutesSince(start) : 0, ...c.messages.map(minutesSince));
 }
 
 /** The session's transcript: what you and the agent wrote in Chats, threads included, in time order */
 function turnsOf(c: AgentChat): Turn[] {
-  const order = (x: ChatMessage) => -minutesAgo(x);
+  const order = (x: ChatMessage) => -minutesSince(x);
   const said = c.messages
     .flatMap((x) => [x, ...(x.replies ?? [])])
     .filter((x) => x.from !== "person")
@@ -394,7 +408,7 @@ function sessionOf(c: AgentChat, from: DesktopSession, own: boolean): DesktopSes
   const turns = turnsOf(c);
   const at = (minutes: number) => new Date(Date.parse(fixtureClock) - minutes * 60_000).toISOString();
   const updated = at(idleMinutes(c));
-  const created = at(Math.max(idleMinutes(c), ...c.messages.map(minutesAgo)));
+  const created = at(startedMinutes(c));
   const texts = (role: Turn["role"]) => turns.filter((t) => t.role === role).map((t) => t.text);
   const id = own ? from.id : `chat-${c.agent}`;
   return {
