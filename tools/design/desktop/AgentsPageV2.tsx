@@ -13,7 +13,7 @@ import { PR_LABEL, prOf, prStatus } from "./artifacts";
 import { machineOf, type AgentChat } from "./chats";
 import { AGENTS, treeOf } from "./ChatsPage";
 import { Lane, LaneAxis, LaneGrid, LanePoint, lengthOf, RANGES, type LaneRange } from "./AgentsLanes";
-import { spansOf, type LaneKind } from "./lanes";
+import { spanOf, type LaneKind } from "./lanes";
 import { Select } from "./parts";
 import { fixtureClock } from "../scenarios";
 import { isOpen, REQUESTS, useInbox, wasApproved } from "./inbox";
@@ -247,7 +247,7 @@ export function AgentsPageV2({
   const tasks = (show === "archived" ? away : all).filter((r) => fits(r, show)).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (a.state === "open" ? newest.get(a.key)! - newest.get(b.key)! : 0));
   const none = view === "agent" ? !shown.length : !tasks.length;
 
-  const laneOf = (c: AgentChat, state: State) => spansOf(c, KIND[state]);
+  const laneOf = (c: AgentChat, state: State) => spanOf(c, KIND[state]);
   const cells = (r: Row, opts: { fold?: ReactNode; more?: ReactNode; up?: number } = {}) => {
     const c = r.agent;
     const s = c && sessions.find((x) => x.agentName === c.agent);
@@ -316,7 +316,7 @@ export function AgentsPageV2({
       return (
         <>
           {who}
-          {c ? <Lane spans={laneOf(c, r.state)} task={r.task} range={range} rows={opts.up} width={(width || 1000) - BESIDE_LANES} /> : <LanePoint when={r.ago} task={r.task} label={LABEL[r.state]} range={range} />}
+          {c ? <Lane span={laneOf(c, r.state)} task={r.task} range={range} rows={opts.up} width={(width || 1000) - BESIDE_LANES} /> : <LanePoint when={r.ago} task={r.task} label={LABEL[r.state]} range={range} />}
           {status}
         </>
       );
@@ -469,7 +469,7 @@ export function AgentsPageV2({
   const laned = (rows: Row[]) => ({ rows: rows.filter((r) => r.state !== "open"), tail: null });
   // Tasks alone have no lanes: say so, and where they are
   const timeless = lanes && (show === "open" || show === "archived");
-  const past = lanes ? done.filter((r) => r.agent?.agent === r.key && laneOf(r.agent, "done").some((s) => s.to < lengthOf(range))) : done;
+  const past = lanes ? done.filter((r) => r.agent?.agent === r.key && laneOf(r.agent, "done").to < lengthOf(range)) : done;
   const listedTasks = cut(tasks, "task");
   const doneOpen = !folded.has("done");
   return (

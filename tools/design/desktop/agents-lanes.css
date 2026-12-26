@@ -86,7 +86,7 @@
   background: color-mix(in srgb, var(--ar-ink) 35%, transparent);
 }
 
-/* Work is quiet; only what needs you has a colour, and says what it is */
+/* Work is quiet; only the end of what needs you has a colour */
 .dk-lane__bar {
   position: absolute;
   z-index: 1;
@@ -94,29 +94,30 @@
   overflow: hidden;
   height: var(--bar);
   min-width: 4px;
-  margin-right: 2px; /* parts of a lane stand side by side, each its own */
+  margin-right: 2px; /* clear of the line for now */
   box-sizing: border-box;
   border-radius: var(--dk-radius-sm);
   background: color-mix(in srgb, var(--ar-blue) 20%, var(--lane-bg));
-  font-size: var(--dk-text-xs);
-  line-height: var(--bar);
-  white-space: nowrap;
   pointer-events: none;
-}
-/* Only with words in it: a minute stays as short as it is */
-.dk-lane__bar:not(:empty) {
-  padding-inline: var(--dk-space-2);
 }
 .dk-ag.dk-a2 {
   --lane-bg: var(--dk-ch-bg, var(--aui-surface, #fff));
 }
-.dk-lane__bar[data-kind="waiting"] {
-  background: color-mix(in srgb, var(--v2-amber) 18%, var(--lane-bg));
-  color: color-mix(in srgb, var(--v2-amber) 55%, var(--ar-ink));
+/* It started before the time shown: cut off, not rounded like a start */
+.dk-lane__bar[data-earlier] {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
-.dk-lane__bar[data-kind="stuck"] {
-  background: color-mix(in srgb, var(--status-danger) 18%, var(--lane-bg));
-  color: color-mix(in srgb, var(--status-danger) 55%, var(--ar-ink));
+/* The same width for all: it says how an agent stands, not for how long */
+.dk-lane__bar:is([data-now="waiting"], [data-now="stuck"])::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 4px;
+  background: var(--v2-amber);
+}
+.dk-lane__bar[data-now="stuck"]::after {
+  background: var(--status-danger);
 }
 .dk-lane__point {
   position: absolute;

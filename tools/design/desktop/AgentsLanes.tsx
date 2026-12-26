@@ -1,6 +1,7 @@
-// Timeline: the Agents page along the clock (Florian, 24.12.). One lane per agent, in the tree's order, with what it did
-// up to now. Only three things are drawn: work, waiting for you, and stuck; a pause is a gap. The last two say so and for
-// how long, so nobody has to learn the colours (Florian, 25.12.). Bars and axis follow the idea of affectUI's Agent Swimlane Card, in code of our own.
+// Timeline: the Agents page along the clock (Florian, 24.12.). One lane per agent, in the tree's order: one quiet bar from
+// its start up to now, whose end has a colour when it waits for you or is stuck (Florian, 26.12.). The end is always as
+// wide, since nobody knows for how long; the word is next to it, under Status. The idea is affectUI's Agent Swimlane
+// Card, in code of our own.
 import type { CSSProperties } from "react";
 import { ago as minutesOf, DAY, nowMinutes, spanWords, type Span } from "./lanes";
 import "./agents-lanes.css";
@@ -65,35 +66,22 @@ export function LaneGrid({ range, today }: { range: LaneRange; today: number }) 
 
 /** Roughly how wide a text is at the bars' size, with its padding: it only decides where the text goes */
 const widthOf = (text: string) => text.length * 6.2 + 16;
-const lasting = (minutes: number) => (minutes < 60 ? `${minutes}m` : minutes < 2 * DAY ? `${Math.round(minutes / 60)}h` : `${Math.round(minutes / DAY)}d`);
-const SAYS: Partial<Record<Span["kind"], string>> = { waiting: "Waiting", stuck: "Stuck" };
-
 /** One lane. `rows`: how many rows up its starter is; `width`: the track's, in px */
-export function Lane({ spans, task, range, rows, width }: { spans: Span[]; task: string; range: LaneRange; rows?: number; width: number }) {
+export function Lane({ span, task, range, rows, width }: { span: Span; task: string; range: LaneRange; rows?: number; width: number }) {
   const length = lengthOf(range);
-  const seen = spans.filter((s) => s.to < length);
-  const bars = seen
-    .filter((s) => s.from > s.to && (s.kind === "working" || SAYS[s.kind]))
-    .map((s) => ({ ...s, left: Math.max(0, at(s.from, length)), end: at(s.to, length) }));
+  const seen = span.to < length;
+  const start = at(span.from, length);
+  const left = Math.max(0, start);
+  const end = at(span.to, length);
   const px = (percent: number) => (percent / 100) * width;
-  // The task goes into the longest stretch of work; without room there, before the first bar
-  const work = bars.filter((b) => b.kind === "working").sort((a, b) => b.end - b.left - (a.end - a.left))[0] ?? bars[0];
-  const first = bars[0]?.left ?? 0;
-  const room = work ? px(work.end - work.left) : width;
-  const before = room < widthOf(task) && px(first) > room;
-  const start = spans[0] ? at(spans[0].from, length) : 0;
+  // The task goes into the bar; without room there, before it
+  const room = px(end - left);
+  const before = seen && room < widthOf(task) && px(left) > room;
   return (
-    <span className="dk-lane" role="cell" aria-label={seen.length ? `${task}. ${spanWords(seen, clock, nowMinutes)}` : `${task}. Nothing in this time`}>
+    <span className="dk-lane" role="cell" aria-label={`${task}. ${seen ? spanWords(span, clock, nowMinutes) : "Nothing in this time"}`}>
       {rows !== undefined && start > 0 && <span className="dk-lane__link" style={{ left: pct(start), "--rows": rows } as CSSProperties} />}
-      {bars.map((b) => {
-        const says = SAYS[b.kind] && `${SAYS[b.kind]} ${lasting(b.from - b.to)}`;
-        return (
-          <span key={b.from} className="dk-lane__bar" data-kind={b.kind} style={{ left: pct(b.left), right: pct(100 - b.end) }}>
-            {says && (b !== work || before) && px(b.end - b.left) >= widthOf(says) && says}
-          </span>
-        );
-      })}
-      <span className="dk-lane__text" dir="auto" data-quiet={before || !work ? "" : undefined} data-before={before ? "" : undefined} style={before ? { right: pct(100 - first) } : work ? { left: pct(work.left), right: pct(100 - work.end) } : { left: 0 }}>
+      {seen && <span className="dk-lane__bar" data-now={span.now} data-earlier={start < 0 ? "" : undefined} style={{ left: pct(left), right: pct(100 - end) }} />}
+      <span className="dk-lane__text" dir="auto" data-quiet={before || !seen ? "" : undefined} data-before={before ? "" : undefined} style={before ? { right: pct(100 - left) } : seen ? { left: pct(left), right: pct(100 - end) } : { left: 0 }}>
         {task}
       </span>
     </span>

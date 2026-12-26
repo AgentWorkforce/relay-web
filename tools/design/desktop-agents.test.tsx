@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { archive, startOn, withParents } from "./desktop/agents";
 import { AgentsPageV2, type AgentsShow } from "./desktop/AgentsPageV2";
 import { DIRECT_CHATS, GROUPS, withChatSessions } from "./desktop/chats";
-import { spansOf } from "./desktop/lanes";
+import { spanOf } from "./desktop/lanes";
 import { receive, resetInbox } from "./desktop/inbox";
 import { desktopData } from "./desktop/model";
 
@@ -171,12 +171,12 @@ it("tags a task that is late", () => {
   expect(within(row("sync-tests")).getByText("At work")).toBeInTheDocument();
 });
 
-it("shows each agent on the timeline, with since when it waits", () => {
+it("shows each agent as one bar on the timeline, with how it stands but not since when", () => {
   page("timeline");
-  expect(within(row("broker-backoff")).getByLabelText(/Worked 08:30 to 08:49, waiting for you since 08:49/)).toBeInTheDocument();
-  expect(within(row("gtk-search")).getByLabelText(/stuck since 09:04/)).toBeInTheDocument();
-  expect(within(row("broker-backoff")).getByText("Waiting 57m")).toBeInTheDocument();
-  expect(within(row("gtk-search")).getByText("Stuck 42m")).toBeInTheDocument();
+  expect(within(row("broker-backoff")).getByLabelText(/Started 08:30, waiting for you now/)).toBeInTheDocument();
+  expect(within(row("gtk-search")).getByLabelText(/Started [\d:]+, stuck now/)).toBeInTheDocument();
+  expect(row("broker-backoff").querySelectorAll(".dk-lane__bar")).toHaveLength(1);
+  expect(screen.queryByText(/^(Waiting|Stuck) \d/)).toBeNull();
   expect(screen.getByLabelText(/Check the upload retry on Windows. Launch failed at 09:22/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "14 not started" }));
   expect(setView).toHaveBeenCalledWith("agent", "open");
@@ -188,16 +188,13 @@ it("says where the tasks without a time are", () => {
   expect(setView).toHaveBeenLastCalledWith("agent");
 });
 
-it("keeps every lane in order, and starts no agent before the one that started it", () => {
+it("gives every agent a bar, and starts none before the one that started it", () => {
   const all = [...DIRECT_CHATS, ...GROUPS.flatMap((g) => g.chats)];
   for (const c of all) {
-    const spans = spansOf(c, c.presence === "ended" ? undefined : c.presence);
-    expect(spans.length, c.agent).toBeGreaterThan(0);
-    spans.forEach((s, i) => {
-      expect(s.from, c.agent).toBeGreaterThanOrEqual(s.to);
-      if (i) expect(s.from, c.agent).toBe(spans[i - 1]!.to);
-    });
+    const span = spanOf(c, c.presence === "ended" ? undefined : c.presence);
+    expect(span.from, c.agent).toBeGreaterThanOrEqual(span.to);
+    if (c.presence !== "ended") expect(span.to, c.agent).toBe(0);
     const by = all.find((x) => x.agent === c.spawnedBy);
-    if (by) expect(spansOf(by)[0]!.from, c.agent).toBeGreaterThanOrEqual(spans[0]!.from);
+    if (by) expect(spanOf(by).from, c.agent).toBeGreaterThanOrEqual(span.from);
   }
 });

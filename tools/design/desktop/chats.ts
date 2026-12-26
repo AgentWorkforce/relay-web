@@ -358,7 +358,7 @@ const STARTED_WITH: Record<string, string> = {
 export const SAMPLE_NOW = "09:46";
 const clock = (at: string) => Number(at.slice(0, 2)) * 60 + Number(at.slice(3));
 /** How many minutes ago a message was sent */
-export const minutesSince = (x: { day: string; at: string }) => clock(SAMPLE_NOW) - clock(x.at) + (x.day === "Yesterday" ? 24 * 60 : 0);
+const minutesSince = (x: { day: string; at: string }) => clock(SAMPLE_NOW) - clock(x.at) + (x.day === "Yesterday" ? 24 * 60 : 0);
 /** How many minutes ago an agent last did something: 0 while it works. The one source for every "… ago" about it */
 export function idleMinutes(c: AgentChat): number {
   if (c.presence === "working") return 0;
