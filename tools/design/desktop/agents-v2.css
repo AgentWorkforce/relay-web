@@ -28,6 +28,14 @@
   gap: var(--dk-space-3);
   padding-inline: var(--inset);
 }
+/* The page's views: a switch on one shared ground, as in the web app, so it doesn't read as one more filter */
+.dk-a2 .dk-a2__views > button {
+  min-height: 0;
+  white-space: nowrap;
+}
+.dk-a2 .dk-a2__views > button:hover {
+  color: var(--ar-ink);
+}
 .dk-a2__filters {
   display: flex;
   flex-wrap: wrap;
@@ -52,17 +60,12 @@
 .dk-a2 .dk-a2__filters :is(button:not(.ui-as-icon-btn, [role^="menuitem"])):is(:hover, [data-open]) {
   color: var(--ar-ink);
 }
-.dk-a2 .dk-a2__filters :is([role="radio"][aria-checked="true"], [aria-pressed="true"], .dk-a2__filter[data-on]) {
+.dk-a2 .dk-a2__filters .dk-a2__filter[data-on] {
   background: var(--v2-hover);
   color: var(--ar-ink);
 }
 .dk-a2__filter > b {
   font-weight: inherit;
-}
-.dk-a2__filters > button > span {
-  color: var(--ar-faint);
-  font-size: var(--dk-text-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Every row has the same columns, so each can be read straight down */
@@ -166,7 +169,7 @@
   outline: none;
 }
 .dk-a2 .dk-a2__open:focus-visible::after,
-.dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__msg, .dk-a2__filters button):focus-visible {
+.dk-a2 :is(.dk-a2__fold, .dk-a2__wait, .dk-a2__msg, .dk-a2__filters button, .dk-a2__views button):focus-visible {
   outline: 2px solid var(--ar-blue);
   outline-offset: -2px;
 }
@@ -430,8 +433,7 @@
 .dk-a2 .dk-a2__older {
   grid-template-columns: minmax(0, 1fr);
 }
-.dk-a2__older > span,
-.dk-a2__older > span > span {
+.dk-a2__older > span {
   display: inline-flex;
   align-items: center;
   gap: var(--dk-space-4);
@@ -440,15 +442,43 @@
 .dk-a2[data-view="agent"] .dk-a2__older > span {
   padding-left: 48px;
 }
-.dk-a2__older > span > span {
-  gap: var(--dk-space-2);
+/* "Archived … Undo" floats above the list's bottom edge and takes no room in it */
+.dk-a2__undo {
+  position: sticky;
+  bottom: var(--dk-space-6);
+  z-index: 40;
+  height: 0;
+}
+.dk-a2:has(> .dk-a2__undo) {
+  /* With a short list the bar still sits at the bottom, not on the rows */
+  min-height: calc(min(860px, 100dvh - 72px) - 150px);
+  display: flex;
+  flex-direction: column;
+}
+.dk-a2 > .dk-a2__undo {
+  margin-top: auto;
+  /* Takes back the page's gap, so nothing moves when the bar comes and goes */
+  margin-bottom: calc(-1 * var(--dk-space-4));
+}
+.dk-a2__undo > .dk-ib-undo {
+  bottom: 0;
+  width: max-content;
+}
+.dk-a2__undo > .dk-ib-undo:is(:hover, :focus-within)::after {
+  animation-play-state: paused;
+}
+.dk-a2__undobtns {
+  display: flex;
+  flex: none;
+  gap: var(--dk-space-1);
 }
 
 @container agents (min-width: 781px) and (max-width: 900px) {
   .dk-a2[data-view="task"] .dk-a2__row:not(.dk-a2__older) {
     grid-template-columns: minmax(0, 1.5fr) minmax(130px, 0.8fr) 128px 132px 52px 28px;
   }
-  .dk-a2[data-view="agent"] .dk-a2__row:not(.dk-a2__older) {
+  /* The timeline keeps its own columns, or its bars and the lines behind them drift apart */
+  .dk-a2[data-view="agent"]:not([data-lanes]) .dk-a2__row:not(.dk-a2__older) {
     grid-template-columns: minmax(180px, 1fr) minmax(0, 1.4fr) 128px 132px 52px 28px;
   }
 }
@@ -468,6 +498,7 @@
     --row: 48px;
     --mid: calc(var(--row) / 2);
   }
+  .dk-a2 .dk-a2__views > button,
   .dk-a2 .dk-a2__filters :is(button:not(.ui-as-icon-btn, [role^="menuitem"])) {
     height: 36px;
   }

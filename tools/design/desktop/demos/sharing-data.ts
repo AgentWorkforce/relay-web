@@ -19,6 +19,8 @@ export const SHARE = {
   access: "Read only",
   expiry: "Expires in 7 days",
   expires: "Expires Thu 24 Dec",
+  /** Beside the Share button there is no room for more; the tooltip has the full line */
+  until: "Until 24 Dec",
   copy: "Copy link",
   copied: "Link copied.",
 };
@@ -62,7 +64,13 @@ export const MESSAGES: { from: 0 | 1; text: string }[] = [
   { from: 1, text: "Confirmed on our side. Done from us." },
 ];
 
-/** Message 5: the one moment a person is needed – in the Inbox, the Demo 1 approval pattern */
+/** Not in the spec: what follows when Ana declines */
+export const DECLINED: typeof MESSAGES = [
+  { from: 0, text: "Not now, sorry. We won't replay the events to staging." },
+  { from: 1, text: "Understood. Done from us." },
+];
+
+/** Message 5: the one moment a person is needed – in the Inbox and right in the room, the Demo 1 approval pattern */
 export const ASK: ApprovalRequest = {
   id: "demo-connect-replay",
   kind: "approval",

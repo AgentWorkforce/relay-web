@@ -16,7 +16,7 @@ import { Lane, LaneAxis, LaneGrid, LanePoint, lengthOf, RANGES, type LaneRange }
 import { spanOf, type LaneKind } from "./lanes";
 import { Select } from "./parts";
 import { fixtureClock } from "../scenarios";
-import { isOpen, REQUESTS, useInbox, wasApproved } from "./inbox";
+import { isOpen, REQUESTS, UNDO_MS, useInbox, wasApproved } from "./inbox";
 import type { DesktopSession } from "./model";
 import type { StartFrom } from "./NewSessionDialog";
 import "./agents-v2.css";
@@ -36,9 +36,9 @@ const NO_LEAD = "no-lead";
     Idle come from the agents' presence, not from the tasks. Start agent and Archive have no back end yet */
 const LABEL: Record<State, string> = { waiting: "Waiting for you", stuck: "Stuck", failed: "Launch failed", dropped: "Dropped", working: "At work", starting: "Starting", idle: "Idle", unknown: "Unknown", open: "Not started", done: "Done", archived: "Archived" };
 /** Few on purpose (Florian, 23.12.): who's at work shows in the list, and waiting, stuck, not launched or given up all mean it's your turn */
-/** "Needs you" is a button of its own in the bar; these are what's left, behind "Filter" (Florian, 25.12.: one bar for
-    every view, compact, nothing twice – views left, filters right, as in Linear, Plane and Programa) */
-const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
+/** All behind "Filter", "Needs you" too (Florian, 27.12.). One bar for every view, compact, nothing twice – views left,
+    the filter right, as in Linear, Plane and Programa (25.12.) */
+const FILTERS: { id?: AgentsShow; label: string }[] = [{ label: "All" }, { id: "needs", label: "Needs you" }, { id: "open", label: "Not started" }, { id: "archived", label: "Archived" }];
 const fits = (r: Row, show?: AgentsShow) => !show || (show === "needs" ? ["waiting", "stuck", "failed", "dropped"].includes(r.state) : r.state === show);
 /** By task: what needs you first, then what moves, then what stands still */
 const ORDER: State[] = ["waiting", "stuck", "failed", "dropped", "working", "starting", "idle", "unknown", "open", "done", "archived"];
@@ -122,13 +122,13 @@ function useFocusNext(starting: Record<string, unknown>) {
   const goOn = (kind: "archive" | "restore" | "undo" | "retry", ids: string[]) => {
     const find = (sel: string) => page.current?.querySelector<HTMLElement>(sel);
     if (ids.length > 1 || kind === "undo" || kind === "retry") {
-      next.current = () => (kind === "archive" ? find("[data-undo]") : kind === "undo" ? find(`[data-key="${ids[0]}"] .dk-a2__start`) : null) ?? find('.dk-a2__filters [aria-checked="true"]');
+      next.current = () => (kind === "archive" ? find("[data-undo]") : kind === "undo" ? find(`[data-key="${ids[0]}"] .dk-a2__start`) : null) ?? find('.dk-a2__views [aria-checked="true"]');
       return;
     }
     const same = [...(page.current?.querySelectorAll<HTMLElement>(`[data-do="${kind}"]`) ?? [])].filter((b) => !b.closest("[inert]"));
     const i = same.findIndex((b) => b.closest<HTMLElement>("[data-key]")?.dataset.key === ids[0]);
     const near = [same[i + 1], same[i - 1]];
-    next.current = () => near.find((b) => b?.isConnected) ?? find("[data-undo]") ?? find('.dk-a2__filters [aria-checked="true"]');
+    next.current = () => near.find((b) => b?.isConnected) ?? find("[data-undo]") ?? find('.dk-a2__views [aria-checked="true"]');
   };
   const begin = (id: string) => {
     begun.current = id;
@@ -174,8 +174,8 @@ export function AgentsPageV2({
   const handled = useHandled();
   /** How many of the older tasks are listed too, by lead's name, or "task" */
   const [older, setOlder] = useState<Readonly<Record<string, number>>>({});
-  /** The last tasks archived, for Undo */
-  const [undo, setUndo] = useState<{ at: string; ids: string[] } | null>(null);
+  /** The last tasks archived: the bar at the bottom offers Undo for a few seconds, as in the Inbox */
+  const [undo, setUndo] = useState<string[] | null>(null);
   const { page, goOn, begin } = useFocusNext(handled.starting);
   const [width, setWidth] = useState(0);
   useEffect(() => {
@@ -189,10 +189,10 @@ export function AgentsPageV2({
   // Lanes are the tree by agent with time in place of the other columns
   const lanes = wanted === "timeline" && !narrow;
   const view: AgentsView = wanted === "task" ? "task" : "agent";
-  const put = (at: string, ids: string[]) => {
+  const put = (ids: string[]) => {
     goOn("archive", ids);
     archive(ids);
-    setUndo({ at, ids });
+    setUndo(ids);
   };
   const restore = (ids: string[], kind: "restore" | "undo" = "restore") => {
     goOn(kind, ids);
@@ -346,7 +346,7 @@ export function AgentsPageV2({
         </span>
         <span className="dk-a2__act" role="cell">
           {nobodyOn(r) && (
-            <button type="button" className="dk-a2__msg" data-do="archive" aria-label={`Archive “${r.task}”`} data-tip="Archive" onClick={() => put(view === "task" ? "task" : (r.lead ?? NO_LEAD), [r.key])}>
+            <button type="button" className="dk-a2__msg" data-do="archive" aria-label={`Archive “${r.task}”`} data-tip="Archive" onClick={() => put([r.key])}>
               <Archive size={14} aria-hidden="true" />
             </button>
           )}
@@ -374,35 +374,22 @@ export function AgentsPageV2({
     const rest = old.length - listed;
     const list = (n: number) => setOlder((o) => ({ ...o, [at]: n }));
     const hide = new Set(old.slice(listed));
-    const back = undo?.at === at && (!show || show === "open") ? undo.ids : undefined;
-    const tail = (fold || back) && (
+    const tail = fold && (
       <div key="older" className="dk-a2__row dk-a2__older" role="row">
         <span role="cell">
-          {fold && (
-            <>
-              {/* One button, so the focus stays on it when the last tasks are listed */}
-              <button type="button" onClick={() => list(rest ? listed + STEP : 0)}>
-                {rest ? `Show ${Math.min(rest, STEP)} more` : "Show fewer"}
-              </button>
-              {rest > 0 && listed > 0 && (
-                <button type="button" onClick={() => list(0)}>
-                  Show fewer
-                </button>
-              )}
-              {show !== "archived" && (
-                <button type="button" onClick={() => put(at, old.map((r) => r.key))}>
-                  Archive {listed || rest > STEP ? `the ${num(old.length)} oldest` : "them"}
-                </button>
-              )}
-            </>
+          {/* One button, so the focus stays on it when the last tasks are listed */}
+          <button type="button" onClick={() => list(rest ? listed + STEP : 0)}>
+            {rest ? `Show ${Math.min(rest, STEP)} more` : "Show fewer"}
+          </button>
+          {rest > 0 && listed > 0 && (
+            <button type="button" onClick={() => list(0)}>
+              Show fewer
+            </button>
           )}
-          {back && (
-            <span role="status">
-              {num(back.length)} archived
-              <button type="button" data-undo="" onClick={() => restore(back, "undo")}>
-                Undo
-              </button>
-            </span>
+          {show !== "archived" && (
+            <button type="button" onClick={() => put(old.map((r) => r.key))}>
+              Archive {listed || rest > STEP ? `the ${num(old.length)} oldest` : "them"}
+            </button>
           )}
         </span>
       </div>
@@ -478,7 +465,7 @@ export function AgentsPageV2({
         {css}
       </style>
       <div className="dk-a2__bar">
-        <div className="dk-a2__filters" role="radiogroup" aria-label="View" onKeyDown={pick}>
+        <div className="dk-seg dk-a2__views" role="radiogroup" aria-label="View" onKeyDown={pick}>
           {VIEWS.filter((v) => !narrow || v.id !== "timeline").map((v) => {
             const on = (lanes ? "timeline" : view) === v.id;
             return (
@@ -489,17 +476,13 @@ export function AgentsPageV2({
           })}
         </div>
         <span className="dk-a2__filters dk-a2__right">
-          <button type="button" aria-pressed={show === "needs"} onClick={() => setShow(show === "needs" ? undefined : "needs")}>
-            Needs you
-            {count("needs") > 0 && <span>{num(count("needs"))}</span>}
-          </button>
           <DropdownMenu
             align="end"
             aria-label="Filter"
             menuClassName="dk-ib-filtermenu"
             items={FILTERS.filter((f) => f.id !== "archived" || away.length > 0 || show === "archived").map((f) => ({ label: f.label, shortcut: num(count(f.id)), checked: show === f.id, onSelect: () => setShow(f.id) }))}
             trigger={({ open, triggerProps }) => {
-              const on = show && show !== "needs" ? FILTERS.find((f) => f.id === show) : undefined;
+              const on = show ? FILTERS.find((f) => f.id === show) : undefined;
               return (
                 <button type="button" className="dk-a2__filter" data-open={open || undefined} data-on={on ? "" : undefined} {...triggerProps} aria-label={on ? `Filter: ${on.label}` : "Filter"}>
                   <ListFilter size={14} aria-hidden="true" />
@@ -640,6 +623,25 @@ export function AgentsPageV2({
             </div>
           )}
           {lanes && !none && <LaneGrid range={range} today={TODAY} />}
+        </div>
+      )}
+      {undo && show !== "archived" && (
+        <div className="dk-a2__undo">
+          {/* Goes once its line has run out; the line waits while the pointer or the focus is on the bar */}
+          <div key={undo.join()} className="dk-ib-undo" role="status" style={{ ["--dk-undo" as string]: `${UNDO_MS}ms` }} onAnimationEnd={(e) => e.animationName === "dk-undo-left" && setUndo(null)}>
+            <span className="dk-ib-undo__text">
+              Archived
+              <span className="dk-ib-undo__title">{undo.length > 1 ? `${num(undo.length)} tasks` : unassigned.find((t) => t.id === undo[0])?.title}</span>
+            </span>
+            <span className="dk-a2__undobtns">
+              <button type="button" className="dk-ib-undo__btn" onClick={() => (setUndo(null), setShow("archived"))}>
+                View
+              </button>
+              <button type="button" className="dk-ib-undo__btn" data-undo="" onClick={() => restore(undo, "undo")}>
+                Undo
+              </button>
+            </span>
+          </div>
         </div>
       )}
     </div>

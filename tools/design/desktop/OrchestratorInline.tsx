@@ -235,6 +235,14 @@ export function OrchestratorInline({
   const [draft, setDraft] = useState("");
   const [focus, setFocus] = useState(false);
   const [turn, setTurn] = useState<Turn | null>(null);
+  // While an answer comes in, its lines follow each other; afterwards nothing inside it (Edit, Undo) waits for that
+  const [settled, setSettled] = useState(0);
+  const answered = turn?.answer ? turn.id : 0;
+  useEffect(() => {
+    if (!answered) return;
+    const t = setTimeout(() => setSettled(answered), 1200);
+    return () => clearTimeout(t);
+  }, [answered]);
   const next = useRef(1);
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(pending.current), []);
@@ -247,7 +255,7 @@ export function OrchestratorInline({
     setTurn({ id, question, scope: scopeLabel(scope), answer: null });
     setDraft("");
     clearTimeout(pending.current);
-    pending.current = setTimeout(() => setTurn((t) => (t && t.id === id ? { ...t, answer: a } : t)), 450);
+    pending.current = setTimeout(() => setTurn((t) => (t && t.id === id ? { ...t, answer: a } : t)), 600);
   };
   const run = (a: Action) => {
     if (a.kind === "filter") act.filter(a.query);
@@ -277,52 +285,55 @@ export function OrchestratorInline({
           onBlur={() => setFocus(false)}
           onKeyDown={(e) => e.key === "Escape" && (setDraft(""), e.currentTarget.blur())}
         />
-        <kbd className="dk-inask__key" aria-hidden="true">
-          ⌘J
-        </kbd>
         <button type="submit" className="dk-orch__send" aria-label="Ask" disabled={!draft.trim()}>
           <ArrowUp size={14} />
         </button>
       </form>
 
       {turn && (
-        <section className="dk-inask__card" aria-label="Orchestrator answer" aria-live="polite">
-          <header className="dk-inask__head">
-            <p className="dk-inask__q">
-              <span dir="auto">{turn.question}</span>
-              {/* What it answered about – the list may have changed since (an action filters it) */}
-              {/* On its own line under the question, instead of after a dot */}
-              <span className="dk-inask__about" title={turn.scope}>
-                {turn.scope}
-              </span>
-            </p>
-            <button type="button" className="dk-iconbtn" aria-label="Dismiss answer" title="Dismiss" onClick={() => setTurn(null)}>
-              <X size={14} />
-            </button>
-          </header>
-          {turn.answer ? (
-            <div className="dk-orch__a">
-              {turn.answer.text}
-              <Acts actions={turn.answer.actions} run={run} />
-              <button type="button" className="dk-inask__more" onClick={() =>
-                  turn.answer &&
-                  onContinue(
-                    turn.question,
-                    <div className="dk-orch__a dk-orch__a--carried">
-                      {turn.answer.text}
-                      <Acts actions={turn.answer.actions} run={run} />
-                    </div>,
-                  )
-                }>
-                Continue in Orchestrator <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-          ) : (
-            <p className="dk-orch__thinking" role="status">
-              Looking at {scope.kind === "session" ? "the session" : count}…
-            </p>
-          )}
-        </section>
+        <div className="dk-inask__open dk-inask__open--card">
+          <div>
+            <section className="dk-inask__card" aria-label="Orchestrator answer" aria-live="polite">
+              <header className="dk-inask__head">
+                <p className="dk-inask__q">
+                  <span dir="auto">{turn.question}</span>
+                  {/* What it answered about – the list may have changed since (an action filters it) */}
+                  {/* On its own line under the question, instead of after a dot */}
+                  <span className="dk-inask__about" title={turn.scope}>
+                    {turn.scope}
+                  </span>
+                </p>
+                <button type="button" className="dk-iconbtn" aria-label="Dismiss answer" title="Dismiss" onClick={() => setTurn(null)}>
+                  <X size={14} />
+                </button>
+              </header>
+              {turn.answer ? (
+                <div key={turn.id} className="dk-inask__open" data-arriving={settled !== turn.id || undefined}>
+                  <div className="dk-orch__a">
+                    {turn.answer.text}
+                    <Acts actions={turn.answer.actions} run={run} />
+                    <button type="button" className="dk-inask__more" onClick={() =>
+                        turn.answer &&
+                        onContinue(
+                          turn.question,
+                          <div className="dk-orch__a dk-orch__a--carried">
+                            {turn.answer.text}
+                            <Acts actions={turn.answer.actions} run={run} />
+                          </div>,
+                        )
+                      }>
+                      Continue in Orchestrator <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="dk-orch__thinking" role="status">
+                  Looking at {scope.kind === "session" ? "the session" : count}…
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
       )}
     </div>
   );

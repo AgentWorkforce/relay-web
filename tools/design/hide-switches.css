@@ -1,0 +1,18 @@
+/* ⌥H: the switches of the web and desktop prototypes, away for a clean screen (HideSwitches.tsx) */
+:root[data-switches="off"] :is(.gen-switch, .demo-rail, .review-bar, .o-variants, .dk-demos, .dk-devbar) {
+  display: none !important;
+}
+.hide-switches {
+  white-space: nowrap;
+}
+.hide-switches kbd {
+  margin-left: 2px;
+  color: #5c5c64;
+  font: inherit;
+}
+/* Desktop: without the rail and the bar, the window sits in the middle of the wallpaper */
+@media (min-width: 901px) {
+  :root[data-switches="off"] .dk-desk:has(.dk-demos) {
+    padding: 32px;
+  }
+}

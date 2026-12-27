@@ -13,6 +13,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Bold, Code, Italic, List, Lis
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { GroupMark, GROUPS as ALL_GROUPS } from "../operator2/groups";
 import { PanelResizer } from "../operator2/PanelResizer";
+import { BackToList, useNarrow } from "./OneColumn";
 import { HarnessLogo } from "../operator/WeekPanel";
 import { faceOf } from "../operator2/brands";
 import { ME, type DesktopSession } from "./model";
@@ -152,11 +153,12 @@ export function ChatsPage({
 }: {
   sessions: DesktopSession[];
   selected?: string;
-  select: (key: string) => void;
+  select: (key: string | undefined) => void;
   openInbox: (id: string) => void;
   openSession: (id: string) => void;
 }) {
   const inbox = useInbox();
+  const { box, narrow } = useNarrow();
   const [query, setQuery] = useState("");
   const [searchFocus, setSearchFocus] = useState(false);
   const [folded, setFolded] = useState<Set<string>>(new Set());
@@ -192,7 +194,8 @@ export function ChatsPage({
     } catch {
       // Storage blocked – holds for this visit
     }
-    // Open the new group's first team
+    // Open the new group's first team; in a narrow window you're in the list and stay there
+    if (narrow) return;
     const first = GROUPS.find((t) => t.group === id);
     if (first) select(`g:${first.id}`);
   };
@@ -232,8 +235,8 @@ export function ChatsPage({
   };
   const q = query.trim().toLowerCase();
 
-  // With nothing picked, open this group's first team
-  const fallback = teamsHere[0] ? `g:${teamsHere[0].id}` : agentsHere[0] ? `a:${agentsHere[0].agent}` : undefined;
+  // With nothing picked, open this group's first team. A narrow window shows the list instead
+  const fallback = narrow ? undefined : teamsHere[0] ? `g:${teamsHere[0].id}` : agentsHere[0] ? `a:${agentsHere[0].agent}` : undefined;
   const current = selected || fallback ? pickFrom(selected ?? fallback) : undefined;
   const currentKey = current && keyOf(current);
   const members = !current || current.kind === "person" ? [] : current.kind === "group" ? current.g.chats : [current.c];
@@ -365,6 +368,7 @@ export function ChatsPage({
         title={c.spawnedBy && depth ? `Started by ${c.spawnedBy}` : undefined}
         data-unread={unread ? "" : undefined}
         aria-current={currentKey === `a:${c.agent}` ? "true" : undefined}
+        data-pick={`a:${c.agent}`}
         onClick={() => select(`a:${c.agent}`)}
       >
         {/* Active (working or waiting): a green dot on the logo; ended: no dot. Names keep one colour */}
@@ -387,7 +391,8 @@ export function ChatsPage({
 
   return (
     <Marks.Provider value={marks}>
-    <div className="dk-ib dk-ch" data-under-bar="" data-thread={openThread ? "" : undefined} style={{ "--v2s-w": `${side}px`, "--dk-ch-thread-w": `${threadW}px` } as CSSProperties}>
+    <div className="dk-ib dk-ch" ref={box} data-one={narrow ? (current ? "detail" : "list") : undefined} data-under-bar="" data-thread={openThread ? "" : undefined} style={{ "--v2s-w": `${side}px`, "--dk-ch-thread-w": `${threadW}px` } as CSSProperties}>
+      {narrow && current && <BackToList label="Chats" box={box} id={currentKey} onClick={() => select(undefined)} />}
       <nav className="dk-ib-list dk-ch-side" aria-label="Chats">
         {/* The group you're in, as Slack's workspace name: click to switch */}
         <DropdownMenu
@@ -450,6 +455,7 @@ export function ChatsPage({
                       className="dk-ch-item"
                       data-unread={unread ? "" : undefined}
                       aria-current={currentKey === `g:${g.id}` ? "true" : undefined}
+                      data-pick={`g:${g.id}`}
                       onClick={() => select(`g:${g.id}`)}
                     >
                       <Hash size={15} className="dk-ch-item__icon" aria-hidden="true" />
@@ -476,6 +482,7 @@ export function ChatsPage({
                     type="button"
                     className="dk-ch-item"
                     aria-current={currentKey === `p:${p.name}` ? "true" : undefined}
+                    data-pick={`p:${p.name}`}
                     onClick={() => select(`p:${p.name}`)}
                   >
                     <span className="dk-ch-face">

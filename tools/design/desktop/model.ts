@@ -12,7 +12,7 @@ export type DataMode = "demo" | "worst" | "empty" | "one" | "many";
 export const DATA_MODES: DataMode[] = ["demo", "worst", "empty", "one", "many"];
 export const DATA_MODE: DataMode = (() => {
   const q = typeof location === "undefined" ? null : new URLSearchParams(location.search);
-  // Demo mode has no data switch: ?worst=1 reaches the worst case there (and everywhere)
+  // ?worst=1 is the same as ?data=worst, for links from before
   const d = q?.get("data") ?? (q?.get("worst") === "1" ? "worst" : null);
   return DATA_MODES.includes(d as DataMode) ? (d as DataMode) : "demo";
 })();

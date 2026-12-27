@@ -3,6 +3,8 @@
 
 import { DEMO_WORST } from "./worst";
 
+/** What Ana types, word for word */
+export const SENTENCE = "We still need to tear down the old staging VMs once the new cluster is healthy. Leo can take it.";
 /** Step 1: the sentence the Orchestrator turns into a task, and what it understood from it */
 export const SENTENCE_TASK = {
   match: /tear down|staging vms/i,
@@ -15,8 +17,6 @@ export const SENTENCE_TASK = {
     ? "Bring up the staging cluster on EKS in eu-central-1 with three node groups, the shared VPC and peering to the legacy account"
     : "Bring up the staging cluster on EKS",
   removed: "Removed from AWS migration.",
-  source: "Via Orchestrator",
-  workstream: "AWS migration",
 };
 export const OWNERS = ["Ana Silva", "Bartholomew Fitzgerald-Montgomery", "Leo Brandt", "Julia Kim", "Felix Braun", "Omar Haddad", "Maya Chen"];
 

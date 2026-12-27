@@ -1,12 +1,15 @@
 // The Agents page (v2): pull requests, stuck agents, starting an agent on a task nobody has, and older tasks
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { archive, startOn, withParents } from "./desktop/agents";
+import { archive, startOn, unarchive, withParents } from "./desktop/agents";
 import { AgentsPageV2, type AgentsShow } from "./desktop/AgentsPageV2";
 import { DIRECT_CHATS, GROUPS, withChatSessions } from "./desktop/chats";
 import { spanOf } from "./desktop/lanes";
 import { receive, resetInbox } from "./desktop/inbox";
 import { desktopData } from "./desktop/model";
+
+// These tests are about the sample without the demos' story
+vi.hoisted(() => history.replaceState(null, "", "?demo=0"));
 
 const sessions = withChatSessions(desktopData().sessions);
 const startOnTask = vi.fn();
@@ -42,9 +45,9 @@ it("filters to what needs you, with a launch that failed to try again", () => {
   expect(startOnTask).toHaveBeenCalledWith({ id: "windows", task: "Check the upload retry on Windows", project: "relay-desktop" });
   expect(within(row("broker-backoff")).getByText("Waiting for you")).toBeInTheDocument();
   expect(screen.queryByText("sync-tests")).toBeNull();
-  expect(screen.getByRole("button", { name: /Needs you/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Filter: Needs you" })).toBeInTheDocument();
   // Nothing archived yet, so there's nothing to filter to
-  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Filter: Needs you" }));
   const menu = screen.getByRole("menu", { hidden: true });
   expect(within(menu).getByText("Not started")).toBeInTheDocument();
   expect(within(menu).queryByText("Archived")).toBeNull();
@@ -84,6 +87,18 @@ it.each(["agent", "task"] as const)("lists archived tasks behind the filter by %
   expect(screen.getByText(/Nothing is archived/)).toBeInTheDocument();
 });
 
+it("says what was archived in a bar, with the way to it", () => {
+  const setShow = vi.fn();
+  render(<AgentsPageV2 sessions={sessions} view="agent" setView={setView} setShow={setShow} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} />);
+  fireEvent.click(screen.getByRole("button", { name: "Archive “Measure the cache hit rate on staging”" }));
+  const bar = screen.getByRole("button", { name: "Undo" }).closest<HTMLElement>("[role=status]")!;
+  expect(bar).toHaveTextContent("ArchivedMeasure the cache hit rate on staging");
+  fireEvent.click(within(bar).getByRole("button", { name: "View" }));
+  expect(setShow).toHaveBeenCalledWith("archived");
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  act(() => unarchive(["hit-rate"]));
+});
+
 it("walks the rows with the arrow keys, and folds a lead", () => {
   page();
   const first = screen.getByRole("button", { name: "fix-tests" });
@@ -111,7 +126,7 @@ it("keeps the focus nearby after archiving, undoing and starting an agent", () =
   expect(document.activeElement).toBe(row("Test the asset pages on staging"));
 });
 
-it.each(["agent", "task", "timeline"] as const)("has the same bar by %s: views, what needs you, the filter", (view) => {
+it.each(["agent", "task", "timeline"] as const)("has the same bar by %s: views and the filter", (view) => {
   const setShow = vi.fn();
   render(<AgentsPageV2 sessions={sessions} view={view} setView={setView} setShow={setShow} openSession={vi.fn()} openChat={vi.fn()} openInbox={vi.fn()} startOnTask={startOnTask} openPr={openPr} />);
   const options = within(screen.getByRole("radiogroup", { name: "View" })).getAllByRole("radio");
@@ -120,7 +135,8 @@ it.each(["agent", "task", "timeline"] as const)("has the same bar by %s: views, 
   fireEvent.keyDown(options[0]!, { key: "ArrowRight" });
   expect(document.activeElement).toBe(options[1]);
   expect(setView).toHaveBeenCalledWith("task");
-  fireEvent.click(screen.getByRole("button", { name: /Needs you/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  fireEvent.click(within(screen.getByRole("menu", { hidden: true })).getByText("Needs you"));
   expect(setShow).toHaveBeenCalledWith("needs");
   fireEvent.click(screen.getByRole("button", { name: "Filter" }));
   fireEvent.click(within(screen.getByRole("menu", { hidden: true })).getByText("Not started"));

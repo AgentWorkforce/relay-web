@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronDown, ListFilter, Search, TriangleAlert, X } from "lucide-react";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import { HarnessLogo } from "../operator/WeekPanel";
+import { BackToList, useNarrow } from "./OneColumn";
 import { desktopDemo } from "../demo";
 import type { DesktopSession } from "./model";
 import { DECIDED_EARLIER, decide, type Decision, type InboxRequest, isOpen, REQUESTS, resetInbox, undo, UNDO_MS, useInbox } from "./inbox";
@@ -44,6 +45,7 @@ export function InboxPage({
   openSession: (id: string, from?: string) => void;
 }) {
   const s = useInbox();
+  const { box, narrow } = useNarrow();
   const [filter, setFilter] = useState<Filter>("all");
   // Waiting shows only what needs you; Done is its own view, so the list can be worked down to empty
   const [view, setView] = useState<"waiting" | "done">("waiting");
@@ -78,11 +80,13 @@ export function InboxPage({
       d: { outcome: e.outcome, at: e.at } as Decision,
     })),
   ].filter((x) => (filter === "all" || x.kind === filter) && matches(x));
-  const current = waiting.find((r) => r.id === selected) ?? waiting[0];
+  const current = waiting.find((r) => r.id === selected) ?? (narrow ? undefined : waiting[0]);
   // Demo: the request you have open was decided on another device – it stays, with "Already decided."
   const elsewhere = DEMO && view === "waiting" && selected && s.decisions[selected] ? REQUESTS.find((r) => r.id === selected) : undefined;
   // Done rows open too: the request as it was, with what you decided in place of the buttons
-  const doneCurrent = done.find((x) => x.id === selected) ?? done[0];
+  const doneCurrent = done.find((x) => x.id === selected) ?? (narrow ? undefined : done[0]);
+  // Narrow: the list, or the request you picked. Nothing is open that you can't see, so its keys can't decide it either
+  const open = !!(view === "done" ? doneCurrent : elsewhere || current);
 
   // After a decision the next one in the list takes its place
   function act(r: InboxRequest, outcome: "approved" | "denied" | "answered", answer?: string) {
@@ -125,7 +129,8 @@ export function InboxPage({
 
   return (
     // data-under-bar: the shell's own switch to drop the room it keeps for the title bar, which the Inbox hides
-    <div className="dk-ib" data-under-bar="">
+    <div className="dk-ib" ref={box} data-under-bar="" data-one={narrow ? (open ? "detail" : "list") : undefined}>
+      {narrow && open && <BackToList label="Inbox" box={box} id={selected} onClick={() => select(undefined)} />}
       <div className="dk-ib-list">
         {/* One button picks what the list shows; it names the current choice and its count */}
         {/* Search on the left; the filter on the right picks Waiting or Done and the kind */}
@@ -201,7 +206,7 @@ export function InboxPage({
               done.map((x) => {
                 const sess = bySession.get(x.agent);
                 return (
-                  <button key={x.id} type="button" className="dk-ib-row" aria-current={x === doneCurrent ? "true" : undefined} onClick={() => select(x.id)}>
+                  <button key={x.id} type="button" className="dk-ib-row" data-pick={x.id} aria-current={x === doneCurrent ? "true" : undefined} onClick={() => select(x.id)}>
                     <span className="dk-ib-row__top">
                       {sess && <HarnessLogo source={sess.harness} />}
                       <span className="dk-ib-row__agent">{x.agent}</span>
@@ -289,7 +294,7 @@ function When({ r }: { r: InboxRequest }) {
 
 function WaitingRow({ r, sess, current, select }: { r: InboxRequest; sess?: DesktopSession; current: boolean; select: (id: string) => void }) {
   return (
-    <button type="button" className="dk-ib-row" aria-current={current ? "true" : undefined} data-id={DEMO ? r.id : undefined} onClick={() => select(r.id)}>
+    <button type="button" className="dk-ib-row" data-pick={r.id} aria-current={current ? "true" : undefined} data-id={DEMO ? r.id : undefined} onClick={() => select(r.id)}>
       <span className="dk-ib-row__top">
         {sess && <HarnessLogo source={sess.harness} />}
         <span className="dk-ib-row__agent">{r.agent}</span>

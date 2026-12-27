@@ -1,5 +1,6 @@
 // Demo 3, beat 5: the picker inside the Orchestrator's task card – Agent, Model, Runs on, the same fields as the
 // web's "Assign agent", set to Claude Code, Claude Sonnet, This Mac. No heading: the card names the task.
+// All three share the card's one "Agent" row, so the card keeps its rows when it opens for editing.
 import { useState } from "react";
 import { HarnessLogo } from "../../operator/WeekPanel";
 import { MACHINES } from "../model";
@@ -16,27 +17,18 @@ export function usePick() {
   const [model, setModel] = useState<string>("Claude Sonnet");
   const [machine, setMachine] = useState<string>(here.id);
   const choice: Choice = { agent, model, machine };
-  const rows = (
+  const fields = (
     <>
-      <dt>Agent</dt>
-      <dd>
-        <Select label="Agent" align="start" value={agent} options={[...AGENTS]} icon={(a) => <HarnessLogo source={a === "Claude Code" ? "claude" : a.toLowerCase()} />} onChange={(a) => (setAgent(a), !MODELS_FOR[a].includes(model) && setModel(MODELS_FOR[a][0]))} />
-      </dd>
-      <dt>Model</dt>
-      <dd>
-        <Select label="Model" align="start" value={model} options={[...MODELS_FOR[agent]]} onChange={setModel} />
-      </dd>
-      <dt>Runs on</dt>
-      <dd>
-        <Select
-          label="Runs on"
-          align="start"
-          value={machine}
-          options={MACHINES.map((m) => ({ value: m.id, label: m.here ? `This Mac (${m.name})` : m.name }))}
-          onChange={setMachine}
-        />
-      </dd>
+      <Select label="Agent" align="start" value={agent} options={[...AGENTS]} icon={(a) => <HarnessLogo source={a === "Claude Code" ? "claude" : a.toLowerCase()} />} onChange={(a) => (setAgent(a), !MODELS_FOR[a].includes(model) && setModel(MODELS_FOR[a][0]))} />
+      <Select label="Model" align="start" value={model} options={[...MODELS_FOR[agent]]} onChange={setModel} />
+      <Select
+        label="Runs on"
+        align="start"
+        value={machine}
+        options={MACHINES.map((m) => ({ value: m.id, label: m.here ? `This Mac (${m.name})` : m.name }))}
+        onChange={setMachine}
+      />
     </>
   );
-  return { choice, rows };
+  return { choice, fields };
 }

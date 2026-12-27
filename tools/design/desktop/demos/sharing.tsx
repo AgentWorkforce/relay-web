@@ -1,16 +1,17 @@
 // Demo 4 on the desktop, beats 1–3 (design-notes/demos/demo-4-sharing.md): Ana shares infra-staging with a
 // link, Acme's agent pulls it in, and the two agents talk in a Connect room she only watches. The one
-// question (message 5) waits in the Inbox; it is decided on the phone (beat 4) and the room finishes.
-// State lives outside React so the session, the list, the room and the dev bar all see the same thing.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+// question (message 5) waits in the Inbox and in the room itself; decided in either place, or on the phone
+// (beat 4), the room finishes.
+// State lives outside React so the session, the list, the room and the demo rail all see the same thing.
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeftRight, Check, Clock3, Eye, Globe, Link2, X } from "lucide-react";
 import { faceOf } from "../../operator2/brands";
-import { DemoGroup } from "./DemoGroup";
 import { HarnessLogo } from "../../operator/WeekPanel";
 import { receive, restartDemo, useInbox } from "../inbox";
+import { outcomeOf, RequestCard, RequestSent } from "../SessionRequest";
 import { DECIDED_ON_PHONE, DEMO_REQUESTS } from "./approvals-data";
-import { ASK, DECIDED, LABEL, MESSAGES, names, PULLED, ROOM, SEND, SHARE, SIDES, TEAMMATES } from "./sharing-data";
+import { ASK, DECIDED, DECLINED, LABEL, MESSAGES, names, PULLED, ROOM, SEND, SHARE, SIDES, TEAMMATES } from "./sharing-data";
 
 // ---------- State ----------
 type State = {
@@ -51,10 +52,18 @@ export const sharing = {
     restartDemo(DEMO_REQUESTS);
     receive(DECIDED_ON_PHONE);
   },
+  /** The demo rail: to this step from any state, with what comes before it done */
+  to(step: "pulled" | "room" | "decided") {
+    const sent = state.sent;
+    sharing.reset();
+    set({ sent, shared: true, pulled: true, room: step !== "pulled" });
+    if (step !== "decided") return;
+    receive({}, [ASK]);
+    set({ shown: 4, asked: true });
+    receive({ [ASK.id]: DECIDED });
+  },
   share: () => set({ shared: true }),
   send: (people: string[]) => set({ sent: [...state.sent, ...people.filter((p) => !state.sent.includes(p))] }),
-  pullIn: () => set({ pulled: true }),
-  showRoom: () => set({ room: true }),
   /** Ana opens the room: messages 1–4 come in live, then the question goes to her Inbox */
   open() {
     if (state.shown > 0 || !state.room) return;
@@ -63,10 +72,6 @@ export const sharing = {
       receive({}, [ASK]);
       set({ asked: true });
     });
-  },
-  /** Beat 4: decided on the phone */
-  decideOnPhone() {
-    receive({ [ASK.id]: DECIDED });
   },
   /** Once the question is decided (anywhere), messages 6–7 follow and the room is done */
   afterDecision() {
@@ -81,7 +86,7 @@ export const sharing = {
 // ---------- Labels: Shared and Connect, one icon each, neutral ----------
 export function ShareLabel({ kind }: { kind: "shared" | "connect" }) {
   return (
-    <span className="dk-xlabel">
+    <span className="dk-xlabel" data-kind={kind}>
       {kind === "shared" ? <Link2 size={12} aria-hidden="true" /> : <ArrowLeftRight size={12} aria-hidden="true" />}
       {LABEL[kind]}
     </span>
@@ -111,8 +116,9 @@ export function ShareButton({ notify }: { notify: (text: string) => void }) {
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    // The sheet renders once its place is known: the people field takes the focus then
-    sheet.current?.querySelector<HTMLInputElement>(".dk-sendto__input")?.focus();
+    // The sheet renders once its place is known. It takes the focus itself (for Escape and Tab), not the people
+    // field: nobody has chosen between people and link yet (Florian, 27.12.)
+    sheet.current?.focus();
     const away = (e: MouseEvent) => {
       if (!sheet.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -128,14 +134,12 @@ export function ShareButton({ notify }: { notify: (text: string) => void }) {
       <button
         ref={btn}
         type="button"
-        className="dk-tool dk-tool--icon dk-share__btn"
-        aria-label="Share"
-        title="Share"
+        className="dk-tool dk-share__btn"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <Link2 size={16} aria-hidden="true" />
+        <Link2 size={14} aria-hidden="true" /> Share
       </button>
       {open &&
         at &&
@@ -145,6 +149,7 @@ export function ShareButton({ notify }: { notify: (text: string) => void }) {
             className="dk-share__sheet"
             style={at}
             role="dialog"
+            tabIndex={-1}
             aria-label="Share this session"
             onKeyDown={(e) => {
               if (e.key === "Escape" && !e.defaultPrevented) (e.stopPropagation(), close());
@@ -204,7 +209,7 @@ function SendToTeammates() {
   const [moved, setMoved] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
-  const options = TEAMMATES.filter((p) => !chosen.includes(p) && !sent.includes(p) && (!q || p.toLowerCase().includes(q))).slice(0, 5);
+  const options = TEAMMATES.filter((p) => !chosen.includes(p) && !sent.includes(p) && (!q || p.toLowerCase().includes(q)));
   const showList = listOpen && options.length > 0;
   const at = Math.min(active, options.length - 1);
   const pick = (p: string) => {
@@ -225,8 +230,16 @@ function SendToTeammates() {
     <section className="dk-share__part" aria-label={SEND.section}>
       <h4 className="dk-share__label">{SEND.section}</h4>
       <div className="dk-sendto">
-        {/* Click anywhere in the field to type; chips sit in front of the text */}
-        <div className="dk-sendto__field" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
+        {/* Click anywhere in the field: the teammates open to pick from, or type to narrow them; chips sit in front of the text */}
+        <div
+          className="dk-sendto__field"
+          onMouseDown={(e) => {
+            if ((e.target as Element).closest("button")) return;
+            if (e.target !== input.current) e.preventDefault();
+            input.current?.focus();
+            setListOpen(true);
+          }}
+        >
           {chosen.map((p) => (
             <span key={p} className="dk-sendto__chip" title={p}>
               <img src={faceOf(p)} alt="" />
@@ -247,7 +260,7 @@ function SendToTeammates() {
             placeholder={chosen.length ? "" : SEND.search}
             value={query}
             onChange={(e) => (setQuery(e.target.value), setActive(0), setMoved(false), setListOpen(true))}
-            /* Opening the sheet focuses this field: the list waits for typing or ↓, so Link stays in view */
+            // A click opens the list at once; with the keyboard, typing or ↓ does
             onBlur={() => setListOpen(false)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -306,7 +319,7 @@ function SendToTeammates() {
 }
 
 /** In the session details, under Sharing: one row, built the same before and after – the value on the left
- *  ("Off", then "Expires Thu 24 Dec"), Share on the right where the switches sit above. No Shared label here:
+ *  ("Off", then "Until 24 Dec"), Share on the right where the switches sit above. No Shared label here:
  *  the session carries it in its header and its row (Florian, 20.12.) */
 export function SharedRow({ notify }: { notify: (text: string) => void }) {
   const s = useSharing();
@@ -315,7 +328,7 @@ export function SharedRow({ notify }: { notify: (text: string) => void }) {
       <dt>Link</dt>
       <dd className="dk-props__ctl dk-share__row" title={s.shared ? `${SHARE.link}, ${SHARE.expires}` : undefined}>
         <span className="dk-share__value">
-          <span className="dk-faint dk-line">{s.shared ? SHARE.expires : "Off"}</span>
+          <span className="dk-faint dk-line">{s.shared ? SHARE.until : "Off"}</span>
         </span>
         <ShareButton notify={notify} />
       </dd>
@@ -396,27 +409,27 @@ export function RoomRow({ cols, open }: { cols: number; open: () => void }) {
   );
 }
 
-/** In the title bar: the room's name, its label and when it ends */
-/** Demo 4: the shared session's title in the header carries Shared (like its row in the list) */
-export function SharedCrumb({ children }: { children: ReactNode }) {
+/** Demo 4: a shared session says so at the right end of the title bar (and on its row in the list) */
+export function SharedMark() {
   const s = useSharing();
-  if (!s.shared && !s.sent.length) return <>{children}</>;
-  return (
-    <span className="dk-roomcrumb">
-      {children}
-      <ShareLabel kind="shared" />
-    </span>
-  );
+  return s.shared || s.sent.length ? <ShareLabel kind="shared" /> : null;
 }
 
+/** In the title bar: the room's name; its label sits where a shared session has Shared, with when it ends */
 export function RoomCrumb() {
   return (
     <span className="dk-roomcrumb">
       <span className="dk-line" title={ROOM.title}>
         {ROOM.title}
       </span>
-      <ShareLabel kind="connect" />
+    </span>
+  );
+}
+export function ConnectMark() {
+  return (
+    <span className="dk-roommark">
       <span className="dk-faint">{ROOM.expires}</span>
+      <ShareLabel kind="connect" />
     </span>
   );
 }
@@ -433,23 +446,20 @@ export function ConnectRoom({ openInbox }: { openInbox: (id: string) => void }) 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [s.shown, s.asked, s.done]);
+  const decided = inbox.decisions[ASK.id];
+  const sending = inbox.sending[ASK.id];
+  const rest = decided?.outcome === "denied" ? DECLINED : MESSAGES.slice(4);
   const before = MESSAGES.slice(0, Math.min(s.shown, 4));
-  const after = s.shown > 4 ? MESSAGES.slice(4, s.shown) : [];
-  const decided = inbox.decisions[ASK.id] ?? inbox.sending[ASK.id];
+  const after = s.shown > 4 ? rest.slice(0, s.shown - 4) : [];
   // Who writes next, while the room is live
-  const next = !s.done && (s.shown < 4 ? MESSAGES[s.shown] : s.decided && s.shown < 6 ? MESSAGES[s.shown] : undefined);
-  const msg = (m: (typeof MESSAGES)[number], i: number, list: typeof MESSAGES) => {
-    const side = SIDES[m.from];
-    const first = list[i - 1]?.from !== m.from;
-    return (
-      <li key={`${m.from}-${m.text}`} className="v2c-msg v2c-msg--agent">
-        {first && <Who side={side} />}
-        <div className="v2c-text">
-          <p>{m.text}</p>
-        </div>
-      </li>
-    );
-  };
+  const next = !s.done && (s.shown < 4 ? MESSAGES[s.shown] : s.decided && s.shown < 6 ? rest[s.shown - 4] : undefined);
+  // Two sides, like any messenger: your agent on the right, theirs on the left
+  const msg = (m: (typeof MESSAGES)[number]) => (
+    <li key={`${m.from}-${m.text}`} className="dk-room__msg" data-side={m.from === 0 ? "ours" : "theirs"}>
+      <Who side={SIDES[m.from]} ours={m.from === 0} />
+      <p className="dk-room__bubble">{m.text}</p>
+    </li>
+  );
   return (
     <div className="dk-session dk-room" style={{ "--v2s-w": "300px" } as React.CSSProperties}>
       <aside className="dk-details" aria-label="Room details">
@@ -489,27 +499,24 @@ export function ConnectRoom({ openInbox }: { openInbox: (id: string) => void }) 
       <div className="dk-session__chat">
         <article className="v2c" aria-label={ROOM.title}>
           <ol className="v2c-thread" aria-live="polite">
-            {before.map((m, i) => msg(m, i, before))}
-            {/* Message 5: the one question, to Ana – decided in the Inbox (or on her phone) */}
+            {before.map(msg)}
+            {/* Message 5: the one question, to Ana – decided right here, in the Inbox or on her phone */}
             {s.asked && (
-              <li className="v2c-msg v2c-msg--agent">
-                <Who side={SIDES[0]} to={SIDES[0].person} />
-                <div className="dk-room__ask">
-                  <p>{ASK.title}</p>
-                  {decided ? (
-                    <span className="dk-room__decided">
-                      <Check size={14} aria-hidden="true" /> Decided by {ASK.decidedBy}
-                    </span>
-                  ) : (
-                    <button type="button" className="dk-link" onClick={() => openInbox(ASK.id)}>
-                      Open in Inbox
-                    </button>
-                  )}
-                </div>
+              <li className="dk-room__ask">
+                {decided ? (
+                  <p className="dk-room__decided">
+                    {decided.outcome === "denied" ? <X size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+                    {outcomeOf(ASK, decided)} by {ASK.decidedBy}
+                  </p>
+                ) : sending ? (
+                  <RequestSent r={ASK} d={sending} />
+                ) : (
+                  <RequestCard r={ASK} openInbox={openInbox} />
+                )}
               </li>
             )}
-            {after.map((m, i) => msg(m, i, after))}
-            {next && <li className="v2c-working">{SIDES[next.from].agent} is working…</li>}
+            {after.map(msg)}
+            {next && <li className="v2c-working dk-room__next" data-side={next.from === 0 ? "ours" : "theirs"}>{SIDES[next.from].agent} is working…</li>}
             {s.done && (
               <li className="dk-room__done" role="status">
                 {ROOM.done}
@@ -523,54 +530,29 @@ export function ConnectRoom({ openInbox }: { openInbox: (id: string) => void }) 
   );
 }
 
-function Who({ side, to }: { side: (typeof SIDES)[number]; to?: string }) {
+/** Agent and company; the people behind them stand under "In the room" */
+function Who({ side, ours }: { side: (typeof SIDES)[number]; ours: boolean }) {
   return (
-    <span className="v2c-msg__who dk-room__who">
+    <span className="dk-room__who">
       <HarnessLogo source={side.harness} />
       <span className="dk-room__name">{side.agent}</span>
-      <span className="dk-faint">{to ? `asks ${to}` : `${side.person}, ${side.company}`}</span>
+      <span className="dk-faint">{ours ? "Your agent" : side.company}</span>
     </span>
   );
 }
 
 // ---------- The dev bar: Demo 4's beats ----------
-export function SharingDemo({ openSession, openList }: { openSession: () => void; openList: () => void }) {
+export function useSharingDemo({ openSession, openList, openRoom }: { openSession: () => void; openList: () => void; openRoom: () => void }) {
   const s = useSharing();
   const inbox = useInbox();
   // The question decided anywhere (the phone in the script, or the Inbox here): the room carries on
   useEffect(() => {
     if (s.asked && inbox.decisions[ASK.id]) sharing.afterDecision();
   }, [s.asked, inbox.decisions]);
-  return (
-    <DemoGroup name="Demo 4" title="Working with people outside">
-      <button
-        type="button"
-        onClick={() => {
-          sharing.reset();
-          openSession();
-        }}
-        title="Ana in infra-staging; she shares it from the details"
-      >
-        Start
-      </button>
-      <button type="button" aria-pressed={s.pulled} disabled={!s.shared || s.pulled} onClick={sharing.pullIn} title="Beat 2: Acme's agent pulls the session in">
-        2 Pulled in
-      </button>
-      <button
-        type="button"
-        aria-pressed={s.room}
-        disabled={!s.pulled || s.room}
-        onClick={() => {
-          sharing.showRoom();
-          openList();
-        }}
-        title="Beat 3: the Connect room appears"
-      >
-        3 Connect
-      </button>
-      <button type="button" aria-pressed={s.decided} disabled={!s.asked || s.decided} onClick={sharing.decideOnPhone} title="Beat 4: Ana approves on her phone">
-        4 Decided on phone
-      </button>
-    </DemoGroup>
-  );
+  const play = (step: "start" | "pulled" | "room" | "decided") => {
+    if (step === "start") sharing.reset();
+    else sharing.to(step);
+    (step === "room" ? openList : step === "decided" ? openRoom : openSession)();
+  };
+  return { play };
 }

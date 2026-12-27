@@ -4,30 +4,8 @@
 // behind isDemo(), so a demo is easy to drop or to move into the current prototype later.
 //
 // Web: Demo is the fourth button of the round switch (?gen=demo, see operator/GenSwitch.tsx).
-// Desktop: the "Current | Demo" switch in the bar at the bottom (?demo=1|0, remembered).
+// Desktop: always on since 27.12. (Florian); the demos' steps are in the rail left of the window
+// (desktop/demos/DemoRail.tsx). ?demo=0 in a link still shows the prototype without them.
 
-const DESKTOP_KEY = "agent-relay.workbench.desktop-demo";
-
-/** Desktop only: ?demo=1|0 in a link decides and is remembered; otherwise the last choice, Current by default */
-export function desktopDemo(): boolean {
-  const fromUrl = new URLSearchParams(location.search).get("demo");
-  if (fromUrl === "1" || fromUrl === "0") {
-    try {
-      localStorage.setItem(DESKTOP_KEY, fromUrl);
-    } catch {
-      // Storage blocked – the link still decides for this visit
-    }
-    return fromUrl === "1";
-  }
-  try {
-    return localStorage.getItem(DESKTOP_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function setDesktopDemo(on: boolean) {
-  const q = new URLSearchParams(location.search);
-  q.set("demo", on ? "1" : "0");
-  location.search = q.toString();
-}
+/** Desktop only: on, unless the link says ?demo=0 (the address keeps it) */
+export const desktopDemo = () => typeof location === "undefined" || new URLSearchParams(location.search).get("demo") !== "0";

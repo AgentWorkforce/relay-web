@@ -1,9 +1,9 @@
-// One demo in the dev bar: just its name and a small arrow; the arrow slides its steps out to the right
-// and back in. Closed by default; several can be open; which ones are open survives a reload.
+// One group in the bar at the bottom: its name and a small arrow; the arrow slides its choices out to the right
+// and back in. Closed by default; whether it's open survives a reload.
 import { useId, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 
-const KEY = "agent-relay.workbench.desktop-demo-open";
+const KEY = "agent-relay.workbench.desktop-bar-open";
 
 function readOpen(): string[] {
   try {
@@ -14,7 +14,7 @@ function readOpen(): string[] {
   }
 }
 
-export function DemoGroup({ name, title, children }: { name: string; title: string; children: ReactNode }) {
+export function BarGroup({ name, title, children }: { name: string; title: string; children: ReactNode }) {
   const [open, setOpen] = useState(() => readOpen().includes(name));
   const steps = useId();
   const toggle = () => {

@@ -7,6 +7,7 @@ import { transcriptOf } from "./operator2/transcripts";
 import { agoOf, DONE_TASKS, openTasks, taskOf } from "./desktop/agents";
 import { ARTIFACTS } from "./desktop/artifacts";
 import { DIRECT_CHATS, GROUPS, SAMPLE_NOW, withChatSessions } from "./desktop/chats";
+import { DEMO_REQUESTS } from "./desktop/demos/approvals-data";
 import { DECIDED_EARLIER, REQUESTS } from "./desktop/inbox";
 import { desktopData, ME, TASK_NAMES } from "./desktop/model";
 import { workspaceOverview } from "./desktop/workspace";
@@ -48,7 +49,8 @@ describe("desktop data", () => {
 
   it("names a request's agent, time and branch as Chats does", () => {
     for (const r of [...REQUESTS, ...DECIDED_EARLIER.map((d) => d.request)]) expect(agents.map((c) => c.agent), r.id).toContain(r.agent);
-    for (const r of REQUESTS) {
+    // The demos' requests keep the times of their script (the same on the phone), so only the sample's are checked
+    for (const r of REQUESTS.filter((x) => !DEMO_REQUESTS.includes(x))) {
       const c = agents.find((x) => x.agent === r.agent)!;
       expect(r.ago, r.id).toBe(sinceNow(r.askedAt) < 1 ? "now" : sinceNow(r.askedAt) < 60 ? `${sinceNow(r.askedAt)}m` : `${Math.round(sinceNow(r.askedAt) / 60)}h`);
       if (r.kind === "approval") expect(r.expiresInMin, r.id).toBe(-sinceNow(r.expiresAt));

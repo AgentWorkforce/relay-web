@@ -6,6 +6,7 @@
 // Teams hold people and agents in one conversation (a Relaycast channel; Khaliq, 22.12.: easy to back).
 import type { Turn } from "../operator2/transcripts";
 import { desktopDemo } from "../demo";
+import { DEMO_AGENT, DEMO_SESSION_TITLE, DEMO_TASK } from "./demos/approvals-data";
 import { fixtureClock } from "../scenarios";
 import { ARTIFACTS } from "./artifacts";
 import { DATA_MODE, machineName, ME, MODELS, TASK_NAMES, type DesktopSession, type MachineId, type Status } from "./model";
@@ -262,6 +263,34 @@ const DEMO: WorkGroup[] = [
   },
 ];
 
+/** The demos' own work: infra-staging, whose requests wait in the Inbox (design-notes/demos/) */
+const DEMO_WORK: WorkGroup[] = desktopDemo()
+  ? [
+      {
+        id: DEMO_TASK.id,
+        group: "platform",
+        name: DEMO_TASK.name,
+        people: [ME, "Felix Braun"],
+        chats: [
+          {
+            agent: DEMO_AGENT,
+            harness: "claude",
+            role: "owner",
+            presence: "idle",
+            repo: "relay-cloud",
+            branch: "feat/staging-eks",
+            lastSeen: "2 min ago",
+            unread: 0,
+            messages: [
+              m("is1", "me", "Today", "06:05", "Bring up the staging cluster on EKS in the staging account. Production stays as it is."),
+              m("is2", "agent", "Today", "09:44", "I wrote the cluster in modules/eks and ran terraform plan against the staging account. Nothing touches production. Next I need your approval to apply the plan."),
+            ],
+          },
+        ],
+      },
+    ]
+  : [];
+
 /** Agents you talk to outside any work group */
 const DIRECT: AgentChat[] = [
   {
@@ -316,7 +345,7 @@ const WORST: WorkGroup[] = [
   ...DEMO.slice(1).map((g) => ({ ...g, chats: g.chats.map((c) => (c.stuck ? { ...c, stuck: "error: linking with cc failed: exit status 1 – could not find system library 'webkit2gtk-4.1' required by the 'webkit2gtk-sys' crate" } : c)) })),
 ];
 
-export const GROUPS: WorkGroup[] = DATA_MODE === "empty" ? [] : DATA_MODE === "worst" ? WORST : DATA_MODE === "one" ? [DEMO.find((g) => g.id === "edge-cache")!] : DEMO;
+export const GROUPS: WorkGroup[] = DATA_MODE === "empty" ? [] : DATA_MODE === "one" ? [DEMO_WORK[0] ?? DEMO.find((g) => g.id === "edge-cache")!] : [...DEMO_WORK, ...(DATA_MODE === "worst" ? WORST : DEMO)];
 export const DIRECT_CHATS: AgentChat[] = DATA_MODE === "empty" || DATA_MODE === "one" ? [] : DIRECT;
 
 /** Who of your teammates is active right now: on Agent Relay in the last few minutes, as Slack's green dot */
@@ -324,6 +353,7 @@ export const ACTIVE_PEOPLE = new Set(["Sara Kim", "Leo Martin", "Jonas Weber"]);
 
 /** What each agent works on, in words: its session's title everywhere (Sessions, Agents, Inbox, Orchestrator) */
 export const SESSION_TITLES: Record<string, string> = {
+  [DEMO_AGENT]: DEMO_SESSION_TITLE,
   "fix-tests": "Fix flaky upload tests",
   "broker-backoff": "Broker reconnect backoff",
   "sync-tests": "Replace the sleeps in the sync tests",

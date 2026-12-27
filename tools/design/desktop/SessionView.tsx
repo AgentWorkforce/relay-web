@@ -397,7 +397,7 @@ export function SessionView({
             ))}
           </ol>
         )}
-        <div ref={end} />
+        <div ref={end} className="dk-session__end" />
         {(headless || !mine) && s.messages && (
           <Composer
             placeholder={`Message @${s.agentName}`}
@@ -454,7 +454,7 @@ export function SessionView({
   );
 }
 
-/** The session's title in the header – click to rename, or go back to the generated one */
+/** The session's title in the header – click to rename; left empty, it takes the generated one (shown as the placeholder) */
 export function TitleEditor({ s, update }: { s: DesktopSession; update: (ids: string[], patch: Partial<DesktopSession>) => void }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(s.title);
@@ -468,7 +468,7 @@ export function TitleEditor({ s, update }: { s: DesktopSession; update: (ids: st
       </button>
     );
   const done = () => {
-    if (draft.trim()) update([s.id], { title: draft.trim() });
+    update([s.id], { title: draft.trim() || s.item.title });
     setEditing(false);
   };
   return (
@@ -479,10 +479,7 @@ export function TitleEditor({ s, update }: { s: DesktopSession; update: (ids: st
         done();
       }}
     >
-      <input autoFocus dir="auto" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(false)} aria-label="Session title" />
-      <button type="button" className="dk-link" onClick={() => (update([s.id], { title: s.item.title }), setEditing(false))}>
-        Use generated title
-      </button>
+      <input autoFocus dir="auto" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(false)} placeholder={s.item.title} aria-label="Session title" />
       <button type="submit" className="dk-iconbtn" aria-label="Done">
         <Check size={14} />
       </button>

@@ -151,7 +151,8 @@ const SAMPLE_REQUESTS: InboxRequest[] = [
   },
 ];
 // The data switch (Empty, One) applies to the Inbox too: nothing waiting, or a single request
-export const REQUESTS: InboxRequest[] = desktopDemo() ? [...DEMO_REQUESTS] : DATA_MODE === "empty" ? [] : DATA_MODE === "one" ? SAMPLE_REQUESTS.slice(0, 1) : SAMPLE_REQUESTS;
+const ALL_REQUESTS = desktopDemo() ? DEMO_REQUESTS : SAMPLE_REQUESTS;
+export const REQUESTS: InboxRequest[] = DATA_MODE === "empty" ? [] : DATA_MODE === "one" ? ALL_REQUESTS.slice(0, 1) : [...ALL_REQUESTS];
 
 /** Decided before the prototype opens, so Done isn't empty */
 export const DECIDED_EARLIER: { request: InboxRequest; outcome: "approved" | "denied" | "answered"; at: string }[] = desktopDemo() ? [] : [

@@ -58,7 +58,8 @@ body {
   position: relative;
   width: min(1360px, 100%);
   height: min(860px, calc(100dvh - 64px));
-  min-height: 560px;
+  /* Low enough that the bar under the window doesn't cover a chat's field on a short screen */
+  min-height: 400px;
   border-radius: var(--dk-radius-lg);
   overflow: hidden;
   box-shadow:
@@ -710,6 +711,8 @@ body {
   position: sticky;
   top: 0;
   display: grid;
+  /* A long button in the first row doesn't push the switches below it past the edge */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--dk-space-6);
   min-width: calc(var(--v2s-w, 320px) - 1px);
   padding: var(--dk-space-6) var(--dk-space-5);
@@ -753,10 +756,14 @@ body {
   display: flex;
   gap: var(--dk-space-2);
 }
-.dk-details__act > .dk-wide,
 .dk-details__act > .dk-wait {
   flex: 1;
   min-width: 0;
+}
+/* Grows into the row, but never cuts off its icon or label */
+.dk-details__act > .dk-wide {
+  flex: 1 0 0;
+  min-width: max-content;
 }
 .dk-tool--icon {
   width: 32px !important;
@@ -2433,7 +2440,8 @@ body {
 .dk-seg > button[aria-checked="true"] {
   background: var(--aui-surface, #fff);
   color: var(--ar-ink);
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.08);
+  /* The same edge as the web app's switch (o2-seg), so it also shows in dark */
+  box-shadow: 0 0 0 1px var(--o2-line), 0 1px 2px rgb(0 0 0 / 0.06);
 }
 .dk-seg > button:disabled {
   opacity: 0.35;
@@ -2655,10 +2663,27 @@ body {
 .dk-title-edit > button {
   flex-shrink: 0;
 }
-@media (max-width: 700px) {
-  .dk-title-edit .dk-link {
-    display: none;
-  }
+/* The field is as wide as its title and keeps its ring inside, so the title bar doesn't cut it off */
+.dk-window .dk-title-edit input {
+  flex: 0 1 auto;
+  height: 28px;
+  min-height: 0;
+  min-width: 160px;
+  field-sizing: content;
+  background: color-mix(in srgb, var(--ar-ink) 4%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 12%, transparent) !important;
+}
+.dk-window .dk-title-edit input:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent) !important;
+}
+/* Check and × belong together */
+.dk-window .dk-title-edit > button {
+  height: 24px;
+  min-height: 0;
+}
+.dk-title-edit > button + button {
+  margin-left: calc(-1 * var(--dk-space-2));
 }
 .dk-window :is(.v2c-bubble, .v2c-text) {
   overflow-wrap: anywhere;
@@ -2805,8 +2830,10 @@ body {
   width: 100%;
 }
 .dk-session__chat > .dk-composer {
+  bottom: var(--dk-space-6);
   flex: none;
   margin-top: auto;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
 }
 /* …and keeps at least 24px from the last message when the transcript fills the pane */
 .dk-session__chat:has(> .dk-composer) > div:has(+ .dk-composer) {
@@ -3022,21 +3049,14 @@ body {
   color: var(--ar-faint, var(--ar-muted));
   text-overflow: ellipsis;
 }
-.dk-inask__key {
-  flex: none;
-  padding: 1px var(--dk-space-1);
-  border-radius: var(--dk-radius-xs);
-  box-shadow: inset 0 0 0 1px var(--v2-line);
-  color: var(--ar-muted);
-  font: inherit;
-  font-size: var(--dk-text-xs);
-}
-.dk-inask__bar[data-focus] .dk-inask__key {
-  display: none;
-}
 .dk-window .dk-inask .dk-orch__send {
   position: static;
   flex: none;
+  /* Square, with the same 4px above, below and beside it (the general button height made it taller than wide) */
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
 }
 .dk-inask__card {
   display: grid;
@@ -3087,6 +3107,91 @@ body {
 .dk-inask__card,
 .dk-inask .dk-orch__a {
   grid-template-columns: minmax(0, 1fr);
+}
+/* The answer comes in softly: the card opens under the field, then grows from the "Looking at…" line to the answer
+   while its lines fade in one after the other. Clipped only while it opens, so menus and focus rings stay whole. */
+.dk-inask__open {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.dk-inask__open > * {
+  min-width: 0;
+}
+.dk-inask__open--card {
+  animation: dk-inask-card 320ms var(--dk-ease, ease-out);
+}
+.dk-inask__open--card > div {
+  min-height: 0;
+  animation: dk-inask-clip 320ms;
+}
+.dk-inask__open[data-arriving] {
+  animation: dk-inask-grow 480ms var(--dk-ease, ease-out);
+}
+.dk-inask__open[data-arriving] > .dk-orch__a {
+  animation: dk-inask-clip 480ms;
+}
+.dk-inask .dk-orch__thinking {
+  min-height: 20px;
+}
+[data-arriving] > .dk-orch__a > *,
+[data-arriving] > .dk-orch__a > .dk-taskcard > * {
+  animation: dk-inask-line 360ms var(--dk-ease, ease-out) backwards;
+  animation-delay: calc(60ms + var(--line, 0) * 70ms);
+}
+[data-arriving] > .dk-orch__a > :nth-child(2) {
+  --line: 1;
+}
+[data-arriving] > .dk-orch__a > :nth-child(n + 3) {
+  --line: 2;
+}
+[data-arriving] > .dk-orch__a > .dk-taskcard > :nth-child(1) {
+  --line: 2;
+}
+[data-arriving] > .dk-orch__a > .dk-taskcard > :nth-child(2) {
+  --line: 3;
+}
+[data-arriving] > .dk-orch__a > .dk-taskcard > :nth-child(3) {
+  --line: 4;
+}
+[data-arriving] > .dk-orch__a > .dk-taskcard > :nth-child(n + 4) {
+  --line: 5;
+}
+[data-arriving] > .dk-orch__a > .dk-taskcard ~ .dk-inask__more {
+  --line: 6;
+}
+@keyframes dk-inask-card {
+  from {
+    grid-template-rows: minmax(0, 0fr);
+    margin-top: calc(-1 * var(--dk-space-2));
+    opacity: 0;
+  }
+}
+@keyframes dk-inask-grow {
+  from {
+    grid-template-rows: minmax(20px, 0fr);
+  }
+  to {
+    grid-template-rows: minmax(20px, 1fr);
+  }
+}
+@keyframes dk-inask-clip {
+  from,
+  to {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+@keyframes dk-inask-line {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-inask__open,
+  .dk-inask__open * {
+    animation: none !important;
+  }
 }
 /* "Continue in Orchestrator": a quiet link under the answer, to the page for a longer conversation */
 .dk-window .dk-inask__more {
@@ -3795,7 +3900,8 @@ body {
 }
 .dk-ib-undo__title {
   margin-left: var(--dk-space-2);
-  color: var(--ar-muted);
+  /* From the bar's own text color: the page's muted grey is too faint on it */
+  opacity: 0.75;
 }
 .dk-ib-undo__text {
   min-width: 0;
@@ -3829,14 +3935,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .dk-ib-undo {
     animation: none;
-  }
-}
-@media (max-width: 900px) {
-  .dk-ib {
-    grid-template-columns: 1fr;
-  }
-  .dk-ib-detail {
-    display: none;
   }
 }
 
@@ -4577,13 +4675,129 @@ p.dk-ib-empty--detail {
 }
 
 /* Session view, 17.12. (Florian): the waiting request is filled in a light amber instead of an amber outline */
+/* 27.12.: amber only where it signals – a strip on top that says what waits, with its own amber line; the card has a neutral one. The
+   request itself sits on the calm card colour, where grey text reads well and the red Deny doesn't meet yellow. */
 .dk-sreq:not(.dk-sreq--sent) {
-  background: color-mix(in srgb, var(--v2-amber) 12%, var(--v2-fill));
-  box-shadow: none;
+  padding: 0 0 var(--dk-space-3);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ar-ink) 4%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-ink) 10%, transparent);
 }
-/* The last message keeps a clear gap to the chat's field */
+.dk-sreq:not(.dk-sreq--sent) > :not(.dk-sreq__head) {
+  margin-inline: var(--dk-space-4);
+}
+.dk-sreq:not(.dk-sreq--sent) > .dk-sreq__head {
+  margin-bottom: var(--dk-space-1-5);
+  padding: var(--dk-space-2) var(--dk-space-4);
+  background: color-mix(in srgb, var(--v2-amber) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-amber) 35%, transparent);
+  border-radius: var(--dk-radius-lg);
+  color: var(--ar-ink);
+  font-weight: 500;
+}
+.dk-sreq__head > .dk-sreq__urgent {
+  color: color-mix(in srgb, var(--v2-amber) 70%, var(--ar-ink));
+}
+:root[data-theme="light"] .dk-sreq__head > .dk-sreq__urgent {
+  color: color-mix(in srgb, var(--v2-amber) 45%, var(--ar-ink));
+}
+.dk-sreq__head > .dk-sreq__more {
+  color: color-mix(in srgb, var(--ar-ink) 80%, transparent);
+  font-weight: 400;
+}
+.dk-window .dk-sreq__actions > :is(.dk-ib-split__deny, .dk-primary) {
+  height: 32px;
+  min-height: 0;
+  padding: 0 var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+}
+.dk-window .dk-sreq__actions > .dk-sreq__back {
+  margin: 0 auto 0 0;
+}
+.dk-sreq__actions {
+  flex-wrap: wrap;
+}
+/* The session's own field stays at the window's bottom like .dk-composer: the transcript scrolls behind it, and a
+   short one leaves it down there too. Its look comes from here – the web app's (groups.css) isn't loaded.
+   The chat's parts become the column's, so what follows the transcript stays above the field */
+.dk-session__chat:not(:has(> .dk-composer)) {
+  display: flex;
+  flex-direction: column;
+}
+.dk-session__chat:not(:has(> .dk-composer)) > .gp-talk {
+  display: contents;
+}
+.dk-session__chat:not(:has(> .dk-composer)) > .gp-talk > .v2c {
+  flex: none;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
 .dk-session__chat .gp-talk__box {
-  margin-top: var(--dk-space-6);
+  position: sticky;
+  bottom: var(--dk-space-6);
+  z-index: 5;
+  order: 1;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin: auto auto var(--dk-space-6);
+}
+.dk-session__chat > .dk-composer:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 55%, transparent);
+}
+/* No text shows under the field or in its round corners: one plain sheet from its middle down to the window's edge,
+   and the field's own fill and line drawn on top of it */
+.dk-session__chat :is(.gp-talk__box, .dk-composer) {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dk-session__chat :is(.gp-talk__box, .dk-composer)::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 50% -1px calc(-1 * var(--dk-space-6) - 1px);
+  background: var(--panel);
+  pointer-events: none;
+}
+.dk-session__chat :is(.gp-talk__box, .dk-composer)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--ar-ink) 4%, var(--panel));
+  box-shadow: inherit;
+  pointer-events: none;
+}
+/* The last message keeps a clear gap to the field; one you send stops above it */
+.dk-session__chat .gp-talk__end {
+  flex: none;
+  height: var(--dk-space-6);
+  scroll-margin-bottom: 120px;
+}
+/* A session opens at its last message, above the field and not behind it */
+.dk-session__end {
+  scroll-margin-bottom: 160px;
+}
+.dk-session__chat .gp-talk__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-2);
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+}
+.dk-session__chat .gp-talk__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ar-faint);
+}
+.dk-session__chat .gp-talk__state[data-on] .gp-talk__dot {
+  background: #34d399;
 }
 /* The Orchestrator's ask line, opened by its button or ⌘J: at the top of the chat, above the request */
 .dk-session__ask {
@@ -4730,18 +4944,28 @@ p.dk-ib-empty--detail {
   flex: none;
   margin-left: 0;
 }
+/* Read or edited, the title is the same box with its text in the same place; editing only gives it a field's look */
 .dk-taskcard__title {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+  padding: 6px var(--dk-space-2);
+  border-radius: var(--dk-radius-sm);
   color: var(--ar-ink);
+  font: inherit;
   font-size: var(--dk-text-md);
   font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }
-/* Lines under the title start where the title does (circle 16 + gap 8) */
-.dk-taskcard__line,
-.dk-taskcard > .dk-taskcard__muted {
-  display: flex;
-  gap: var(--dk-space-2);
-  padding-left: 24px;
-  font-size: var(--dk-text-sm);
+.dk-window textarea.dk-taskcard__title {
+  height: auto;
+  border: 0;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  resize: none;
+  field-sizing: content;
 }
 .dk-taskcard__muted,
 .dk-taskcard__gone {
@@ -4753,32 +4977,83 @@ p.dk-ib-empty--detail {
   align-items: center;
   gap: var(--dk-space-2);
 }
-.dk-taskcard__acts {
+/* The values keep their place when they become fields: a field reaches 8px out to the left, so its text stays put */
+.dk-taskcard .dk-pick__rows {
+  row-gap: var(--dk-space-1);
+}
+.dk-taskcard .dk-pick__rows dd {
   display: flex;
-  gap: var(--dk-space-4);
-  padding-left: 24px;
-  font-size: var(--dk-text-sm);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dk-space-1) var(--dk-space-2);
+  min-height: 28px;
 }
-.dk-taskcard--edit {
-  gap: var(--dk-space-3);
-  max-width: 420px;
+.dk-taskcard .dk-pick__rows dd > .ui-dmc:first-child {
+  margin-left: calc(-1 * var(--dk-space-2));
 }
-.dk-taskcard--edit .dk-pick__rows {
-  grid-template-columns: 88px minmax(0, 1fr);
+.dk-taskcard .dk-pick__foot {
+  justify-content: flex-start;
 }
-.dk-taskcard__head input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 var(--dk-space-2);
-  border: 0;
-  border-radius: var(--dk-radius-sm);
-  background: var(--v2-fill);
-  box-shadow: inset 0 0 0 1px var(--v2-line);
+/* Confirmed: a green check that draws itself, in the buttons' row so the card keeps its height */
+.dk-taskcard__ok {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dk-space-1-5);
+  min-height: 28px;
+  margin: 0;
   color: var(--ar-ink);
-  font: inherit;
-  font-size: var(--dk-text-md);
-  font-weight: 500;
+  font-size: var(--dk-text-sm);
+  outline: none;
+  animation: dk-inask-line 240ms var(--dk-ease, ease-out);
+}
+.dk-pick__foot > button + .dk-taskcard__ok {
+  margin-left: var(--dk-space-1);
+}
+.dk-taskcard__ok svg {
+  flex: none;
+  color: #34d399;
+  animation: dk-ok-pop 420ms var(--dk-ease, ease-out);
+}
+.dk-taskcard__ok svg path {
+  stroke-dasharray: 12;
+  animation: dk-ok-draw 320ms 140ms ease-out backwards;
+}
+.dk-taskcard .dk-pick__rows dd > .o-logo {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.dk-taskcard .dk-pick__rows dd > .o-logo .o-logo__img {
+  width: 11px;
+  height: 11px;
+}
+/* The circle too: dashed while nobody has it, a full blue ring once an agent works on it */
+.dk-taskcard[data-state="started"] .dk-taskcard__mark {
+  border: 2px solid var(--ar-blue);
+}
+@keyframes dk-ok-pop {
+  from {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+}
+@keyframes dk-ok-draw {
+  from {
+    stroke-dashoffset: 12;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-taskcard__ok,
+  .dk-taskcard__ok * {
+    animation: none;
+  }
+}
+.dk-window .dk-taskcard .dk-pick__foot > button {
+  height: 28px;
+  min-height: 0;
+  font-size: var(--dk-text-sm);
 }
 
 /* All secondary buttons (fill, no stronger colour) hover the same, as on the web ("Assign agent"):
@@ -4971,6 +5246,15 @@ p.dk-ib-empty--detail {
   font-weight: 500;
   white-space: nowrap;
 }
+/* Connect stands out: people from outside are in there. Shared stays quiet */
+.dk-xlabel[data-kind="connect"] {
+  background: color-mix(in srgb, var(--ar-blue) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ar-blue) 32%, transparent);
+  color: var(--ar-ink);
+}
+.dk-xlabel[data-kind="connect"] svg {
+  color: var(--ar-blue);
+}
 .v2-task__name:has(.dk-xlabel),
 .dk-roomcrumb {
   display: flex !important;
@@ -4985,9 +5269,19 @@ p.dk-ib-empty--detail {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dk-roomcrumb .dk-faint {
+.dk-roommark {
+  display: inline-flex;
   flex: none;
-  font-weight: 400;
+  align-items: center;
+  gap: var(--dk-space-2);
+  font-size: var(--dk-text-sm);
+  white-space: nowrap;
+}
+/* In a narrow window the title needs the room; the label says what matters */
+@media (max-width: 700px) {
+  .dk-roommark .dk-faint {
+    display: none;
+  }
 }
 
 /* Beat 1: the share sheet, a small card under its button */
@@ -5003,11 +5297,13 @@ p.dk-ib-empty--detail {
   background: var(--aui-overlay, #fff);
   box-shadow: var(--aui-shadow-popover, 0 0 0 0.5px rgba(29, 79, 122, 0.08), 0 12px 28px -10px rgba(29, 79, 122, 0.16), 0 1px 2px 0 rgba(29, 79, 122, 0.05));
   animation: ui-as-cmd-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  outline: none;
 }
 .dk-window .dk-share__link {
   width: 100%;
   min-width: 0;
   height: 32px;
+  min-height: 0;
   padding: 0 var(--dk-space-2-5);
   border: 0;
   border-radius: var(--dk-radius-md);
@@ -5062,10 +5358,6 @@ p.dk-ib-empty--detail {
 .dk-roomrow .dk-parts > span:first-child {
   color: inherit;
 }
-.dk-room .v2c-msg__who .dk-faint {
-  margin-left: var(--dk-space-1-5);
-  font-weight: 400;
-}
 .dk-room__sides {
   display: grid;
   gap: var(--dk-space-3);
@@ -5090,24 +5382,66 @@ p.dk-ib-empty--detail {
 .dk-room__sides .dk-faint {
   padding-left: 26px;
 }
-.dk-room__ask {
+/* Two sides, like any messenger: your agent on the right, theirs on the left */
+.dk-room .dk-session__chat .v2c-thread {
   display: grid;
-  justify-items: start;
-  gap: var(--dk-space-2);
-  margin-top: var(--dk-space-1);
-  padding: var(--dk-space-3);
-  border-radius: var(--dk-radius-lg);
-  background: color-mix(in srgb, var(--v2-amber) 12%, transparent);
-  font-size: var(--dk-text-md);
+  gap: var(--dk-space-5, 20px);
 }
-.dk-room__ask p {
+.dk-room__msg {
+  display: grid;
+  gap: var(--dk-space-1-5);
+  justify-items: start;
+  justify-self: start;
+  max-width: min(80%, 560px);
   margin: 0;
+  list-style: none;
+}
+.dk-room__msg[data-side="ours"] {
+  justify-items: end;
+  justify-self: end;
+}
+.dk-room__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--dk-space-2);
+  min-width: 0;
   color: var(--ar-ink);
+  font-size: var(--dk-text-sm);
+  font-weight: 500;
+}
+.dk-room__who .dk-faint {
+  font-weight: 400;
+}
+.dk-room__bubble {
+  margin: 0;
+  padding: var(--dk-space-2-5) var(--dk-space-3);
+  border-radius: var(--dk-radius-lg);
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font-size: var(--dk-text-md);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.dk-room__msg[data-side="ours"] .dk-room__bubble {
+  background: color-mix(in srgb, var(--ar-blue) 16%, var(--panel));
+}
+.dk-room__next[data-side="ours"] {
+  justify-self: end;
+}
+.dk-room__ask {
+  min-width: 0;
+  list-style: none;
+}
+.dk-room__ask .dk-sreq {
+  margin-bottom: 0;
 }
 .dk-room__decided {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--dk-space-1-5);
+  margin: 0;
   color: var(--ar-muted);
   font-size: var(--dk-text-sm);
 }
@@ -5120,6 +5454,12 @@ p.dk-ib-empty--detail {
 }
 .dk-room .dk-details {
   padding-top: var(--dk-space-4);
+}
+/* In a narrow window the room is its chat: each message names agent and company, and the decision is there */
+@media (max-width: 700px) {
+  .dk-window .dk-room > .dk-details {
+    display: none;
+  }
 }
 /* Demo 4 adds a group to the dev bar: it wraps onto a second line instead of running off the window */
 .dk-devbar {
@@ -5137,13 +5477,6 @@ p.dk-ib-empty--detail {
   padding-bottom: var(--dk-space-12, 48px);
 }
 /* Who wrote it: name, then person and company; long ones wrap as a whole onto the next line */
-.dk-window .dk-room__who {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--dk-space-2);
-  row-gap: 2px;
-}
 .dk-room__who > :first-child {
   align-self: center;
   flex: none;
@@ -5151,9 +5484,6 @@ p.dk-ib-empty--detail {
 .dk-room__name {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.dk-window .dk-room .v2c-msg__who .dk-faint {
-  margin-left: 0;
 }
 .dk-room__sides .dk-faint {
   overflow-wrap: anywhere;
@@ -5187,9 +5517,9 @@ p.dk-ib-empty--detail {
 }
 .dk-window .dk-share__btn {
   flex: none;
-  width: 32px !important;
-  height: 32px;
-  margin-right: -6px;
+  height: 28px;
+  min-height: 0;
+  padding: 0 var(--dk-space-2);
 }
 
 /* The sheet: two parts with a hairline between, each with a small label */
@@ -5229,7 +5559,7 @@ p.dk-ib-empty--detail {
   gap: var(--dk-space-1);
   min-width: 0;
   min-height: 32px;
-  padding: 3px var(--dk-space-1);
+  padding: 4px var(--dk-space-1);
   border-radius: var(--dk-radius-md);
   background: var(--v2-fill);
   box-shadow: inset 0 0 0 1px var(--v2-line);
@@ -5242,6 +5572,7 @@ p.dk-ib-empty--detail {
   flex: 1 0 64px;
   min-width: 64px;
   height: 24px;
+  min-height: 0;
   padding: 0 var(--dk-space-1-5);
   border: 0;
   outline: none;
@@ -5298,6 +5629,7 @@ p.dk-ib-empty--detail {
 .dk-window .dk-sendto__btn {
   flex: none;
   height: 32px;
+  min-height: 0;
 }
 .dk-sendto__list {
   position: absolute;
@@ -5306,8 +5638,10 @@ p.dk-ib-empty--detail {
   right: 0;
   z-index: 2;
   display: grid;
+  max-height: 184px;
   margin: 0;
   padding: 4px;
+  overflow-y: auto;
   border-radius: var(--dk-radius-md);
   background: var(--aui-overlay, #fff);
   box-shadow: var(--aui-shadow-popover, 0 0 0 0.5px rgba(29, 79, 122, 0.08), 0 12px 28px -10px rgba(29, 79, 122, 0.16), 0 1px 2px 0 rgba(29, 79, 122, 0.05));
@@ -5353,8 +5687,8 @@ p.dk-ib-empty--detail {
   padding-bottom: 128px;
 }
 
-/* ---------- Dev bar, quieter (20.12.): each demo is its name and an arrow; its steps slide out to the right.
-   One line, never two; Current | Demo stays on the left. ---------- */
+/* ---------- Dev bar, quieter (20.12.): a group is its name and an arrow; its choices slide out to the right.
+   One line, never two ---------- */
 .dk-devbar {
   flex-wrap: nowrap;
   align-items: center;
@@ -8938,4 +9272,221 @@ li:last-child > .dk-ch-people__row {
 }
 .dk-ag .ui-marc__twig {
   pointer-events: none;
+}
+
+/* ---------- Demo rail (27.12.): Demo 1 to 5 left of the window, each slides out its steps. Prototype chrome in the
+   grey of the bar at the bottom, so it doesn't read as part of the app. The window makes room for both ---------- */
+.dk-desk:has(.dk-demos) {
+  padding: var(--dk-space-6) var(--dk-space-6) 48px 84px;
+}
+.dk-desk:has(.dk-demos) > .dk-window {
+  height: min(860px, calc(100dvh - 72px));
+}
+.dk-demos {
+  position: fixed;
+  top: 50%;
+  left: 10px;
+  z-index: 100;
+  font: 12px -apple-system, system-ui, sans-serif;
+  color: #333;
+}
+.dk-demos__rail {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  padding: var(--dk-space-0-5);
+  border-radius: var(--dk-radius-md);
+  background: #d9d9de;
+  transform: translateY(-50%);
+}
+.dk-demos :is(button, a) {
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dk-demos__rail button {
+  height: 28px;
+  padding: 0 var(--dk-space-2);
+  white-space: pre;
+}
+.dk-demos :is(button, a):hover {
+  background: rgb(255 255 255 / 0.5);
+}
+.dk-demos :is([aria-expanded="true"], [aria-current="step"]) {
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}
+.dk-demos :is(button, a):focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.dk-demos__panel {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 8px);
+  box-sizing: border-box;
+  width: 256px;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: var(--dk-space-2);
+  border-radius: var(--dk-radius-lg);
+  background: #e6e6ea;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  transform: translateY(-50%);
+  animation: dk-demos-out 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dk-demos-out {
+  from {
+    opacity: 0;
+    transform: translate(-16px, -50%);
+  }
+}
+.dk-demos__panel :is(h2, p) {
+  margin: 0;
+  padding: var(--dk-space-1-5) var(--dk-space-2);
+}
+.dk-demos__panel h2 {
+  font-size: 13px;
+  font-weight: 500;
+}
+.dk-demos__panel p {
+  color: #5c5c64;
+  line-height: 16px;
+}
+.dk-demos__panel .dk-demos__hint {
+  margin-top: var(--dk-space-1);
+  border-radius: var(--dk-radius-sm);
+  background: rgb(0 0 0 / 0.06);
+  white-space: nowrap;
+}
+.dk-demos__panel ol {
+  display: grid;
+  gap: var(--dk-space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dk-demos__panel li > :is(button, a) {
+  display: grid;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: var(--dk-space-2);
+  line-height: 16px;
+  text-align: left;
+  white-space: normal;
+  /* The button base centres its content */
+  justify-content: stretch;
+  align-items: start;
+}
+.dk-demos button:disabled {
+  background: transparent;
+  opacity: 0.5;
+  cursor: default;
+}
+.dk-demos__on {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #5c5c64;
+}
+.dk-demos__out {
+  margin-left: auto;
+}
+@media (max-width: 900px) {
+  .dk-desk:has(.dk-demos) {
+    padding: 0 0 0 40px;
+  }
+  .dk-desk:has(.dk-demos) > .dk-window {
+    height: 100dvh;
+  }
+  .dk-demos {
+    left: 5px;
+  }
+  .dk-demos__rail button {
+    width: 26px;
+    padding: 0;
+  }
+  .dk-demos__rail span {
+    display: none;
+  }
+}
+/* Edge to edge, but for the bar: it would cover the chats' fields */
+@media (max-width: 900px) {
+  .dk-desk:has(> .dk-devbar) {
+    align-items: start;
+  }
+  .dk-desk:has(> .dk-devbar) > .dk-window.dk-window {
+    height: calc(100dvh - 52px);
+  }
+}
+/* On a phone the app gets the whole width */
+@media (max-width: 560px) {
+  .dk-desk:has(.dk-demos) {
+    padding: 0;
+  }
+  .dk-demos {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-demos__panel {
+    animation: none;
+  }
+}
+
+/* ---------- Inbox and Chats in a narrow window (27.12., OneColumn.tsx): the list or what you picked, one at a
+   time over the whole width, as the sidebar is a drawer there ---------- */
+/* Stronger than the shell's own rule for pages under the bar, which keeps the sidebar's column free */
+.dk-window.dk-window .ui-as-app[data-header]:has(.dk-ib.dk-ib[data-one]) > .ui-as-main {
+  grid-area: 1 / 1 / -1 / -1;
+}
+.dk-window .dk-ib.dk-ib[data-one] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk-ib.dk-ib[data-one="list"] > :is(.dk-ib-detail, .dk-ch-thread),
+.dk-ib.dk-ib[data-one="detail"] > .dk-ib-list,
+.dk-ib.dk-ib[data-one][data-thread] > .dk-ib-detail,
+.dk-ib.dk-ib[data-one] .v2s-resizer {
+  display: none;
+}
+.dk-ib.dk-ib[data-one="detail"] {
+  grid-template-rows: 40px minmax(0, 1fr);
+}
+.dk-ib[data-one] :is(.dk-ib-list, .dk-ch-thread) {
+  border-inline: 0;
+}
+/* The button that opens the sidebar floats over the first row */
+.dk-window .dk-ib[data-one] .dk-ch-space-wrap,
+.dk-ib[data-one]:not(.dk-ch) .dk-ib-filters {
+  padding-left: 48px;
+}
+.dk-back {
+  display: flex;
+  align-items: center;
+  padding-left: 44px;
+  border-bottom: 1px solid var(--v2-line);
+}
+.dk-back button {
+  display: flex;
+  align-items: center;
+  gap: var(--dk-space-1);
+  height: var(--dk-control-h);
+  min-height: 0;
+  padding: 0 var(--dk-space-2) 0 var(--dk-space-1);
+  border: 0;
+  border-radius: var(--dk-radius-sm);
+  background: none;
+  color: var(--ar-muted);
+  font: inherit;
+  font-size: var(--dk-text-sm);
+  cursor: pointer;
+}
+.dk-back button:hover {
+  background: var(--v2-hover);
+  color: var(--ar-ink);
 }

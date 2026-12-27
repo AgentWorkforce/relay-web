@@ -482,7 +482,7 @@ export function SessionsPage({
         <FilterMenu sessions={sessions} filters={filters} toggle={(t) => (filters.includes(t) ? setParts(filters.filter((x) => x !== t), text) : setParts([...filters, t], text))} setMachine={(t) => setParts([...filters.filter((x) => !x.startsWith("machine:")), ...(t ? [t] : [])], text)} />
         <SaveView view={view} setView={setView} saved={saved} setSaved={setSaved} />
         {/* Demo 2, beat 6: what her own sessions cost this week – only hers, visible without scrolling */}
-        {desktopDemo() && <span className="dk-week o2-num">{YOUR_WEEK}</span>}
+        {desktopDemo() && sessions.length > 0 && <span className="dk-week o2-num">{YOUR_WEEK}</span>}
         {ask && (
           <button
             type="button"

@@ -29,9 +29,11 @@ import { AskPage } from "../operator2/AskPage";
 import { faceOf } from "../operator2/brands";
 import { HarnessLogo } from "../operator/WeekPanel";
 import type { Route as OperatorRoute } from "../operator2/App";
-import { desktopDemo, setDesktopDemo } from "../demo";
-import { ApprovalsDemo } from "./demos/ApprovalsDemo";
-import { ConnectRoom, RoomCrumb, SharedCrumb, SharingDemo } from "./demos/sharing";
+import { desktopDemo } from "../demo";
+import { BarGroup } from "./BarGroup";
+import { HideSwitches } from "../HideSwitches";
+import { DemoRail } from "./demos/DemoRail";
+import { ConnectMark, ConnectRoom, RoomCrumb, SharedMark } from "./demos/sharing";
 import { ROOM } from "./demos/sharing-data";
 import { DEMO_AGENT } from "./demos/approvals-data";
 import { DATA_MODE, DATA_MODES, desktopData, ME, ME_EMAIL, type DesktopSession } from "./model";
@@ -125,6 +127,23 @@ const focusAsk = (tries = 10) =>
     else if (tries > 0) focusAsk(tries - 1);
   }, 16);
 
+/** Open the list's ask line after a page change, and write a question into it, ready to send (as typed, so its state follows) */
+const openAskLine = (text = "", tries = 30) =>
+  setTimeout(() => {
+    const field = document.querySelector<HTMLInputElement>(".dk-list-ask:not([inert]) .dk-inask__field");
+    if (!field) {
+      const button = document.querySelector<HTMLElement>(".dk-ask-toggle[aria-pressed='false']");
+      // Pressed once; then it's a matter of a frame or two until the line is there
+      button?.click();
+      return void (tries > 0 && openAskLine(text, tries - 1));
+    }
+    if (text) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    field.focus();
+  }, 16);
+
 export function DesktopApp() {
   const { data: sample, sessions: initial } = desktopData();
   // Every agent in Chats has a session to open
@@ -136,8 +155,8 @@ export function DesktopApp() {
     const r = routeFrom();
     return r;
   });
-  // The Agents page keeps its first layout as v1 (?agentsv=1); the switch sits in the bar below the window
-  const [agentsV, setAgentsV] = useState<1 | 2>(() => (new URLSearchParams(location.search).get("agentsv") === "1" ? 1 : 2));
+  // The Agents page keeps its first layout as v1, by link only (?agentsv=1)
+  const [agentsV] = useState<1 | 2>(() => (new URLSearchParams(location.search).get("agentsv") === "1" ? 1 : 2));
   const [msgDraft, setMsgDraft] = useState("");
   // A question for a new chat, asked on the overview (from the inline ask line or the own suggestion)
   const [carry, setCarry] = useState<Carry>();
@@ -249,6 +268,7 @@ export function DesktopApp() {
     if (route.page === "agents" && route.tree && agentsV === 2) q.set("tree", route.tree);
     if (route.page === "agents" && agentsV === 1) q.set("agentsv", "1");
     if (DATA_MODE !== "demo") q.set("data", DATA_MODE);
+    if (!desktopDemo()) q.set("demo", "0");
     if (route.page === "settings" && route.tab && route.tab !== "general") q.set("tab", route.tab);
     if (route.page === "settings" && route.agent) q.set("agent", route.agent);
     if (route.page === "sessions" && view.query) q.set("q", view.query);
@@ -273,8 +293,9 @@ export function DesktopApp() {
 
   // ⌘J: the ask line lives on the list and the session view – from anywhere else, go to the list
   const openAsk = () => {
-    if (route.page !== "sessions" && route.page !== "session") go({ page: "sessions" });
-    focusAsk();
+    if (route.page === "sessions" || route.page === "session") return void focusAsk();
+    go({ page: "sessions" });
+    openAskLine();
   };
   // The ⌘J listener is set up once; it calls the latest openAsk, so it sees the current page
   const openAskRef = useRef(openAsk);
@@ -375,14 +396,7 @@ export function DesktopApp() {
             ? [
                 { label: "Sessions", to: { page: "sessions" } },
                 {
-                  label:
-                    desktopDemo() && open.agentName === DEMO_AGENT ? (
-                      <SharedCrumb>
-                        <TitleEditor s={open} update={update} />
-                      </SharedCrumb>
-                    ) : (
-                      <TitleEditor s={open} update={update} />
-                    ),
+                  label: <TitleEditor s={open} update={update} />,
                 },
               ]
             : route.page === "session" && desktopDemo() && route.id === ROOM.id
@@ -640,6 +654,13 @@ export function DesktopApp() {
                     </button>
                   </span>
                 ) : undefined
+              ) : route.page === "session" ? (
+                // One session is open: no New session here (it's on the list), only whether this one is shared or a Connect room
+                desktopDemo() && route.id === ROOM.id ? (
+                  <ConnectMark />
+                ) : desktopDemo() && open?.agentName === DEMO_AGENT ? (
+                  <SharedMark />
+                ) : undefined
               ) : (
                 <span className="o-head-actions">
                   <button type="button" className="dk-tool" onClick={() => setStarting(true)}>
@@ -712,39 +733,33 @@ export function DesktopApp() {
           }}
         />
       )}
+      {desktopDemo() && (
+        <DemoRail
+          openInbox={(id) => go({ page: "inbox", id })}
+          openSession={() => {
+            const infra = sessions.find((x) => x.agentName === DEMO_AGENT);
+            if (infra) go({ page: "session", id: infra.id });
+          }}
+          openList={() => go({ page: "sessions" })}
+          openRoom={() => go({ page: "session", id: ROOM.id })}
+          askAbove={(text) => (go({ page: "sessions" }), openAskLine(text))}
+        />
+      )}
       <div className="dk-devbar">
-        {route.page === "agents" && (
-          <div className="dk-datatoggle" role="radiogroup" aria-label="Agents page version">
-            {([1, 2] as const).map((v) => (
-              <button key={v} type="button" role="radio" aria-checked={agentsV === v} onClick={() => setAgentsV(v)}>
-                v{v}
-              </button>
-            ))}
-          </div>
-        )}
-        {/* What the task list answers with: everything, or one of the states without it */}
+        <DataToggle />
+        {/* What the Agents page shows when the back end sends only part of the task list, or nothing */}
         {route.page === "agents" && agentsV === 2 && (
-          <div className="dk-datatoggle" role="radiogroup" aria-label="Task list">
+          <BarGroup name="Task list" title="What the Agents page shows when its task list can’t be loaded in full">
             {([undefined, ...TREES] as const).map((t) => (
-              <button key={t ?? "all"} type="button" role="radio" aria-checked={route.tree === t} onClick={() => setRoute({ ...route, tree: t })}>
-                {t ? { local: "This computer", unavailable: "Unavailable", denied: "No access" }[t] : "Workspace"}
+              <button key={t ?? "all"} type="button" aria-pressed={route.tree === t} onClick={() => setRoute({ ...route, tree: t })}>
+                {t ? { local: "Only this computer", unavailable: "Can’t load", denied: "No access" }[t] : "Complete"}
               </button>
             ))}
-          </div>
+          </BarGroup>
         )}
-        <DemoToggle />
-        {/* Demo mode: each demo's steps fold out of its name; no data switch (?worst=1 or ?data=worst still works) */}
-        {desktopDemo() && <ApprovalsDemo openInbox={(id) => go({ page: "inbox", id })} />}
-        {desktopDemo() && (
-          <SharingDemo
-            openSession={() => {
-              const infra = sessions.find((x) => x.agentName === DEMO_AGENT);
-              if (infra) go({ page: "session", id: infra.id });
-            }}
-            openList={() => go({ page: "sessions" })}
-          />
-        )}
-        {!desktopDemo() && <DataToggle />}
+        <div className="dk-datatoggle">
+          <HideSwitches />
+        </div>
       </div>
       {toast && (
         <div className="dk-toast" role="status">
@@ -837,20 +852,6 @@ function Sidebar({
 }
 
 /** Dev-only (stress tests): switch the whole prototype between demo and worst-case data; kept in the URL */
-/** Current = the prototype as reviewed; Demo = the same plus the demo week's demos (../demo.ts) */
-function DemoToggle() {
-  const on = desktopDemo();
-  return (
-    <div className="dk-datatoggle" role="radiogroup" aria-label="Prototype">
-      {([false, true] as const).map((d) => (
-        <button key={String(d)} type="button" role="radio" aria-checked={on === d} onClick={() => on !== d && setDesktopDemo(d)}>
-          {d ? "Demo" : "Current"}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function DataToggle() {
   const LABEL = {
     demo: "Sample data",
