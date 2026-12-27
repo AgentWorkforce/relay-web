@@ -1,7 +1,8 @@
 // A session whose agent waits on you shows that request at the end of its chat, above the message field: the same request as in the
 // Inbox, decided from either place. Approvals can be decided here; a question opens the Inbox to answer it.
 // Opened from a request in the Inbox ("See it in the session"), it leads back to that request.
-import { ArrowLeft, Check, X, TriangleAlert } from "lucide-react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
 import type { DesktopSession } from "./model";
 import { decide, isOpen, REQUESTS, undo, useInbox, type Decision, type InboxRequest } from "./inbox";
 
@@ -20,31 +21,54 @@ export function SessionRequest({ s, from, openInbox }: { s: DesktopSession; from
   // Just decided from here: say so, with Undo, until it's sent
   const sending = mine.find((x) => state.sending[x.id]);
   if (!r && sending) {
-    return <RequestSent r={sending} d={state.sending[sending.id]!} />;
+    return (
+      <Dock>
+        <RequestSent r={sending} d={state.sending[sending.id]!} />
+      </Dock>
+    );
   }
   if (!r) return null;
-  return <RequestCard r={r} more={waiting.length - 1} back={back} openInbox={openInbox} />;
+  return (
+    <Dock>
+      <RequestCard r={r} more={waiting.length - 1} back={back} openInbox={openInbox} />
+    </Dock>
+  );
+}
+
+/** Keeps the request right above the message field, also while the chat scrolls. The field grows with its text,
+    so its height is measured. */
+function Dock({ children }: { children: ReactNode }) {
+  const dock = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = dock.current!;
+    const field = [...(el.parentElement?.querySelectorAll<HTMLElement>(".gp-talk__box, .dk-composer") ?? [])].find((x) => x.offsetHeight);
+    if (!field || typeof ResizeObserver === "undefined") return;
+    const measure = () => el.style.setProperty("--dk-field-h", `${field.offsetHeight}px`);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(field);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <div ref={dock} className="dk-sdock">
+      {children}
+    </div>
+  );
 }
 
 /** One waiting request, decided right here: at the end of its session, or where it came up in a Connect room */
 export function RequestCard({ r, more = 0, back, openInbox }: { r: InboxRequest; more?: number; back?: boolean; openInbox: (id: string) => void }) {
   return (
-    <div className="dk-sreq" role="region" aria-label={`@${r.agent} needs you`} data-from={back || undefined}>
-      <span className="dk-sreq__head">
-        <span className="dk-sreq__dot" aria-hidden="true" />
-        {r.kind === "approval" ? "Waiting for your approval" : "Waiting for your answer"}
-        {r.urgent && (
-          <span className="dk-sreq__urgent">
-            <TriangleAlert size={12} strokeWidth={2.25} aria-hidden="true" /> Urgent
-          </span>
-        )}
-        {more > 0 && <span className="dk-sreq__more">+{more} in Inbox</span>}
-      </span>
-      <strong className="dk-sreq__title">{r.title}</strong>
-      {r.kind === "approval" && <span className="dk-sreq__effect">{r.effect}</span>}
-      <span className="dk-sreq__actions">
+    <div className="dk-sreq" role="region" aria-label={`@${r.agent} is waiting for your ${r.kind === "approval" ? "approval" : "answer"}${r.urgent ? ", urgent" : ""}`} data-from={back || undefined}>
+      <div className="dk-sreq__body">
+        <TriangleAlert className="dk-sreq__icon" size={16} aria-hidden="true" />
+        <span className="dk-sreq__head">
+          {/* Without a "Waiting for your approval" above it, the line itself has to ask */}
+          <strong className="dk-sreq__title">{r.kind === "approval" && !/[?.!]$/.test(r.title) ? `${r.title}?` : r.title}</strong>
+          {more > 0 && <span className="dk-sreq__more">+{more} in Inbox</span>}
+        </span>
         {back ? (
-          <button type="button" className="dk-sreq__back" aria-label="Back to Inbox" onClick={() => openInbox(r.id)}>
+          <button type="button" className="dk-link dk-sreq__toinbox" aria-label="Back to Inbox" onClick={() => openInbox(r.id)}>
             <ArrowLeft size={14} aria-hidden="true" /> Inbox
           </button>
         ) : (
@@ -53,16 +77,19 @@ export function RequestCard({ r, more = 0, back, openInbox }: { r: InboxRequest;
           </button>
         )}
         {r.kind === "approval" && (
-          <>
-            <button type="button" className="dk-tool dk-ib-split__deny" onClick={() => decide(r.id, "denied")}>
-              <X size={14} aria-hidden="true" /> {r.denyLabel ?? "Deny"}
-            </button>
-            <button type="button" className="dk-primary" onClick={() => decide(r.id, "approved")}>
-              <Check size={14} aria-hidden="true" /> Approve
-            </button>
-          </>
+          <span className="dk-sreq__foot">
+            <span className="dk-sreq__effect">{r.effect}</span>
+            <span className="dk-sreq__actions">
+              <button type="button" className="dk-tool" onClick={() => decide(r.id, "denied")}>
+                {r.denyLabel ?? "Deny"}
+              </button>
+              <button type="button" className="dk-primary" onClick={() => decide(r.id, "approved")}>
+                Approve
+              </button>
+            </span>
+          </span>
         )}
-      </span>
+      </div>
     </div>
   );
 }
