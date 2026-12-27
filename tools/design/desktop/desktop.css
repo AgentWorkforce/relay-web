@@ -5452,8 +5452,16 @@ p.dk-ib-empty--detail {
   text-align: center;
   list-style: none;
 }
-.dk-room .dk-details {
-  padding-top: var(--dk-space-4);
+/* The space on top belongs to the part that stays put: around it, the details slid along by that much */
+.dk-room .dk-details__inner {
+  padding-top: calc(var(--dk-space-6) + var(--dk-space-4));
+}
+/* The request closes the chat: a message you send stops above it, not behind it */
+.dk-session__chat > .dk-sreq {
+  flex: none;
+}
+.dk-session__chat:has(> .dk-sreq) .gp-talk__end {
+  scroll-margin-bottom: 320px;
 }
 /* In a narrow window the room is its chat: each message names agent and company, and the decision is there */
 @media (max-width: 700px) {

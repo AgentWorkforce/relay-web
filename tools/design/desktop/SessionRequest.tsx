@@ -1,7 +1,6 @@
-// A session whose agent waits on you shows that request at the top of its chat: the same request as in the
+// A session whose agent waits on you shows that request at the end of its chat, above the message field: the same request as in the
 // Inbox, decided from either place. Approvals can be decided here; a question opens the Inbox to answer it.
 // Opened from a request in the Inbox ("See it in the session"), it leads back to that request.
-import { useEffect, useRef, type Ref } from "react";
 import { ArrowLeft, Check, X, TriangleAlert } from "lucide-react";
 import type { DesktopSession } from "./model";
 import { decide, isOpen, REQUESTS, undo, useInbox, type Decision, type InboxRequest } from "./inbox";
@@ -18,26 +17,19 @@ export function SessionRequest({ s, from, openInbox }: { s: DesktopSession; from
   // The request you came from first, if it's still waiting
   const r = waiting.find((x) => x.id === from) ?? waiting[0];
   const back = !!from && r?.id === from;
-  // Come from the Inbox: the chat opens at its end, so bring the request into view once it has (and mark it)
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!back) return;
-    const t = setTimeout(() => box.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
-    return () => clearTimeout(t);
-  }, [back]);
   // Just decided from here: say so, with Undo, until it's sent
   const sending = mine.find((x) => state.sending[x.id]);
   if (!r && sending) {
     return <RequestSent r={sending} d={state.sending[sending.id]!} />;
   }
   if (!r) return null;
-  return <RequestCard ref={box} r={r} more={waiting.length - 1} back={back} openInbox={openInbox} />;
+  return <RequestCard r={r} more={waiting.length - 1} back={back} openInbox={openInbox} />;
 }
 
-/** One waiting request, decided right here: at the top of its session, or where it came up in a Connect room */
-export function RequestCard({ r, more = 0, back, openInbox, ref }: { r: InboxRequest; more?: number; back?: boolean; openInbox: (id: string) => void; ref?: Ref<HTMLDivElement> }) {
+/** One waiting request, decided right here: at the end of its session, or where it came up in a Connect room */
+export function RequestCard({ r, more = 0, back, openInbox }: { r: InboxRequest; more?: number; back?: boolean; openInbox: (id: string) => void }) {
   return (
-    <div ref={ref} className="dk-sreq" role="region" aria-label={`@${r.agent} needs you`} data-from={back || undefined}>
+    <div className="dk-sreq" role="region" aria-label={`@${r.agent} needs you`} data-from={back || undefined}>
       <span className="dk-sreq__head">
         <span className="dk-sreq__dot" aria-hidden="true" />
         {r.kind === "approval" ? "Waiting for your approval" : "Waiting for your answer"}

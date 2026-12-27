@@ -176,6 +176,13 @@ export function SessionView({
   }, [asking, shown]);
   useEffect(() => { setName(s.agentName); }, [s.agentName]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [sent.length]);
+  // Opened before the font was there, the text wraps anew and pushes the end down: go there once more
+  useEffect(() => {
+    if (!document.fonts || document.fonts.status === "loaded") return;
+    let gone = false;
+    void document.fonts.ready.then(() => { if (!gone) end.current?.scrollIntoView({ block: "end" }); });
+    return () => { gone = true; };
+  }, []);
 
   const headless = !!s.spawnedBy && !takenOver && s.status !== "finished";
   const live = s.status === "active" || s.status === "idle";
@@ -372,7 +379,6 @@ export function SessionView({
             </div>
           </div>
         )}
-        {request}
         <button
           type="button"
           className="ui-as-icon-btn dk-unfold"
@@ -397,6 +403,8 @@ export function SessionView({
             ))}
           </ol>
         )}
+        {/* What the agent waits for comes last, right above the message field: that's where the chat stands */}
+        {request}
         <div ref={end} className="dk-session__end" />
         {(headless || !mine) && s.messages && (
           <Composer
