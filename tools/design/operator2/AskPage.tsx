@@ -22,6 +22,11 @@ type Link = { label: string; to: Route };
 type Visual = "spend" | "done" | "stuck" | "overlaps";
 /** One sentence, then a picture that fits the question (the cards and charts replace the lists) */
 type Answer = { lines: ReactNode[]; links: Link[]; visual?: Visual };
+/** A demo's own start (operator2/demos): a suggestion on top of the others, and its answer – null leaves the question to the usual rules */
+export type AskDemo = {
+  suggestion: { icon: LucideIcon; text: string; label: string };
+  answer: (question: string) => (Answer & { steps: ThinkingStep[]; done: string }) | null;
+};
 type Turn = {
   id: number;
   question: string;
@@ -31,6 +36,8 @@ type Turn = {
   answer: Answer;
   steps: ThinkingStep[];
   shown: boolean;
+  /** What the thinking line says once it's done, when it didn't look through the sessions */
+  done?: string;
   /** An answer already given elsewhere (carried over): shown as it is, without thinking again */
   given?: ReactNode;
 };
@@ -101,7 +108,8 @@ function scoped(data: Overview, context: Context[]): Overview {
   return { ...data, initiatives, overlaps };
 }
 
-const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
+/** `label`: what the row shows when the text it sends is too long for one line */
+const SUGGESTIONS: { icon: LucideIcon; text: string; label?: string }[] = [
   { icon: ListChecks, text: "What did the agents get done this week?" },
   { icon: CircleAlert, text: "Where are agents stuck right now?" },
   { icon: GitCompareArrows, text: "Which agents ran into each other?" },
@@ -223,6 +231,7 @@ export function AskPage({
   carry,
   history,
   onAsk,
+  demo,
 }: {
   data: Overview;
   go: Go;
@@ -231,11 +240,13 @@ export function AskPage({
   history?: AskedQuestion[];
   /** Each question asked here – so the chat can be kept and opened again */
   onAsk?: (q: AskedQuestion) => void;
+  /** The web's Demo mode only */
+  demo?: AskDemo;
 }) {
   const [turns, setTurns] = useState<Turn[]>(() =>
     (history ?? []).map((q, i) => {
       const narrowed = scoped(data, q.context);
-      return { id: i + 1, question: q.question, parts: q.parts, context: q.context, data: narrowed, answer: answerOf(narrowed, q.question, q.context.length > 0), steps: [], shown: true };
+      return { id: i + 1, question: q.question, parts: q.parts, context: q.context, data: narrowed, answer: demo?.answer(q.question) ?? answerOf(narrowed, q.question, q.context.length > 0), steps: [], shown: true };
     }),
   );
   const [draft, setDraft] = useState("");
@@ -343,9 +354,10 @@ export function AskPage({
     const id = Date.now();
     const narrowed = scoped(data, asked);
     // The answer is ready at once; the thinking steps play first, then it shows
-    const answer = answerOf(narrowed, text, asked.length > 0);
+    const own = demo?.answer(text);
+    const answer = own ?? answerOf(narrowed, text, asked.length > 0);
     // The steps are made once: a new array on every render would start the thinking over
-    setTurns((t) => [...t, { id, question: text, parts, context: asked, data: narrowed, answer, steps: stepsOf(narrowed, answer), shown: false }]);
+    setTurns((t) => [...t, { id, question: text, parts, context: asked, data: narrowed, answer, steps: own?.steps ?? stepsOf(narrowed, answer), done: own?.done, shown: false }]);
     setDraft("");
     onAsk?.({ question: text, parts, context: asked });
   };
@@ -484,10 +496,10 @@ export function AskPage({
           {composer}
           <div className="ask-suggest">
             <span className="ask-suggest__head">Suggestions</span>
-            {SUGGESTIONS.map(({ icon: Icon, text }) => (
+            {[...(demo ? [demo.suggestion] : []), ...SUGGESTIONS].map(({ icon: Icon, text, label }) => (
               <button key={text} type="button" className="ask-suggest__row" onClick={() => ask(text)}>
                 <Icon size={16} aria-hidden="true" />
-                <span>{text}</span>
+                <span>{label ?? text}</span>
                 <ArrowRight size={14} aria-hidden="true" className="ask-suggest__go" />
               </button>
             ))}
@@ -516,7 +528,7 @@ export function AskPage({
                   stepMs={550}
                   collapseOnDone
                   mark={<RelayLoader />}
-                  doneLabel={`Looked through ${t.data.initiatives.reduce((n, x) => n + x.sessions.length, 0)} sessions`}
+                  doneLabel={t.done ?? `Looked through ${t.data.initiatives.reduce((n, x) => n + x.sessions.length, 0)} sessions`}
                   onDone={() => setTurns((list) => list.map((x) => (x.id === t.id ? { ...x, shown: true } : x)))}
                 />
                 )}

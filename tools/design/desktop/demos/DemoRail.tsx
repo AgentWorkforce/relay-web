@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { ArrowUpRight, Globe, Monitor, Smartphone } from "lucide-react";
 import { useApprovalsDemo } from "./ApprovalsDemo";
 import { useSharingDemo } from "./sharing";
+import { resetSkills } from "./Skills";
 import { SENTENCE } from "./todos-data";
 import { DATA_MODE } from "../model";
 
@@ -82,7 +83,14 @@ export function DemoRail(nav: DemoNav) {
         { on: "web", text: "The manager sees the shared session and the room.", href: `${WEB}&page=group&id=product` },
       ],
     },
-    { title: "Skills and CLAUDE.md", steps: [] },
+    {
+      title: "Skills and CLAUDE.md",
+      steps: [
+        { on: "web", text: "The $148 session: the skill that was missing, and what the others did.", href: `${WEB}&page=cost&id=aws-migration:infra-staging` },
+        { on: "web", text: "All of the team’s skills, and who uses them.", href: `${WEB}&page=skills` },
+        { on: "desktop", text: "Add the missing line to CLAUDE.md.", play: () => (resetSkills(), nav.openSession()) },
+      ],
+    },
   ];
   const demo = open === null ? undefined : DEMOS[open];
 

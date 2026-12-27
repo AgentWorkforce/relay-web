@@ -16,6 +16,8 @@ import { desktopDemo } from "../demo";
 import { COST_AGENT, SESSION_COST } from "./demos/cost-data";
 import { DEMO_AGENT } from "./demos/approvals-data";
 import { PulledLine, SharedRow } from "./demos/sharing";
+import { SkillCard } from "./demos/Skills";
+import { SKILLS_AGENT } from "./demos/skills-data";
 
 type Sent = { text: string; at: number };
 /** Carries one session to the shared transcript, which looks it up in a task */
@@ -67,13 +69,14 @@ export function SessionView({
   const fold = useRef<{ anims: Animation[]; closing: boolean; before: number[] | null; over: boolean }>({ anims: [], closing: false, before: null, over: false });
   const wasAsking = useRef(false);
   const pane = () => chat.current?.closest<HTMLElement>(".ui-as-main") ?? null;
-  // What sits under the ask line in the chat and moves with it (not the absolutely placed unfold button)
+  // What sits under the ask line in the chat and moves with it (not the absolutely placed unfold button). Demo 5's
+  // card sticks right under the ask line, so it moves along
   const movers = () => {
     const wrap = askWrap.current;
     if (!wrap || !chat.current) return [];
     return [...chat.current.children].filter(
       (el): el is HTMLElement =>
-        el instanceof HTMLElement && !!(wrap.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) && !/absolute|fixed|sticky/.test(getComputedStyle(el).position),
+        el instanceof HTMLElement && !!(wrap.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) && (el.classList.contains("dk-skc") || !/absolute|fixed|sticky/.test(getComputedStyle(el).position)),
     );
   };
   const tops = (els: HTMLElement[]) => els.map((el) => el.getBoundingClientRect().top);
@@ -390,6 +393,8 @@ export function SessionView({
         >
           <SidebarLeftIcon size={16} aria-hidden="true" />
         </button>
+        {/* Demo 5, beat 4: a recommendation, right under the header */}
+        {desktopDemo() && s.agentName === SKILLS_AGENT && <SkillCard />}
         <SessionChat data={own} id={s.item.id} />
         {/* Demo 4, beat 2: Acme's agent pulled it in – one quiet line, no notification */}
         {desktopDemo() && s.agentName === DEMO_AGENT && <PulledLine />}

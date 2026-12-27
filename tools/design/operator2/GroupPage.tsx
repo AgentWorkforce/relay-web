@@ -245,7 +245,7 @@ function NewGroup({ onClose, go }: { onClose: () => void; go: Go }) {
   );
 }
 
-function Faces({ members, max = 5 }: { members: Member[]; max?: number }) {
+export function Faces({ members, max = 5 }: { members: Member[]; max?: number }) {
   return (
     <span className="gp-faces">
       {/* Each face names its person on hover (guests with their company); "+n" lists the rest */}

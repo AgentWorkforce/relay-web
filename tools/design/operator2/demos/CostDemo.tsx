@@ -3,8 +3,7 @@
 // page's own parts: the spend bars and their tooltip from the task's Cost tab, the share rows and the
 // Model/Person switch, the stat cards – same classes, same look. Numbers: ./cost-data.ts.
 import { useState } from "react";
-import { Boxes, ChevronRight, Lightbulb, TriangleAlert, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { Boxes, ChevronRight, Lightbulb, Users } from "lucide-react";
 import type { Go } from "../App";
 import { PageHead } from "../PageHead";
 import { faceOf } from "../brands";
@@ -28,21 +27,10 @@ import {
   type Split,
   type Workstream,
 } from "./cost-data";
+import { Meta, SessionList, Track } from "./cost-parts";
+import { SessionSkills } from "./Skills";
 import "../report.css";
 import "./cost.css";
-
-/** Values side by side, each group set apart by a thin vertical line – one look on all three demo pages */
-function Meta({ items }: { items: ReactNode[] }) {
-  return (
-    <span className="dc-meta">
-      {items.map((x, i) => (
-        <span key={i} className="dc-meta__item">
-          {x}
-        </span>
-      ))}
-    </span>
-  );
-}
 
 /** The header's breadcrumbs below Cost: the workstream, then the session */
 export function costCrumbs(id: string | undefined): { label: string; id?: string }[] {
@@ -57,7 +45,7 @@ export function CostDemo({ id, go }: { id?: string; go: Go }) {
   const [wid, sid] = (id ?? "").split(":");
   const w = wid ? workstreamOf(wid) : undefined;
   const s = w && sid ? sessionOf(w, sid) : undefined;
-  if (w && s) return <SessionCost s={s} />;
+  if (w && s) return <SessionCost s={s} go={go} />;
   if (w) return <WorkstreamCost w={w} go={go} />;
   return <WeekCost go={go} />;
 }
@@ -152,12 +140,6 @@ function WeekCost({ go }: { go: Go }) {
 }
 
 const share = (cost: number) => `${Math.round((cost / WEEK.total) * 100)} %`;
-const Track = ({ value, top, hot }: { value: number; top: number; hot?: boolean }) => (
-  <span className="v2-models__track" aria-hidden="true">
-    <span style={{ width: `${(value / top) * 100}%`, background: hot ? "var(--dc-hot)" : undefined }} />
-  </span>
-);
-
 function ByWorkstream({ go }: { go: Go }) {
   const top = Math.max(...WORKSTREAMS.map((w) => w.cost));
   return (
@@ -231,13 +213,8 @@ function Shares({ label, rows }: { label: string; rows: { key: string; icon: Rea
 
 // ---- Beat 3: a workstream and its sessions, by cost ------------------------------------------------------
 
-const FIRST = 10;
-
 function WorkstreamCost({ w, go }: { w: Workstream; go: Go }) {
-  const [all, setAll] = useState(false);
   const list = sessionsOfWorkstream(w);
-  const top = list[0]!.cost;
-  const shown = all ? list : list.slice(0, FIRST);
   return (
     <div className="rp dc">
       <PageHead
@@ -254,53 +231,7 @@ function WorkstreamCost({ w, go }: { w: Workstream; go: Go }) {
             Sessions by cost <span className="v2-h__total">{list.length}</span>
           </h3>
         </div>
-        <div className="dc-cols dc-cols--s" aria-hidden="true">
-          <span>Session</span>
-          <span />
-          <span>Result</span>
-          <span className="dc-num">Cost</span>
-          <span />
-        </div>
-        <ul className="dc-rows">
-          {shown.map((s) => {
-            // A session stands out when something went wrong in it – it says what, instead of a number
-            const hot = !!s.flag;
-            return (
-              <li key={s.id}>
-                <button type="button" className="dc-row dc-row--s" data-hot={hot || undefined} onClick={() => go({ page: "cost", id: `${w.id}:${s.id}` })}>
-                  <span className="dc-session">
-                    <img className="dc-face" src={faceOf(s.person)} alt="" />
-                    <span className="dc-session__text">
-                      <span className="dc-name">
-                        <span className="dc-repo">{s.repo}</span>
-                        {s.title}
-                      </span>
-                      <span className="dc-note">
-                        <Meta items={[s.person, s.model]} />
-                        {/* What went wrong gets its own line under who and which model */}
-                        {s.flag && (
-                          <span className="dc-flag">
-                            <TriangleAlert size={12} aria-hidden="true" />
-                            {s.flag}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                  </span>
-                  <Track value={s.cost} top={top} hot={hot} />
-                  <span className="dc-result">{s.result === "merged" ? "1 PR merged" : s.result === "review" ? "1 PR in review" : "–"}</span>
-                  <b className="dc-num o2-num">{est(s.cost)}</b>
-                  <ChevronRight size={16} aria-hidden="true" className="dc-go" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {list.length > FIRST && (
-          <button type="button" data-slot="gp-more" className="gp-showall" onClick={() => setAll((a) => !a)}>
-            {all ? "Show fewer" : `Show all ${list.length}`}
-          </button>
-        )}
+        <SessionList w={w} list={list} go={go} />
       </section>
     </div>
   );
@@ -308,7 +239,7 @@ function WorkstreamCost({ w, go }: { w: Workstream; go: Go }) {
 
 // ---- Beat 4: one session, step by step -------------------------------------------------------------------
 
-function SessionCost({ s }: { s: DemoSession }) {
+function SessionCost({ s, go }: { s: DemoSession; go: Go }) {
   const top = Math.max(...s.steps.map((x) => x.cost));
   return (
     <div className="rp dc">
@@ -370,6 +301,9 @@ function SessionCost({ s }: { s: DemoSession }) {
           </p>
         )}
       </section>
+
+      {/* Demo 5, only where a session has the data */}
+      <SessionSkills sessionId={s.id} go={go} />
     </div>
   );
 }

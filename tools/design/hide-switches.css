@@ -1,5 +1,5 @@
 /* ⌥H: the switches of the web and desktop prototypes, away for a clean screen (HideSwitches.tsx) */
-:root[data-switches="off"] :is(.gen-switch, .demo-rail, .review-bar, .o-variants, .dk-demos, .dk-devbar) {
+:root[data-switches="off"] :is(.demo-rail, .review-bar, .o-variants, .dk-demos, .dk-devbar) {
   display: none !important;
 }
 .hide-switches {

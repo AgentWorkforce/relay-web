@@ -1,0 +1,181 @@
+/* Demo 5, beat 4: the recommendation at the top of the session's chat and the window behind its Details. Card, dialog,
+   buttons and toast are the app's own (.dk-sreq, .ac2-dialog, .dk-tool, .dk-ib-undo); this places them and keeps the
+   card calmer than an approval */
+
+/* Right under the header, also while the chat scrolls: the text passing under it is covered up to the header and fades
+   out below. Its top margin comes out of the chat's own padding */
+.dk-skc {
+  position: sticky;
+  z-index: 7;
+  top: 0;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin: calc(var(--folded, 0px) - var(--dk-space-8)) auto 0;
+  padding: var(--dk-space-4) 0 var(--dk-space-6);
+  background: linear-gradient(to bottom, var(--panel) calc(100% - var(--dk-space-5)), transparent);
+  transition: opacity 160ms ease, margin-top 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* With the details folded away, "Show details" stands in the chat's top left corner: the card starts under it */
+.dk-session[data-folded] .dk-skc {
+  --folded: var(--dk-space-4);
+}
+/* Fades in when it comes back, not when the session opens */
+.dk-skc[data-back] {
+  animation: dk-skc-in 200ms ease;
+}
+.dk-skc[data-leaving] {
+  opacity: 0;
+}
+@keyframes dk-skc-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The Orchestrator's ask line is open: right under its field. The card takes as much room as without it, so the fold
+   (SessionView) moves everything by the ask line's height alone */
+.dk-session__chat:has(> .dk-session__askwrap:not([hidden])) > .dk-skc {
+  top: calc(var(--dk-ask-h, 0px) - var(--dk-space-4));
+  margin-top: calc(var(--folded, 0px) - var(--dk-space-4));
+  transition: opacity 160ms ease;
+  padding-top: 0;
+}
+.dk-skc > .dk-sreq.dk-sreq {
+  margin: 0;
+  background: color-mix(in srgb, var(--ar-ink) 7%, var(--panel));
+}
+.dk-skc .dk-sreq__icon {
+  color: var(--ar-muted);
+}
+
+/* A narrow chat: the two buttons use the room under the icon too, and wrap before they'd leave the card */
+.dk-skc > .dk-sreq {
+  container-type: inline-size;
+}
+@container (max-width: 360px) {
+  .dk-skc .dk-sreq__foot > .dk-sreq__actions {
+    flex: 1 0 calc(100% + 26px);
+    flex-wrap: wrap;
+    margin-left: -26px;
+  }
+}
+
+/* Never higher than the app window: the middle scrolls, title and buttons stay */
+.dk-window > .ac2-dialog:has(> .dk-skills) {
+  grid-template-rows: minmax(0, 1fr);
+}
+/* Sizes as in the app's other dialogs: 14 for the title, 13 for text, 12 for a label. Icons share one column, all text
+   starts right of it. The sections stand 20px apart */
+.dk-window > .ac2-dialog > .dk-msg.dk-skills {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* Wide enough for the line and each row to stay on one line */
+  width: min(100%, 560px);
+  max-height: 100%;
+  color: var(--ar-muted);
+  font-size: var(--dk-text-sm);
+  line-height: 20px;
+}
+.dk-skills > .dk-msg__head {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-5) var(--dk-space-5) var(--dk-space-1);
+}
+.dk-skills svg {
+  flex: none;
+}
+.dk-skills > .dk-msg__head > svg,
+.dk-skills__item > svg {
+  margin-top: 2px;
+  color: var(--ar-muted);
+}
+.dk-window > .ac2-dialog > .dk-skills .ac2-dialog__title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Its cross ends on the right edge of the text, level with the title's first line */
+.dk-skills > .dk-msg__head > .dk-iconbtn {
+  flex: none;
+  margin: -6px -8px 0 0;
+}
+.dk-skills__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dk-space-5);
+  padding: 0 var(--dk-space-5);
+  overflow-y: auto;
+}
+.dk-window > .ac2-dialog > .dk-skills > .dk-dialog__actions {
+  margin: 0;
+  padding: var(--dk-space-5);
+}
+.dk-window > .ac2-dialog > .dk-skills > .dk-dialog__actions > button {
+  min-height: 0;
+}
+.dk-skills :is(p, ul, h4) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dk-skills p {
+  padding-left: 24px;
+  text-wrap: pretty;
+}
+.dk-skills :is(section, ul) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dk-space-3);
+}
+.dk-skills h4 {
+  color: var(--ar-muted);
+  font-size: var(--dk-text-xs);
+  font-weight: 400;
+  line-height: 16px;
+}
+.dk-skills__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dk-space-2);
+  min-width: 0;
+}
+.dk-skills__item > :last-child {
+  min-width: 0;
+  text-wrap: pretty;
+}
+.dk-skills__name {
+  display: block;
+  color: var(--ar-ink);
+  overflow-wrap: anywhere;
+}
+/* The only filled surface: the file, and the line that comes in */
+.dk-skills > .dk-skills__body > .dk-skills__file {
+  gap: var(--dk-space-2);
+  padding: var(--dk-space-3);
+  border-radius: var(--dk-radius-md);
+  background: var(--v2-fill);
+}
+.dk-skills__file > :last-child > svg {
+  color: var(--status-success, #3fb950);
+}
+.dk-skills code {
+  color: var(--ar-ink);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--dk-text-xs);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.dk-skills__whole {
+  white-space: nowrap;
+}
+
+.dk-skills__toast:is(:hover, :focus-within)::after {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-skc.dk-skc {
+    transition: none;
+    animation: none;
+  }
+}

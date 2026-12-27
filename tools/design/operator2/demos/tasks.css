@@ -652,3 +652,85 @@ button.dt-new:is(:hover, :focus-visible) {
   align-items: center;
   gap: 8px;
 }
+
+/* ---------- The task a sentence to the Orchestrator became (AskTask.tsx) ---------- */
+.at-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  font-size: 13px;
+  line-height: 20px;
+}
+.at-card:has(.at-card__title:hover) {
+  background: var(--v2-hover);
+}
+.at-card > .dt-state {
+  margin-top: 3px;
+}
+.at-card__body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.at-card :is(.at-card__title, .at-card__undo) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.at-card .at-card__title {
+  font-size: 14px;
+  font-weight: 500;
+}
+/* The whole card opens the task */
+.at-card__title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.at-card .at-card__title:focus-visible {
+  outline: 0;
+}
+.at-card__title:focus-visible::after {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.at-card .at-card__undo {
+  position: relative;
+  z-index: 1;
+  border-radius: 6px;
+  color: var(--ar-muted);
+}
+.at-card .at-card__undo:hover {
+  color: var(--ar-ink);
+}
+.at-card__undo:focus-visible {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: 2px;
+}
+.at-card__line,
+.at-card__agent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.at-card__agent {
+  margin-left: 4px;
+}
+.at-gone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ar-muted);
+}

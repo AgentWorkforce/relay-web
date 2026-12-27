@@ -1,5 +1,5 @@
 // Entry for the operator view (served at /operator/<scenario>/ by the workbench's Vite server).
-// Two generations behind the switch at the bottom left (?gen=1|2): v1 is frozen as reviewed on 25 Nov,
+// Opens the demo version; earlier rounds by link only (?gen=1|2|3, see ./gen.ts): v1 is frozen as reviewed on 25 Nov,
 // v2 (../operator2) is the iteration on that feedback – all new work goes there.
 // ?page=overview|overlaps|spend|map picks the page, ?v=1|2|3 its design version (default: overview, v1). Stylesheet order matters: globals declare
 // the cascade layers, then the Agent Relay theme on affectUI tokens, the type scale, font, pages.
@@ -34,7 +34,7 @@ import { DashOverview } from "./DashOverview";
 import { PeoplePage } from "./HomeV2";
 import { pageFrom, rememberVersion } from "./pages";
 import { VariantSwitch } from "./VariantSwitch";
-import { currentGen, GenSwitch } from "./GenSwitch";
+import { currentGen } from "./gen";
 import { OperatorApp2 } from "../operator2/App";
 
 const scenario = scenarioId(location.pathname.split("/")[2]);
@@ -72,6 +72,5 @@ import.meta.hot?.dispose(stopBridge);
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     {gen === "1" ? <V1 /> : <OperatorApp2 scenario={scenario} round={gen === "2" ? 2 : 3} demo={gen === "demo"} />}
-    <GenSwitch gen={gen} />
   </React.StrictMode>,
 );

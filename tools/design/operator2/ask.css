@@ -688,10 +688,19 @@
   width: 100%;
   max-width: none;
 }
-/* the docked composer covers what scrolls under it, with a soft fade above */
+/* the docked composer covers what scrolls under it, with a soft fade above. The cover is wider than the column:
+   the cards draw their outline and shadow just outside it. It is solid by the composer's top edge, so nothing
+   shows in its round corners either. */
 .ask-dock {
   padding-bottom: 64px;
+}
+.ask-dock::before {
+  content: "";
+  position: absolute;
+  inset: -16px -16px 0;
+  z-index: -1;
   background: linear-gradient(to bottom, transparent, var(--panel, rgb(15 27 41)) 24px);
+  pointer-events: none;
 }
 /* the cards are buttons – undo the app's centred button content */
 .ask-card {

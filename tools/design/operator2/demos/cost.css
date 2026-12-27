@@ -126,6 +126,65 @@ button.dc-row:hover .dc-go {
   margin: 0 10px;
   background: color-mix(in srgb, var(--ar-ink) 20%, transparent);
 }
+/* The model with its maker's logo in front */
+.dc-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dc-model .o-logo {
+  width: 16px;
+  height: 16px;
+}
+.dc-model .o-logo__img {
+  width: 10px;
+  height: 10px;
+}
+/* In a list, who and which model stay on one line; where it's tight, the cost bar gives way first */
+.dc-session .dc-meta {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+/* Names take the same width, so the models line up like a column. A phone has no room for that */
+@media (min-width: 641px) {
+  .dc-session .dc-meta__item:first-child {
+    min-width: 80px;
+  }
+}
+/* On a phone the result sits right next to it: closer together, and the model is cut before it runs into that */
+@media (max-width: 640px) {
+  .dc-session .dc-note,
+  .dc-session .dc-meta,
+  .dc-session .dc-meta__item:last-child {
+    min-width: 0;
+  }
+  .dc-session .dc-meta {
+    display: flex;
+  }
+  .dc-session .dc-meta__item + .dc-meta__item::before {
+    flex: none;
+    margin: 0 6px;
+  }
+  .dc-session .dc-flag {
+    align-items: flex-start;
+    white-space: normal;
+  }
+  .dc-session .dc-flag svg {
+    flex: none;
+    margin-top: 3px;
+  }
+  .dc-session .dc-model {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 1200px) {
+  .dc-cols--s,
+  .dc-row--s {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 1fr) 104px 88px 16px;
+  }
+}
 .dc-face--sm {
   width: 16px;
   height: 16px;

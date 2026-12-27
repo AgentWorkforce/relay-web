@@ -1,0 +1,167 @@
+/* Demo rail (27.12.): Demo 1 to 5 on the right edge, each slides out its steps. The desktop prototype's rail
+   (.dk-demos in desktop.css), mirrored: the same grey, sizes and motion. Prototype chrome, the same in light and dark */
+.demo-rail {
+  position: fixed;
+  top: 50%;
+  right: 10px;
+  z-index: 100;
+  font: 12px -apple-system, system-ui, sans-serif;
+  color: #333;
+}
+.demo-rail__tabs {
+  display: grid;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #d9d9de;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+  transform: translateY(-50%);
+}
+.demo-rail :is(button, a) {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.demo-rail__tabs button {
+  height: 28px;
+  padding: 0 8px;
+  white-space: pre;
+}
+/* Set apart from the demos: it isn't one */
+.demo-rail__tabs .hide-switches {
+  position: relative;
+  margin-top: 5px;
+}
+.demo-rail__tabs .hide-switches::before {
+  content: "";
+  position: absolute;
+  inset: -4px 4px auto;
+  border-top: 1px solid rgb(0 0 0 / 0.15);
+}
+.demo-rail :is(button, a):hover {
+  background: rgb(255 255 255 / 0.5);
+}
+.demo-rail :is([aria-expanded="true"], [aria-current="step"]) {
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+}
+.demo-rail :is(button, a):focus-visible {
+  outline: 2px solid #4a90c2;
+  outline-offset: 2px;
+}
+.demo-rail__panel {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 8px);
+  box-sizing: border-box;
+  width: 256px;
+  max-width: calc(100vw - 64px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 8px;
+  border-radius: 12px;
+  background: #e6e6ea;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  transform: translateY(-50%);
+  animation: demo-rail-out 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes demo-rail-out {
+  from {
+    opacity: 0;
+    transform: translate(16px, -50%);
+  }
+}
+.demo-rail__panel :is(h2, p) {
+  margin: 0;
+  padding: 6px 8px;
+}
+.demo-rail__panel h2 {
+  color: inherit;
+  font: 500 13px -apple-system, system-ui, sans-serif;
+}
+.demo-rail__panel p {
+  color: #5c5c64;
+  font-size: 12px;
+  line-height: 16px;
+}
+.demo-rail__panel .demo-rail__hint {
+  margin-top: 4px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.06);
+}
+.demo-rail__panel ol {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.demo-rail__panel li > :is(button, a) {
+  display: grid;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: 8px;
+  line-height: 16px;
+  text-align: left;
+  white-space: normal;
+  justify-content: stretch;
+  align-items: start;
+}
+.demo-rail__on {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #5c5c64;
+}
+.demo-rail__out {
+  margin-left: auto;
+}
+/* Pages that fill the whole width have no margin for the rail to sit in: they end beside it */
+@media (min-width: 561px) {
+  :root:not([data-switches="off"]) .v2-frame:has(> .demo-rail) .flat-shell__content.v2--split {
+    margin-right: 76px;
+  }
+}
+/* No room beside the page's column: just the numbers, and the page ends beside them */
+@media (min-width: 561px) and (max-width: 1360px) {
+  :root:not([data-switches="off"]) .v2-frame:has(> .demo-rail) .flat-shell__content.flat-shell__content {
+    margin-right: 36px;
+  }
+}
+@media (max-width: 1360px) {
+  .demo-rail {
+    right: 5px;
+  }
+  .demo-rail__tabs button {
+    width: 26px;
+    padding: 0;
+  }
+  .demo-rail__tabs span {
+    display: none;
+  }
+  /* Just the keys; the button's title says what they do */
+  .demo-rail__tabs .hide-switches {
+    font-size: 0;
+  }
+  .demo-rail__tabs .hide-switches kbd {
+    margin: 0;
+    font-size: 12px;
+  }
+}
+/* On a phone the app gets the whole width */
+@media (max-width: 560px) {
+  .demo-rail {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-rail__panel {
+    animation: none;
+  }
+}

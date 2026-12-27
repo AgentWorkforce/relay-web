@@ -1,5 +1,5 @@
-// Hides and shows everything that steers a prototype but isn't part of its design (Florian, 27.12.): the round and
-// data switches and the demo rail, on web and desktop – for a clean screen while presenting or recording.
+// Hides and shows everything that steers a prototype but isn't part of its design (Florian, 27.12.): the demo
+// rail and the data switches, on web and desktop – for a clean screen while presenting or recording.
 // ⌥H (Alt+H) works everywhere, also while typing. The button that says so sits with the switches and goes with them.
 // Kept for this tab, so it survives going from page to page; a new tab always shows them.
 import { useEffect } from "react";

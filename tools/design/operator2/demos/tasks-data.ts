@@ -101,6 +101,18 @@ export function addTask(title: string) {
   set({ tasks: [task, ...store.tasks] });
 }
 
+/** Step 1: what Ana tells the Orchestrator, word for word, and the board's task it becomes */
+export const SENTENCE = "We still need to tear down the old staging VMs once the new cluster is healthy. Leo can take it.";
+export const SENTENCE_TASK_ID = "tear-down";
+/** Asked (again): the task is on the board as planned, at the top of To do – so the demo can be played twice */
+export function addSentenceTask() {
+  const task = ALL.find((t) => t.id === SENTENCE_TASK_ID)!;
+  set({ tasks: [task, ...store.tasks.filter((t) => t.id !== SENTENCE_TASK_ID)] });
+}
+export function removeTask(id: string) {
+  set({ tasks: store.tasks.filter((t) => t.id !== id) });
+}
+
 export type Pick = { harness: string; model: string; where: string };
 
 /** Beat 4: an agent takes the to-do – it moves to In progress, starting, and is active a moment later */

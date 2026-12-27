@@ -3,7 +3,7 @@
 // Demo code lives in its own folders (operator2/demos/, desktop/demos/); shared files only get small hooks
 // behind isDemo(), so a demo is easy to drop or to move into the current prototype later.
 //
-// Web: Demo is the fourth button of the round switch (?gen=demo, see operator/GenSwitch.tsx).
+// Web: always on since 27.12. (Florian); ?gen=1|2|3 in a link still shows the earlier rounds (operator/gen.ts).
 // Desktop: always on since 27.12. (Florian); the demos' steps are in the rail left of the window
 // (desktop/demos/DemoRail.tsx). ?demo=0 in a link still shows the prototype without them.
 

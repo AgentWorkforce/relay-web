@@ -42,6 +42,7 @@ const FACES: Record<string, string> = {
   "Ana Silva": "ana",
   "Maya Chen": "maya",
   "Julia Rossi": "julia",
+  "Julia Kim": "julia",
   "Priya Shah": "priya",
   "Leo Martin": "leo",
   "Omar Haddad": "omar",

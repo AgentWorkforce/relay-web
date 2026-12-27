@@ -1,0 +1,191 @@
+/* Demo 5 – What shaped this session, and the Skills pages. Rows, faces and lists are Demo 2's (cost.css). That file
+   may load after this one: where a rule here changes one of its own, it names both classes. */
+
+/* What would have helped, on a quiet fill. Nothing is broken, so nothing here is amber */
+.sk-gap {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--v2-fill);
+  color: var(--ar-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.sk-gap p {
+  margin: 0;
+}
+.sk-gap code {
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ar-ink) 6%, transparent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sk-gap__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sk-label {
+  margin: 0;
+  color: var(--ar-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.sk-label--rows {
+  padding: 8px 12px;
+}
+
+.sk-name {
+  font-weight: 500;
+}
+.sk-name--link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ar-ink);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ar-ink) 30%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.sk-name--link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Used: the chevron stands where the cost steps above have their number */
+.dc-row.sk-row {
+  position: relative;
+  grid-template-columns: 24px 120px minmax(0, 1fr);
+  line-height: 20px;
+}
+.sk-row:hover {
+  background: var(--v2-hover);
+}
+.sk-toggle {
+  display: grid;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ar-faint);
+  cursor: pointer;
+}
+.sk-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.sk-row .sk-name--link {
+  position: relative;
+  z-index: 1;
+}
+/* The ring goes around what a click takes: the row */
+.flat-shell:not(.dk-shell) .sk-row .sk-toggle:focus-visible {
+  outline: none;
+}
+.sk-toggle:focus-visible::after {
+  outline: 2px solid var(--ar-blue);
+  outline-offset: -2px;
+}
+.sk-toggle svg {
+  transition: transform 120ms ease;
+}
+.sk-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.sk-did {
+  color: var(--ar-muted);
+}
+.sk-whole {
+  white-space: nowrap;
+}
+.sk-more {
+  margin: 0;
+  padding: 4px 12px 12px 188px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.sk-more dt {
+  color: var(--ar-muted);
+  font-size: 12px;
+}
+.sk-more dd {
+  margin: 0;
+  color: var(--ar-ink);
+}
+
+/* The Skills page */
+.dc-cols--skill,
+.dc-row--skill {
+  grid-template-columns: minmax(0, 1fr) 160px 128px 16px;
+}
+.sk-skill {
+  display: grid;
+  min-width: 0;
+  line-height: 20px;
+  white-space: normal;
+}
+.dc-row.sk-gaprow {
+  grid-template-columns: minmax(0, 1fr) 16px;
+  width: calc(100% + 16px);
+  margin: 0 -8px -8px;
+  padding-inline: 8px;
+}
+.sk-none {
+  white-space: nowrap;
+}
+.sk-quote {
+  margin: 0;
+  color: var(--ar-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.sk-quote.o2-muted {
+  color: var(--ar-muted);
+}
+
+/* A phone: what the agent did goes under the name; the people are on the skill's own page */
+@media (max-width: 559px) {
+  .dc-row.sk-row {
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 2px 12px;
+    padding-block: 8px;
+  }
+  .sk-toggle {
+    grid-row: 1 / span 2;
+    align-self: start;
+    padding-top: 2px;
+  }
+  .sk-row .sk-did {
+    grid-column: 2;
+  }
+  .sk-more {
+    padding-left: 40px;
+  }
+  .dc-row--skill {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+  }
+  .sk-people {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-toggle svg {
+    transition: none;
+  }
+}
+/* Touch: the names' 40px targets (../a11y.css) reach over the lines around them instead of pushing them apart */
+@media (pointer: coarse) {
+  .sk-name--link {
+    margin-block: -10px;
+  }
+}

@@ -1,10 +1,11 @@
 // The demo rail left of the window, and the demos' agent on every page (the demos are on by default)
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AgentsPageV2 } from "./desktop/AgentsPageV2";
 import { withChatSessions } from "./desktop/chats";
 import { DemoRail } from "./desktop/demos/DemoRail";
 import { sharing } from "./desktop/demos/sharing";
+import { resetSkills, SkillCard } from "./desktop/demos/Skills";
 import { isOpen, REQUESTS, resetInbox, useInbox } from "./desktop/inbox";
 import { desktopData } from "./desktop/model";
 
@@ -29,9 +30,54 @@ it("slides out one demo's steps at a time, each with its device", () => {
   expect(within(screen.getByRole("region", { name: "Approvals from anywhere" })).getByRole("link", { name: /Step 1 Mobile/ })).toHaveAttribute("target", "_blank");
   open(5);
   expect(screen.queryByRole("region", { name: "Approvals from anywhere" })).toBeNull();
-  expect(screen.getByText("Not designed yet.")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Skills and CLAUDE.md" })).toBeInTheDocument();
   fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByText("Not designed yet.")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Skills and CLAUDE.md" })).toBeNull();
+});
+
+it("recommends the missing skill: add or dismiss, on the card or behind Details, with Undo", async () => {
+  resetSkills();
+  const view = () => render(<><DemoRail {...nav} /><div><SkillCard /><form className="dk-composer"><textarea aria-label="Message" /></form></div></>);
+  const { unmount } = view();
+  const card = () => screen.queryByRole("region", { name: "Recommendation" });
+  const button = (name: string, within_ = card()!) => within(within_).getByRole("button", { name });
+  // Details opens the window; Escape, Close and a click beside it only close that
+  for (const close of [
+    () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }),
+    () => fireEvent.click(screen.getByRole("button", { name: "Close" })),
+    () => fireEvent.mouseDown(screen.getByRole("dialog").parentElement!),
+  ]) {
+    button("Details").focus();
+    fireEvent.click(button("Details"));
+    expect(screen.getByRole("dialog", { name: "Load aws-iam on AWS access errors?" })).toContainElement(document.activeElement as HTMLElement);
+    close();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button("Details")).toHaveFocus();
+  }
+  // Dismissed on the card, and back
+  fireEvent.click(button("Dismiss"));
+  await waitFor(() => expect(card()).toBeNull());
+  expect(screen.getByRole("status")).toHaveTextContent("Recommendation dismissed.");
+  expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(button("Details")).toHaveFocus();
+  expect(screen.queryByRole("status")).toBeNull();
+  // Added in the window
+  fireEvent.click(button("Details"));
+  fireEvent.click(button("Add to CLAUDE.md", screen.getByRole("dialog")));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(card()).toBeNull());
+  expect(screen.getByRole("status")).toHaveTextContent("Added to CLAUDE.md. New sessions will follow it.");
+  expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  // It stays decided on the next visit, until the rail starts over
+  unmount();
+  view();
+  expect(card()).toBeNull();
+  open(5);
+  fireEvent.click(screen.getByRole("button", { name: /Step 3 Desktop/ }));
+  expect(nav.openSession).toHaveBeenCalled();
+  expect(card()).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("plays any step of the approvals from any state", () => {

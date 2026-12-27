@@ -3,7 +3,7 @@
 // no design versions, no second rail. Every page has its own URL, so a task or an overlap can be
 // linked to directly (?page=task&id=…), and the browser's back button works.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { CalendarDays, ChartGantt, Coins, ShieldCheck, Waypoints, ChevronDown, ChevronRight, FileText, FolderOpen, Hash, GitCompareArrows, ListTodo, RefreshCw, Users } from "lucide-react";
+import { BookOpen, CalendarDays, ChartGantt, Coins, ShieldCheck, Waypoints, ChevronDown, ChevronRight, FileText, FolderOpen, Hash, GitCompareArrows, ListTodo, RefreshCw, Users } from "lucide-react";
 import { AppShellFlat } from "../../../src/affectui/screens/app-shell-flat/component";
 import { DropdownMenu } from "../../../src/affectui/registry/dropdown-menu/component.clean";
 import type { MenuItem, ShellNavItem } from "../../../src/affectui/screens/app-shell/component";
@@ -18,9 +18,12 @@ import { AskPage, type AskedQuestion } from "./AskPage";
 import { addQuestion, chatById, RecentChats, startChat } from "./chats";
 import { CostPage } from "./CostPage";
 import { CostDemo, costCrumbs } from "./demos/CostDemo";
+import { askTaskDemo, isTaskSentence } from "./demos/AskTask";
+import { DemoRail } from "./demos/DemoRail";
+import { skillCrumb, SkillsDemo } from "./demos/SkillsPage";
 import { TasksDemo } from "./demos/TasksDemo";
 import { TaskDetail } from "./demos/TaskDetail";
-import { setDemoData, useDemoTasks } from "./demos/tasks-data";
+import { addSentenceTask, setDemoData, useDemoTasks } from "./demos/tasks-data";
 import { setCostWorst } from "./demos/cost-data";
 import { AccessPage } from "./AccessPage";
 import { AccessV2 } from "./AccessV2";
@@ -47,7 +50,7 @@ import { ConnectRoom, roomTitle, sharingRows } from "./demos/Sharing";
 import { ROOM_ID, setSharingWorst } from "./demos/sharing-data";
 import { SessionChat } from "./SessionChat";
 
-export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask"; /** An earlier chat from Recent chats; none: the overview */ chat?: string } | { page: "cost"; /** Demo only: a workstream, or "workstream:session" */ id?: string } | { page: "access" };
+export type Route = { page: "tasks" } | { page: "groups" } | { page: "group"; id: string } | { page: "task"; id: string } | { page: "session"; id: string } | { page: "overlaps" } | { page: "overlap"; id: string } | { page: "report" } | { page: "timeline" } | { page: "ask"; /** An earlier chat from Recent chats; none: the overview */ chat?: string } | { page: "cost"; /** Demo only: a workstream, or "workstream:session" */ id?: string } | { page: "skills"; /** Demo only: a skill by its name */ id?: string } | { page: "access" };
 export type Go = (to: Route) => void;
 
 function routeFrom(search: string): Route {
@@ -74,6 +77,8 @@ function routeFrom(search: string): Route {
       return { page: "ask", chat: p.get("chat") ?? undefined };
     case "cost":
       return id ? { page: "cost", id } : { page: "cost" };
+    case "skills":
+      return id ? { page: "skills", id } : { page: "skills" };
     case "access":
       return { page: "access" };
     case "overlap":
@@ -123,6 +128,7 @@ function Freshness({ at, onRefresh }: { at: number; onRefresh: () => void }) {
 export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: ScenarioId; round?: 2 | 3; demo?: boolean }) {
   const [route, setRoute] = useState<Route>(() => {
     const r = routeFrom(location.search);
+    if (r.page === "skills" && !demo) return { page: "tasks" };
     // Round 3 opens on the chat
     if (round >= 3 && !new URLSearchParams(location.search).get("page")) return { page: "ask" };
     return (r.page === "report" || r.page === "timeline" || r.page === "ask" || r.page === "cost" || r.page === "access" || r.page === "group" || r.page === "groups") && round < 3 ? { page: "tasks" } : r;
@@ -337,7 +343,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
   // Demo 4: the room with Acme opens read only, on the session route
   const room = demo && route.page === "session" && route.id === ROOM_ID;
   const sharingDemo = demo && (room || (route.page === "group" && route.id === "product"));
-  const costDemo = demo && (route.page === "cost" || route.page === "tasks" || !!demoTask);
+  const costDemo = demo && (route.page === "cost" || route.page === "skills" || route.page === "tasks" || !!demoTask);
   const filtered = groupsOn && !costDemo && (route.page === "tasks" || route.page === "overlaps" || route.page === "cost" || route.page === "access" || route.page === "group");
   const scopeIds = groupsOn ? filterIds(groupFilter, groupStore.joined) : null;
   const tagIds = groupsOn && tagFilter.length ? tagFilter : null;
@@ -353,7 +359,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
     { label: "Tasks", icon: ListTodo },
     ...(groupsOn ? [{ label: "Groups", icon: Users }] : []),
     { label: "Overlaps", icon: GitCompareArrows, count: openOverlaps },
-    ...(round >= 3 ? [{ label: "Report", icon: FileText }, { label: "Timeline", icon: ChartGantt }, { label: "Cost", icon: Coins }, { label: "Access", icon: ShieldCheck }] : []),
+    ...(round >= 3 ? [{ label: "Report", icon: FileText }, { label: "Timeline", icon: ChartGantt }, { label: "Cost", icon: Coins }, ...(demo ? [{ label: "Skills", icon: BookOpen }] : []), { label: "Access", icon: ShieldCheck }] : []),
   ];
   const accountItems: MenuItem[] = [
     {
@@ -370,7 +376,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
       })),
     },
   ];
-  const active = route.page === "groups" ? "Groups" : route.page === "group" ? "" : route.page === "ask" ? (route.chat ? "" : "Orchestrator") : route.page === "report" ? "Report" : route.page === "timeline" ? "Timeline" : route.page === "cost" ? "Cost" : route.page === "access" ? "Access" : route.page === "overlaps" || route.page === "overlap" ? "Overlaps" : "Tasks";
+  const active = route.page === "groups" ? "Groups" : route.page === "group" ? "" : route.page === "ask" ? (route.chat ? "" : "Orchestrator") : route.page === "report" ? "Report" : route.page === "timeline" ? "Timeline" : route.page === "cost" ? "Cost" : route.page === "skills" ? "Skills" : route.page === "access" ? "Access" : route.page === "overlaps" || route.page === "overlap" ? "Overlaps" : "Tasks";
   // Where you are, as in Interfere's header: the section, then each page on the way here – each step back
   // a click away, so the pages themselves need no back button
   const crumbs: { label: string; to?: Route }[] = [];
@@ -389,6 +395,11 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
     crumbs.push({ label: "Cost", to: { page: "cost" } });
     // Demo 2: the workstream and the session you drilled into
     if (demo) for (const c of costCrumbs(route.id)) crumbs.push({ label: c.label, to: c.id ? { page: "cost", id: c.id } : undefined });
+  }
+  else if (route.page === "skills") {
+    crumbs.push({ label: "Skills", to: { page: "skills" } });
+    const skill = skillCrumb(route.id);
+    if (skill) crumbs.push({ label: skill });
   }
   else if (route.page === "access") crumbs.push({ label: "Access" });
   else if (room) {
@@ -421,15 +432,18 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
   if (route.page === "ask") {
     const open = route.chat;
     const onAsk = (q: AskedQuestion) => {
+      // Demo 3: the sentence puts its task on the board
+      if (demo && isTaskSentence(q.question)) addSentenceTask();
       if (open && chatById(open)) return addQuestion(open, q);
       const to: Route = { page: "ask", chat: startChat(q) };
       history.replaceState(null, "", urlOf(to));
       setRoute(to);
     };
-    page = <AskPage key={askKey} data={data} go={go} history={chatById(open)?.questions} onAsk={onAsk} />;
+    page = <AskPage key={askKey} data={data} go={go} history={chatById(open)?.questions} onAsk={onAsk} demo={demo ? askTaskDemo(go) : undefined} />;
   }
   else if (route.page === "report") page = <ReportV2 period={period} go={go} />;
   else if (route.page === "cost") page = demo ? <CostDemo id={route.id} go={go} /> : <CostPage period={period} groups={scopeIds} tags={tagIds} />;
+  else if (route.page === "skills") page = <SkillsDemo id={route.id} go={go} />;
   else if (route.page === "timeline") page = timelineLayout === 2 ? <TimelineV2 day={timelineDay} /> : <TimelinePage period={period} />;
   else if (demoTask) page = <TaskDetail t={demoTask} go={go} />;
   else if (room) page = <ConnectRoom />;
@@ -471,6 +485,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
           if (label === "Report") return go({ page: "report" });
           if (label === "Timeline") return go({ page: "timeline" });
           if (label === "Cost") return go({ page: "cost" });
+          if (label === "Skills") return go({ page: "skills" });
           if (label === "Access") go({ page: "access" });
         }}
         workspace={data.org}
@@ -482,8 +497,8 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
         sidebarContent={
           groupsOn ? (
             <>
-              <RecentChats route={route} go={go} />
               <GroupsNav route={route} go={go} />
+              <RecentChats route={route} go={go} />
             </>
           ) : undefined
         }
@@ -524,7 +539,7 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
           actions: (
             <span className="o-head-actions">
               {/* The report reads a finished export – nothing to refresh; its period still applies */}
-              {route.page !== "report" && route.page !== "timeline" && route.page !== "ask" && route.page !== "cost" && <Freshness at={refreshed} onRefresh={refresh} />}
+              {route.page !== "report" && route.page !== "timeline" && route.page !== "ask" && route.page !== "cost" && route.page !== "skills" && <Freshness at={refreshed} onRefresh={refresh} />}
               {/* The timeline (v2) reads one day at a time: its picker is a day, not a period */}
               {filtered && (
                 <>
@@ -553,7 +568,8 @@ export function OperatorApp2({ scenario, round = 2, demo = false }: { scenario: 
       >
         <main className={`o2 v2 flat-shell__content${(route.page === "task" && !demoTask) || (route.page === "session" && sessionLayout === 1 && !room) ? " v2--split" : ""}`} data-demo={demo || undefined}>{page}</main>
       </AppShellFlat>
-      {/* The review bar is for the design rounds – the demo shows only the round switch in the sidebar */}
+      {demo && <DemoRail go={go} />}
+      {/* The review bar is for the design rounds – the demo has its rail on the right instead */}
       {!demo && (
       <DataSwitch
         value={density}
