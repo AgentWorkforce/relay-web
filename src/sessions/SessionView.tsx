@@ -68,6 +68,8 @@ import { ChartGantt, Network } from "lucide-react";
 
 import { SessionModelSummary } from "./model-summary";
 import { useSessionSummary } from "./use-session-summary";
+import { useLiveEvents } from "./use-live-events";
+import { applyLive, type LiveEvent } from "./live";
 import { analytics } from "../analytics";
 import { useShellAccount } from "../shell/shell";
 
@@ -138,6 +140,8 @@ function noticeCopy(panel: Panel, failure: PanelFailure) {
 
 const MAX_TURN_PAGES = 50;
 const MAX_CITATION_PAGES = 20;
+/** Pages a live resync reads again in the background before falling back to a visible reload. */
+const MAX_LIVE_RELOAD_PAGES = 20;
 
 // A value the scrubber replaced whole (`[REDACTED]`) says nothing to show.
 const text = (value: unknown) =>
@@ -294,7 +298,7 @@ export function SessionView({
   } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
   const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
   const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
-  const data = useMemo<Loaded | null>(() => {
+  const paged = useMemo<Loaded | null>(() => {
     if (!loaded) return null;
     if (!extraEvents && !extraTurns) return loaded;
     const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
@@ -312,6 +316,35 @@ export function SessionView({
       ...(incomplete ? { incomplete } : {}),
     };
   }, [loaded, extraEvents, extraTurns]);
+  // While the session is open and its whole transcript is loaded, its live
+  // stream adds new activity as it is stored. The reads above stay the base
+  // and the fallback: a refused or broken stream only pauses the updates.
+  const reloadEvents = useCallback(async (signal: AbortSignal): Promise<LiveEvent[] | null> => {
+    const rows: LiveEvent[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < MAX_LIVE_RELOAD_PAGES; page += 1) {
+      const next = await sessionEvents(workspaceId, { sessionId, source }, cursor, signal);
+      // A partial read shows its notice through the page's own retry instead.
+      if (next.incomplete) return null;
+      rows.push(...next.events);
+      cursor = next.nextCursor;
+      if (!cursor) return rows;
+    }
+    return null;
+  }, [workspaceId, sessionId, source]);
+  const live = useLiveEvents({
+    workspaceId,
+    sessionId,
+    source,
+    baseKey: eventsKey,
+    enabled: !!eventsLoad.data && historySettled && !!paged && !paged.nextCursor,
+    reload: reloadEvents,
+    fallback: () => retryPanel("events"),
+  });
+  const data = useMemo<Loaded | null>(() => {
+    if (!paged || (!live.base && !live.rows.rows.size && !live.rows.removed.size)) return paged;
+    return { ...paged, events: applyLive(live.base ?? paged.events, live.rows) };
+  }, [paged, live]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
