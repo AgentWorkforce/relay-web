@@ -316,9 +316,13 @@ export function SessionView({
       ...(incomplete ? { incomplete } : {}),
     };
   }, [loaded, extraEvents, extraTurns]);
-  // While the session is open and its whole transcript is loaded, its live
-  // stream adds new activity as it is stored. The reads above stay the base
-  // and the fallback: a refused or broken stream only pauses the updates.
+  // While the session is open, its live stream adds new activity as it is
+  // stored. It starts as soon as the first events page has loaded: a stream
+  // opened without a cursor begins at the newest uploads, so a long session
+  // is live at its newest edge while older pages are still to load ("Load
+  // later events" fills the middle; rows merge by key, so overlaps are
+  // harmless). The reads above stay the base and the fallback: a refused or
+  // broken stream only pauses the updates.
   const reloadEvents = useCallback(async (signal: AbortSignal): Promise<LiveEvent[] | null> => {
     const rows: LiveEvent[] = [];
     let cursor: string | null = null;
@@ -337,13 +341,17 @@ export function SessionView({
     sessionId,
     source,
     baseKey: eventsKey,
-    enabled: !!eventsLoad.data && historySettled && !!paged && !paged.nextCursor,
+    enabled: !!eventsLoad.data,
+    whole: !!paged && !paged.nextCursor,
     reload: reloadEvents,
     fallback: () => retryPanel("events"),
   });
   const data = useMemo<Loaded | null>(() => {
     if (!paged || (!live.base && !live.rows.rows.size && !live.rows.removed.size)) return paged;
-    return { ...paged, events: applyLive(live.base ?? paged.events, live.rows) };
+    // A resync's background read is whole, so it ends the paging too.
+    return live.base
+      ? { ...paged, events: applyLive(live.base, live.rows), nextCursor: null }
+      : { ...paged, events: applyLive(paged.events, live.rows) };
   }, [paged, live]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;

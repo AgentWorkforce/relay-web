@@ -1,5 +1,5 @@
 // Keeps an open session's transcript current from its live stream (live.ts).
-// The rows `/events` returned stay the base; the stream's deltas are held
+// The rows `/events` returned so far stay the base, however many pages are left; the stream's deltas are held
 // beside them and applied on top. A resync reads `/events` again in the
 // background and swaps the base in place; if that read can't be made whole,
 // the page's own events retry runs instead.
@@ -38,6 +38,7 @@ export function useLiveEvents({
   source,
   baseKey,
   enabled,
+  whole,
   reload,
   fallback,
 }: {
@@ -46,8 +47,14 @@ export function useLiveEvents({
   source: string;
   /** The events read the deltas apply to; a new key starts over. */
   baseKey: string;
-  /** Live only once the base holds the whole transcript (no later page), so nothing falls between. */
+  /** Follow once the first events page has loaded. */
   enabled: boolean;
+  /**
+   * The base holds the whole transcript (no later page). Only then can a late
+   * cursorless opening leave a gap no read fills; with later pages to load,
+   * "Load later events" reads up to the newest edge.
+   */
+  whole: boolean;
   /** Read every `/events` page again; null when that can't be done whole. */
   reload: (signal: AbortSignal) => Promise<LiveEvent[] | null>;
   /** Reload the transcript the page's usual way. */
@@ -55,16 +62,16 @@ export function useLiveEvents({
 }): LiveEvents {
   const [state, setState] = useState<{ key: string } & LiveEvents>({ key: baseKey, ...NONE });
   const held = useRef<{ key: string; live: LiveSession; baseAt: number; stopped: boolean } | null>(null);
-  const callbacks = useRef({ reload, fallback });
+  const callbacks = useRef({ reload, fallback, whole });
   useEffect(() => {
-    callbacks.current = { reload, fallback };
+    callbacks.current = { reload, fallback, whole };
   });
   const visible = usePageVisible();
 
   useEffect(() => {
     if (!enabled) return;
-    // Made as soon as the base is whole, even in a hidden tab, so `baseAt` is
-    // when that base was read.
+    // Made as soon as the base has loaded, even in a hidden tab, so `baseAt`
+    // is when that base was read.
     if (held.current?.key !== baseKey) {
       const key = baseKey;
       held.current = {
@@ -101,7 +108,13 @@ export function useLiveEvents({
     };
     void (async () => {
       while (!signal.aborted) {
-        if (!session.live.cursor && Date.now() - session.baseAt > STALE_BASE_MS && !(await resync())) return;
+        if (
+          !session.live.cursor &&
+          callbacks.current.whole &&
+          Date.now() - session.baseAt > STALE_BASE_MS &&
+          !(await resync())
+        )
+          return;
         if (signal.aborted) return;
         const outcome = await session.live.run(signal);
         if (outcome === "resync") {

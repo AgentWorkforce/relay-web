@@ -1,7 +1,7 @@
 // An open session follows its live stream: new activity appears without a
 // reload, a resync reads /events again in place, and a refused stream leaves
 // the transcript as /events returned it.
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionView } from "./SessionView";
 import { forgetReadApiAccess } from "./read-api";
@@ -120,13 +120,36 @@ it("keeps the transcript /events returned when there is no live stream", async (
   expect(screen.getByText("First reply")).toBeInTheDocument();
 });
 
-it("waits for the whole transcript before following, so nothing falls between", async () => {
-  eventsReply = () => ({ events: [row("e1", "First reply", 1)], members: [], nextCursor: "more", error: false });
+it("follows a long session at its newest edge at once, and paging in older history overlaps harmlessly", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  eventsReply = () => ({ events: [row("e1", "First reply", 1)], members: [], nextCursor: "page-2", error: false });
   serve();
   view();
   expect(await screen.findByText("First reply")).toBeInTheDocument();
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(reads("live")).toHaveLength(0);
+  // Live opens right after the first page, without a cursor, while later pages remain.
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  expect(reads("live")[0]!.searchParams.has("cursor")).toBe(false);
+  expect(screen.getByRole("button", { name: "Load later events" })).toBeInTheDocument();
+  // The opening frames hold the newest uploads, revised once already.
+  live.push(
+    frame("ready", { sessionId: "s", source: "codex", complete: false }),
+    frame("events", { events: [row("e8", "Newest reply, revised", 8), row("e9", "Live edge reply", 9)], removed: [], cursor: "c1", storedAt: null }),
+  );
+  expect(await screen.findByText("Live edge reply")).toBeInTheDocument();
+  expect(reads("events")).toHaveLength(1);
+  // The next page reaches the live edge: its copy of e8 is older, and the live revision stays.
+  eventsReply = () => ({ events: [row("e5", "Middle reply", 5), row("e8", "Newest reply", 8)], members: [], nextCursor: null, error: false });
+  fireEvent.click(screen.getByRole("button", { name: "Load later events" }));
+  expect(await screen.findByText("Middle reply")).toBeInTheDocument();
+  expect(reads("events")[1]!.searchParams.get("cursor")).toBe("page-2");
+  expect(screen.getAllByText("Newest reply, revised")).toHaveLength(1);
+  expect(screen.queryByText("Newest reply")).not.toBeInTheDocument();
+  expect(screen.getAllByText("Live edge reply")).toHaveLength(1);
+  // Still the same stream: paging never restarts it.
+  expect(reads("live")).toHaveLength(1);
+  live.push(frame("events", { events: [row("e10", "After paging", 10)], removed: [], cursor: "c2", storedAt: null }));
+  expect(await screen.findByText("After paging")).toBeInTheDocument();
 });
 
 it("starts from the read it shows when a hidden tab becomes visible", async () => {
@@ -148,4 +171,26 @@ it("starts from the read it shows when a hidden tab becomes visible", async () =
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(reads("live")).toHaveLength(1);
   vi.restoreAllMocks();
+});
+
+it("a resync in a long session reads every page again in place, ending the paging", async () => {
+  const first = openStream();
+  const second = openStream();
+  liveReplies = [() => first.response, () => second.response];
+  eventsReply = () => ({ events: [row("e1", "First reply", 1)], members: [], nextCursor: "page-2", error: false });
+  serve();
+  view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  const pages: Record<string, Record<string, unknown>> = {
+    "": { events: [row("e1", "First reply", 1)], members: [], nextCursor: "page-2", error: false },
+    "page-2": { events: [row("e2", "Second page reply", 2)], members: [], nextCursor: null, error: false },
+  };
+  eventsReply = () => pages[reads("events").at(-1)!.searchParams.get("cursor") ?? ""]!;
+  first.push(frame("resync", { reason: "source_removed" }));
+  expect(await screen.findByText("Second page reply")).toBeInTheDocument();
+  expect(screen.getByText("First reply")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Load later events" })).not.toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(2));
+  expect(reads("live")[1]!.searchParams.has("cursor")).toBe(false);
 });
