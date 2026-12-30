@@ -419,3 +419,25 @@ it("follows the stream after one reread when the base is stale again by the time
   expect(reads("events")).toHaveLength(2);
   vi.restoreAllMocks();
 });
+
+it("keeps a transcript recovered by a resync when every first read had failed", async () => {
+  const first = openStream();
+  const second = openStream();
+  liveReplies = [() => first.response, () => second.response];
+  panelReplies = { events: partial, turns: partial, timing: partial, catalog: partial };
+  serve();
+  view();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  first.push(
+    frame("ready", { sessionId: "s", source: "codex", complete: true }),
+    frame("events", { events: [row("e1", "Brand new session", 1)], removed: [], cursor: "c", storedAt: null }),
+  );
+  expect(await screen.findByText("Brand new session")).toBeInTheDocument();
+  // /events can be read now; the resync's reread replaces the live rows.
+  delete panelReplies.events;
+  eventsReply = () => ({ events: [row("e1", "Brand new session", 1), row("e2", "Read again", 2)], members: [], nextCursor: null, error: false });
+  first.push(frame("resync", { reason: "source_removed" }));
+  expect(await screen.findByText("Read again")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(2));
+  expect(screen.getByText("Brand new session")).toBeInTheDocument();
+});

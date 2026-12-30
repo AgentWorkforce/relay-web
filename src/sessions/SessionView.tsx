@@ -319,8 +319,9 @@ export function SessionView({
     reload: reloadEvents,
     fallback: () => retryPanel("events"),
   });
-  // A live stream that holds the whole session is a transcript, whatever the other reads answered.
-  const liveTranscript = live.complete && live.rows.rows.size > 0;
+  // A live stream that holds the whole session is a transcript, whatever the other reads answered;
+  // so is a resync's reread of /events, which clears the live rows it replaces.
+  const liveTranscript = (live.complete && live.rows.rows.size > 0) || !!live.base;
   const failures = {
     events: eventsLoad.error && !liveTranscript ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
