@@ -48,8 +48,8 @@ function Setting({ workspaceId, isOwner }: { workspaceId: string; isOwner: boole
         <div className="space-y-1">
           <h3 id={`${id}-title`} className="font-medium">Share new sessions with groups</h3>
           <p id={`${id}-about`} className="text-sm text-muted-foreground">
-            When a member starts a session, everyone in their groups can read it. Owners' sessions stay private
-            unless they share them. Sessions that already exist don't change.
+            When this is on and a member starts a session, everyone in their groups can read it. Owners' new
+            sessions stay private unless they share them. Sessions that already exist don't change.
           </p>
         </div>
         {current.data && (
