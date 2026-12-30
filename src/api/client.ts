@@ -34,7 +34,10 @@ export async function read(path: string, signal: AbortSignal, options: { coverag
     const body = await response.json().catch(() => null);
     const code = body?.reason ?? body?.error;
     throw new ReadError(
-      "Couldn’t load your sessions. Please try again.",
+      // Control says this when the session is not the reader's to open, or does not exist: one answer for both.
+      code === "session_not_readable"
+        ? "This session doesn’t exist, or it isn’t shared with you."
+        : "Couldn’t load your sessions. Please try again.",
       typeof code === "string" ? code : null,
       response.status,
       retryAfterMs(response.headers.get("Retry-After")),

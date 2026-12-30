@@ -175,6 +175,16 @@ it("keeps the full-page error when the session can't be found, even if enrichmen
   expect(screen.queryByRole("region", { name: "Conversation" })).not.toBeInTheDocument();
 });
 
+it("says a session the reader may not open isn't shared with them, not that it is slow", async () => {
+  const refused = () => refusal(404, "session_not_readable");
+  serve({ events: refused, turns: refused });
+  view();
+  const alert = await screen.findByRole("alert");
+  await waitFor(() => expect(alert).toHaveTextContent("This session doesn’t exist, or it isn’t shared with you."));
+  expect(screen.queryByText(/Taking too long|Please try again/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Conversation" })).not.toBeInTheDocument();
+});
+
 it("keeps the full-page error when the session isn't accessible from any panel", async () => {
   serve({ catalog: () => refusal(403, "forbidden") });
   view();
