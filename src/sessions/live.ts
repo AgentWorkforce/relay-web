@@ -235,6 +235,8 @@ export type LiveSessionOptions = {
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 /** Waits when a refusal carries no (readable) Retry-After, from the stream's contract. */
 const DEFAULT_RETRY_MS: Record<number, number> = { 404: 1_000, 409: 2_000, 503: 5_000 };
+/** Unreadable frames in a row (each a full reread) after which following stops; the reads stand alone. */
+const MAX_BAD_FRAMES = 4;
 /** A renew this soon after opening waits this long, so a stream that ends at once can't spin. */
 const MIN_STREAM_MS = 1_000;
 
@@ -278,9 +280,13 @@ export class LiveSession {
     return ms;
   }
 
+  /** The `complete` last sent with a status; a cursorless renewal can change it while connected stays true. */
+  private notifiedComplete: boolean | null = null;
+
   private status(connected: boolean) {
-    if (connected === this.connected) return;
+    if (connected === this.connected && this.complete === this.notifiedComplete) return;
     this.connected = connected;
+    this.notifiedComplete = this.complete;
     this.options.onStatus?.({ connected, complete: this.complete });
   }
 
@@ -303,6 +309,8 @@ export class LiveSession {
         response = await this.options.open(this.cursor, signal);
       } catch (error) {
         if (signal.aborted) return "aborted";
+        // Shown as live through a renew; not while the next stream cannot be opened.
+        this.status(false);
         if (error instanceof SignedOut) return "signed_out";
         if (error instanceof LiveRefused) {
           // No stream here (501), or a request it will never take: the reads stand alone.
@@ -321,6 +329,7 @@ export class LiveSession {
         continue;
       }
       if (!response.body) {
+        this.status(false);
         await this.wait(this.backoff(), signal);
         continue;
       }
@@ -360,11 +369,14 @@ export class LiveSession {
         if (error instanceof LiveProtocolError) {
           this.cursor = null;
           this.badFrames += 1;
-          return "resync";
+          // A server that keeps sending it would have the whole session reread
+          // on every cycle: past a few in a row, stop following instead.
+          return this.badFrames > MAX_BAD_FRAMES ? "unsupported" : "resync";
         }
         // A broken stream: resume from the last cursor after a pause.
       }
-      this.status(false);
+      // A renew opens the next stream at once: the page stays shown as live.
+      if (ended?.reason !== "renew") this.status(false);
       if (signal.aborted) return "aborted";
       if (ended?.reason === "renew") {
         if (this.now() - openedAt < MIN_STREAM_MS) await this.wait(MIN_STREAM_MS, signal);
@@ -409,9 +421,10 @@ const LIVE_CONTENT = Number(MAX_CONTENT);
 
 /**
  * A live row carries the base row it re-delivers: the stream sends no message
- * id (`/events` may), and cuts content at `maxContent` where `/events` may
- * not. So only the fields the live row has are compared, and cut content
- * matches the base content it starts.
+ * id (`/events` may), so only the fields the live row has are compared. Every
+ * read here cuts content at the same `maxContent` (the Reader appends
+ * "…[truncated by maxContent]"), so a re-delivery's content is equal to the
+ * base's; the prefix test only matters for a base read without that limit.
  */
 function sameDelivery(base: LiveEvent, live: LiveEvent): boolean {
   for (const [field, value] of Object.entries(live)) {
