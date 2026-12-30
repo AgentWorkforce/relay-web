@@ -162,6 +162,25 @@ export async function readApiGet(
   params: Record<string, string | undefined>,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
+  const response = await readApiOpen(workspace, path, params, signal, "application/json");
+  const body: unknown = await response.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new ReadApiUnavailable("read_invalid");
+  return normalizeReadCoverage(body, response.headers.get("X-Sessions-Read-Incomplete")) as Record<string, unknown>;
+}
+
+/**
+ * Open a read API route for one workspace and return its attested response,
+ * body unread (a live stream is read as it arrives). A refusal throws
+ * ReadApiUnavailable with reason `read_<status>`.
+ */
+export async function readApiOpen(
+  workspace: string,
+  path: string,
+  params: Record<string, string | undefined>,
+  signal: AbortSignal,
+  accept: string,
+): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const access = await accessFor(workspace);
     const url = new URL(path, access.baseUrl);
@@ -176,13 +195,14 @@ export async function readApiGet(
         cache: "no-store",
         redirect: "error",
         referrerPolicy: "no-referrer",
-        headers: { Accept: "application/json", Authorization: `Bearer ${access.token}` },
+        headers: { Accept: accept, Authorization: `Bearer ${access.token}` },
       });
     } catch (error) {
       if (signal.aborted) throw error;
       throw new ReadApiUnavailable("read_unreachable");
     }
     if (response.status === 401 && attempt === 0) {
+      await response.body?.cancel().catch(() => {});
       handoffs.delete(workspace);
       continue;
     }
@@ -214,12 +234,11 @@ export async function readApiGet(
         retryAfterMs(response.headers.get("Retry-After")),
       );
     }
-    if (response.headers.get(WORKSPACE_HEADER) !== workspace)
+    if (response.headers.get(WORKSPACE_HEADER) !== workspace) {
+      await response.body?.cancel().catch(() => {});
       throw new ReadApiUnavailable("workspace_not_attested");
-    const body: unknown = await response.json().catch(() => null);
-    if (!body || typeof body !== "object" || Array.isArray(body))
-      throw new ReadApiUnavailable("read_invalid");
-    return normalizeReadCoverage(body, response.headers.get("X-Sessions-Read-Incomplete")) as Record<string, unknown>;
+    }
+    return response;
   }
   throw new ReadApiUnavailable("read_401");
 }

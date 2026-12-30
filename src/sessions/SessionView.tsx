@@ -9,7 +9,7 @@ import {
   PanelRight,
   Play,
 } from "lucide-react";
-import { Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
+import { Badge, Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
@@ -68,6 +68,9 @@ import { ChartGantt, Network } from "lucide-react";
 
 import { SessionModelSummary } from "./model-summary";
 import { useSessionSummary } from "./use-session-summary";
+import { useLiveEvents } from "./use-live-events";
+import { applyLive, liveGap, turnsBesideLive, type LiveEvent } from "./live";
+import type { LiveReload } from "./use-live-events";
 import { analytics } from "../analytics";
 import { useShellAccount } from "../shell/shell";
 
@@ -138,6 +141,8 @@ function noticeCopy(panel: Panel, failure: PanelFailure) {
 
 const MAX_TURN_PAGES = 50;
 const MAX_CITATION_PAGES = 20;
+/** Pages a live resync reads again in the background before falling back to a visible reload. */
+const MAX_LIVE_RELOAD_PAGES = 20;
 
 // A value the scrubber replaced whole (`[REDACTED]`) says nothing to show.
 const text = (value: unknown) =>
@@ -260,8 +265,65 @@ export function SessionView({
   const timingLoad = useLoad(panelKey("timing"), (signal) => sessionTiming(workspaceId, session, signal));
   const catalogLoad = useLoad(panelKey("catalog"), (signal) => sessionCatalog(workspaceId, session, signal));
   const loads = [eventsLoad, turnsLoad, timingLoad, catalogLoad];
+  // While the session is open, its live stream adds new activity as it is
+  // stored. It starts as soon as the first events page has loaded (or failed:
+  // a stream that holds the whole session then stands in for it, as #234 did): a stream
+  // opened without a cursor begins at the newest uploads, so a long session
+  // is live at its newest edge while older pages are still to load ("Load
+  // later events" fills the middle; rows merge by key, so overlaps are
+  // harmless). The reads above stay the base and the fallback: a refused or
+  // broken stream only pauses the updates.
+  // Which turns read a resync replaces: a later read of them (the panel's retry) wins.
+  const turnsReadRef = useRef<unknown>(undefined);
+  useEffect(() => {
+    turnsReadRef.current = turnsLoad.data;
+  }, [turnsLoad.data]);
+  const reloadEvents = useCallback(async (signal: AbortSignal): Promise<LiveReload | null> => {
+    const rows: LiveEvent[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; ; page += 1) {
+      // Too long to read again whole, or partial: the page's own retry shows it instead.
+      if (page >= MAX_LIVE_RELOAD_PAGES) return null;
+      const next = await sessionEvents(workspaceId, { sessionId, source }, cursor, signal);
+      if (next.incomplete) return null;
+      rows.push(...next.events);
+      cursor = next.nextCursor;
+      if (!cursor) break;
+    }
+    const readAt = Date.now();
+    const turnsFor = turnsReadRef.current;
+    // Recorded turns pair with events and win over their content, so they are
+    // read again too. If they can't be read whole, the ones already shown stay.
+    const turns: LiveEvent[] = [];
+    let turnsCursor: string | null = null;
+    try {
+      for (let page = 0; page < MAX_TURN_PAGES; page += 1) {
+        const next = await sessionTurns(workspaceId, { sessionId, source }, signal, turnsCursor);
+        turns.push(...next.turns);
+        turnsCursor = next.nextCursor;
+        if (!turnsCursor) return { events: rows, turns, readAt, turnsFor };
+      }
+    } catch (reason) {
+      if (signal.aborted) throw reason;
+    }
+    return { events: rows, turns: null, readAt };
+  }, [workspaceId, sessionId, source]);
+  const live = useLiveEvents({
+    workspaceId,
+    sessionId,
+    source,
+    baseKey: eventsKey,
+    read: eventsLoad.data,
+    enabled: !!eventsLoad.data || !!eventsLoad.error,
+    whole: !!eventsLoad.data && !(appendedEvents?.key === eventsKey ? appendedEvents.nextCursor : eventsLoad.data.nextCursor),
+    reload: reloadEvents,
+    fallback: () => retryPanel("events"),
+  });
+  // A live stream that holds the whole session is a transcript, whatever the other reads answered;
+  // so is a resync's reread of /events, which clears the live rows it replaces.
+  const liveTranscript = (live.complete && live.rows.rows.size > 0) || !!live.base;
   const failures = {
-    events: eventsLoad.error ? panelFailure(eventsLoad.error) : null,
+    events: eventsLoad.error && !liveTranscript ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
     // Timing and catalog are enrichments: a Control without them stays quiet.
     timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
@@ -276,7 +338,7 @@ export function SessionView({
     ) ??
     null;
   const summaryLoaded = modelSummary.data !== undefined && modelSummary.data.status !== "unsupported";
-  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded;
+  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded && !liveTranscript;
   const pageError = inaccessible ?? (everyPanelFailed ? eventsLoad.error : null);
   // Show the page as soon as any read settles; the rest fill in as they land.
   const shown = !pageError && (summaryLoaded || loads.some((load) => !load.loading));
@@ -294,7 +356,7 @@ export function SessionView({
   } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
   const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
   const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
-  const data = useMemo<Loaded | null>(() => {
+  const paged = useMemo<Loaded | null>(() => {
     if (!loaded) return null;
     if (!extraEvents && !extraTurns) return loaded;
     const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
@@ -312,6 +374,36 @@ export function SessionView({
       ...(incomplete ? { incomplete } : {}),
     };
   }, [loaded, extraEvents, extraTurns]);
+  const data = useMemo<Loaded | null>(() => {
+    if (!paged || (!live.base && !live.rows.rows.size && !live.rows.removed.size)) return paged;
+    // Without a read of /events, only a stream holding the whole session stands in.
+    if (!eventsLoad.data && !live.base && !liveTranscript) return paged;
+    const events = live.base ?? paged.events;
+    // Turns read again since the resync (a retried turns panel) win over its turns.
+    const liveTurns = live.turns && live.turnsFor === turnsLoad.data ? live.turns : null;
+    // A turn paired with a revised or removed row would show its old content.
+    const turns = turnsBesideLive(liveTurns ?? paged.turns, events, live.rows);
+    // A resync's background read is whole, so it ends the events paging too.
+    return live.base
+      ? {
+          ...paged,
+          events: applyLive(events, live.rows),
+          nextCursor: null,
+          turns,
+          ...(liveTurns ? { turnsNextCursor: null, turnsError: null } : {}),
+        }
+      : { ...paged, events: applyLive(events, live.rows), turns };
+  }, [paged, live, turnsLoad.data, eventsLoad.data, liveTranscript]);
+  // Live rows that do not reach back to a whole transcript leave a gap (#234's
+  // notice); only a read of /events can show one, and only when it is whole.
+  const liveGapped = useMemo(
+    () =>
+      !!paged &&
+      !!(eventsLoad.data || live.base) &&
+      !(live.base ? null : paged.nextCursor) &&
+      liveGap(live.base ?? paged.events, live.rows, live.complete),
+    [paged, live, eventsLoad.data],
+  );
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
@@ -367,7 +459,7 @@ export function SessionView({
     ) : null;
   };
   // A first page served while the index is still partial renders, with a note.
-  const eventsIncomplete = !!data?.incomplete;
+  const eventsIncomplete = !!data?.incomplete || liveGapped;
   const historyIncomplete = !!(failures.events || failures.turns || eventsIncomplete);
   const historyNotices = (
     <>
@@ -638,6 +730,7 @@ export function SessionView({
       <WorkspaceViewSlot name="heading">
         <div className={styles.heading}>
           <h1>Session</h1>
+          {live.connected && <Badge title="New activity appears here as it happens">Live</Badge>}
         </div>
       </WorkspaceViewSlot>
       <WorkspaceViewSlot name="toolbar">
