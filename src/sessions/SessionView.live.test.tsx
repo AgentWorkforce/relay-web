@@ -20,6 +20,7 @@ const row = (eventId: string, content: string, second: number) => ({
 type Live = () => Response;
 let calls: URL[] = [];
 let eventsReply: () => Record<string, unknown>;
+let turnsReply: () => Record<string, unknown> = () => ({ turns: [], nextCursor: null });
 let liveReplies: Live[];
 
 /** A live response the test writes frames into. */
@@ -48,7 +49,7 @@ function serve() {
         return next ? next() : new Response(JSON.stringify({ error: "unsupported_by_backend" }), { status: 501 });
       }
       if (name === "events") return Response.json(eventsReply());
-      if (name === "turns") return Response.json({ turns: [], nextCursor: null });
+      if (name === "turns") return Response.json(turnsReply());
       if (name === "timing") return Response.json({ timing: null });
       if (name === "catalog") return Response.json({ catalog: null, parents: [], children: [], commitLinks: [], truncated: false });
       return new Response("{}", { status: 404 });
@@ -62,6 +63,7 @@ beforeEach(() => {
   forgetReadApiAccess();
   eventsReply = () => ({ events: [row("e1", "First reply", 1)], members: [], nextCursor: null, error: false });
   liveReplies = [];
+  turnsReply = () => ({ turns: [], nextCursor: null });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -193,4 +195,63 @@ it("a resync in a long session reads every page again in place, ending the pagin
   expect(screen.queryByRole("button", { name: "Load later events" })).not.toBeInTheDocument();
   await waitFor(() => expect(reads("live")).toHaveLength(2));
   expect(reads("live")[1]!.searchParams.has("cursor")).toBe(false);
+});
+
+it("a live revision or removal is shown even where a recorded turn holds the old text", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  eventsReply = () => ({ events: [row("e1", "Draft reply", 1), row("e2", "Second reply", 2)], members: [], nextCursor: null, error: false });
+  turnsReply = () => ({
+    turns: [
+      { id: "t1", role: "assistant", content: "Draft reply", ts: "2026-12-07T10:00:01Z", createdAt: "2026-12-07T10:00:01Z" },
+      { id: "t2", role: "assistant", content: "Second reply", ts: "2026-12-07T10:00:02Z", createdAt: "2026-12-07T10:00:02Z" },
+      { id: "t0", role: "user", content: "A prompt only the turns hold", ts: "2026-12-07T10:00:00Z", createdAt: "2026-12-07T10:00:00Z" },
+    ],
+    nextCursor: null,
+  });
+  serve();
+  view();
+  expect(await screen.findByText("Draft reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  live.push(frame("events", { events: [row("e1", "Final reply", 1)], removed: [{ machineId: "m1", source: "codex", kind: "assistant", eventId: "e2" }], cursor: "c1", storedAt: null }));
+  expect(await screen.findByText("Final reply")).toBeInTheDocument();
+  expect(screen.queryByText("Draft reply")).not.toBeInTheDocument();
+  expect(screen.queryByText("Second reply")).not.toBeInTheDocument();
+  expect(screen.getAllByText("A prompt only the turns hold").length).toBeGreaterThan(0);
+});
+
+it("a resync reads the recorded turns again too", async () => {
+  const first = openStream();
+  liveReplies = [() => first.response];
+  turnsReply = () => ({ turns: [{ id: "t1", role: "assistant", content: "First reply", ts: "2026-12-07T10:00:01Z", createdAt: "2026-12-07T10:00:01Z" }], nextCursor: null });
+  serve();
+  view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  eventsReply = () => ({ events: [row("e1", "Corrected reply", 1)], members: [], nextCursor: null, error: false });
+  turnsReply = () => ({ turns: [{ id: "t1", role: "assistant", content: "Corrected reply", ts: "2026-12-07T10:00:01Z", createdAt: "2026-12-07T10:00:01Z" }], nextCursor: null });
+  first.push(frame("resync", { reason: "source_removed" }));
+  expect(await screen.findByText("Corrected reply")).toBeInTheDocument();
+  expect(screen.queryByText("First reply")).not.toBeInTheDocument();
+  expect(reads("turns")).toHaveLength(2);
+});
+
+it("returning to a session after visiting another shows its new read, not rows held for the old one", async () => {
+  const first = openStream();
+  liveReplies = [() => first.response];
+  serve();
+  const { rerender } = view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  eventsReply = () => ({ events: [row("e1", "First reply", 1), row("e3", "Read again", 3)], members: [], nextCursor: null, error: false });
+  first.push(frame("resync", { reason: "acceptance_without_history" }));
+  expect(await screen.findByText("Read again")).toBeInTheDocument();
+  // A related session that sends nothing, then back.
+  eventsReply = () => ({ events: [row("x1", "Other session", 1)], members: [], nextCursor: null, error: false });
+  rerender(<SessionView accountId="a" workspaceId="w" sessionId="other" source="codex" event={null} />);
+  expect(await screen.findByText("Other session")).toBeInTheDocument();
+  eventsReply = () => ({ events: [row("e1", "First reply, corrected", 1), row("e3", "Read again", 3)], members: [], nextCursor: null, error: false });
+  rerender(<SessionView accountId="a" workspaceId="w" sessionId="s" source="codex" event={null} />);
+  expect(await screen.findByText("First reply, corrected")).toBeInTheDocument();
+  expect(screen.queryByText("First reply")).not.toBeInTheDocument();
 });

@@ -12,6 +12,7 @@ import {
   readFrames,
   SseParser,
   toFrame,
+  turnsBesideLive,
   type LiveDelta,
 } from "./live";
 import { forgetReadApiAccess } from "./read-api";
@@ -114,7 +115,7 @@ it("matches a base row without a machine id on the rest of the key", () => {
 // --- the follow loop -------------------------------------------------------
 
 type Step = Response | Error;
-function follower(steps: Step[]) {
+function follower(steps: Step[], stale?: () => boolean) {
   const opened: (string | null)[] = [];
   const waits: number[] = [];
   const deltas: LiveDelta[] = [];
@@ -128,6 +129,7 @@ function follower(steps: Step[]) {
       return step;
     },
     onDelta: (delta) => deltas.push(delta),
+    ...(stale ? { stale } : {}),
     sleep: async (ms) => {
       waits.push(ms);
       now += ms;
@@ -284,4 +286,44 @@ it("opens the read API directly when it is on, and uses Control when the read pa
   const viaControl = await openLive("w", session, null, new AbortController().signal);
   expect(urls.at(-1)).toBe("/cloud/api/v1/workspaces/w/sessions/s/live?source=codex");
   await viaControl.body?.cancel();
+});
+
+it("drops a cursorless stream that opens once the base is stale, retries included, and asks for a resync", async () => {
+  let stale = false;
+  let cancelled = false;
+  const late = new Response(new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } }));
+  const { live, opened, deltas } = follower([new LiveRefused(503, "live_busy", 5_000), late], () => stale);
+  const run = live.run(new AbortController().signal);
+  // The refusal's wait passes the staleness bound.
+  stale = true;
+  expect(await run).toBe("resync");
+  expect(opened).toEqual([null, null]);
+  expect(cancelled).toBe(true);
+  expect(deltas).toEqual([]);
+  // Refusals alone never ask for a reread, however long they last.
+  const refused = follower([new LiveRefused(404, null, null), new LiveRefused(404, null, null)], () => true);
+  expect(await refused.live.run(new AbortController().signal)).toBe("unsupported");
+  expect(refused.opened).toHaveLength(3);
+  // With a cursor the stream resumes exactly, so staleness does not matter.
+  let first = true;
+  const resumed = follower([
+    stream([frame("events", { events: [], removed: [], cursor: "c1", storedAt: null }), frame("end", { reason: "renew", cursor: "c1" })]),
+    stream([frame("end", { reason: "renew", cursor: "c1" })]),
+  ], () => { const value = !first; first = false; return value; });
+  expect(await resumed.live.run(new AbortController().signal)).toBe("unsupported");
+  expect(resumed.opened).toEqual([null, "c1", "c1"]);
+});
+
+it("drops recorded turns paired with a revised or removed row, and keeps the rest", () => {
+  const base = [ev("e1", { kind: "assistant", ts: "2026-12-29T10:00:01Z" }), ev("e2", { kind: "assistant", ts: "2026-12-29T10:00:02Z" })];
+  const turns = [
+    { id: "t1", role: "assistant", content: "draft", ts: "2026-12-29T10:00:01Z" },
+    { id: "t2", role: "assistant", content: "kept", ts: "2026-12-29T10:00:02Z" },
+    { id: "t3", role: "user", content: "turn only", ts: "2026-12-29T10:00:03Z" },
+  ];
+  const revised = foldLive(emptyLiveRows(), { events: [ev("e1", { content: "final", ts: "2026-12-29T10:00:01Z" })], removed: [] });
+  expect(turnsBesideLive(turns, base, revised).map((turn) => turn.id)).toEqual(["t2", "t3"]);
+  const removed = foldLive(emptyLiveRows(), { events: [], removed: [ev("e2")] });
+  expect(turnsBesideLive(turns, base, removed).map((turn) => turn.id)).toEqual(["t1", "t3"]);
+  expect(turnsBesideLive(turns, base, emptyLiveRows())).toBe(turns);
 });

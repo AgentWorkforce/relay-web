@@ -18,9 +18,13 @@ export type LiveEvents = {
   rows: LiveRows;
   /** A newer full read of `/events` that replaces the page's own, after a resync. */
   base: LiveEvent[] | null;
+  /** The recorded turns read with that newer base, when they could be read whole. */
+  turns: LiveEvent[] | null;
 };
 
-const NONE: LiveEvents = { rows: emptyLiveRows(), base: null };
+export type LiveReload = { events: LiveEvent[]; turns: LiveEvent[] | null };
+
+const NONE: LiveEvents = { rows: emptyLiveRows(), base: null, turns: null };
 
 function usePageVisible() {
   const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
@@ -37,6 +41,7 @@ export function useLiveEvents({
   sessionId,
   source,
   baseKey,
+  read,
   enabled,
   whole,
   reload,
@@ -47,6 +52,12 @@ export function useLiveEvents({
   source: string;
   /** The events read the deltas apply to; a new key starts over. */
   baseKey: string;
+  /**
+   * That read's own result. A key can come back (a related session and back
+   * again) with a new read under it; deltas held for an earlier read never
+   * apply to a later one.
+   */
+  read: unknown;
   /** Follow once the first events page has loaded. */
   enabled: boolean;
   /**
@@ -56,12 +67,12 @@ export function useLiveEvents({
    */
   whole: boolean;
   /** Read every `/events` page again; null when that can't be done whole. */
-  reload: (signal: AbortSignal) => Promise<LiveEvent[] | null>;
+  reload: (signal: AbortSignal) => Promise<LiveReload | null>;
   /** Reload the transcript the page's usual way. */
   fallback: () => void;
 }): LiveEvents {
-  const [state, setState] = useState<{ key: string } & LiveEvents>({ key: baseKey, ...NONE });
-  const held = useRef<{ key: string; live: LiveSession; baseAt: number; stopped: boolean } | null>(null);
+  const [state, setState] = useState<{ key: string; read: unknown } & LiveEvents>({ key: baseKey, read, ...NONE });
+  const held = useRef<{ key: string; read: unknown; live: LiveSession; baseAt: number; stopped: boolean } | null>(null);
   const callbacks = useRef({ reload, fallback, whole });
   useEffect(() => {
     callbacks.current = { reload, fallback, whole };
@@ -72,50 +83,43 @@ export function useLiveEvents({
     if (!enabled) return;
     // Made as soon as the base has loaded, even in a hidden tab, so `baseAt`
     // is when that base was read.
-    if (held.current?.key !== baseKey) {
+    if (held.current?.key !== baseKey || held.current.read !== read) {
       const key = baseKey;
-      held.current = {
-        key,
-        baseAt: Date.now(),
-        stopped: false,
-        live: new LiveSession({
-          open: (cursor, signal) => openLive(workspaceId, { sessionId, source }, cursor, signal),
-          onDelta: (delta) =>
-            setState((current) =>
-              current.key === key
-                ? { ...current, rows: foldLive(current.rows, delta) }
-                : { key, base: null, rows: foldLive(emptyLiveRows(), delta) },
-            ),
-        }),
+      const at = { key, read, baseAt: Date.now(), stopped: false } as {
+        key: string; read: unknown; baseAt: number; stopped: boolean; live: LiveSession;
       };
+      at.live = new LiveSession({
+        open: (cursor, signal) => openLive(workspaceId, { sessionId, source }, cursor, signal),
+        onDelta: (delta) =>
+          setState((current) =>
+            current.key === key && current.read === read
+              ? { ...current, rows: foldLive(current.rows, delta) }
+              : { key, read, ...NONE, rows: foldLive(emptyLiveRows(), delta) },
+          ),
+        // A cursorless open long after a whole base was read may not reach back to it.
+        stale: () => callbacks.current.whole && Date.now() - at.baseAt > STALE_BASE_MS,
+      });
+      held.current = at;
     }
     const session = held.current;
     if (session.stopped || !visible) return;
     const controller = new AbortController();
     const { signal } = controller;
     const resync = async () => {
-      const rows = await callbacks.current.reload(signal).catch(() => null);
+      const reread = await callbacks.current.reload(signal).catch(() => null);
       if (signal.aborted) return false;
-      if (!rows) {
+      if (!reread) {
         session.stopped = true;
         callbacks.current.fallback();
         return false;
       }
       session.baseAt = Date.now();
       session.live.cursor = null;
-      setState({ key: session.key, base: rows, rows: emptyLiveRows() });
+      setState({ key: session.key, read: session.read, base: reread.events, turns: reread.turns, rows: emptyLiveRows() });
       return true;
     };
     void (async () => {
       while (!signal.aborted) {
-        if (
-          !session.live.cursor &&
-          callbacks.current.whole &&
-          Date.now() - session.baseAt > STALE_BASE_MS &&
-          !(await resync())
-        )
-          return;
-        if (signal.aborted) return;
         const outcome = await session.live.run(signal);
         if (outcome === "resync") {
           if (!(await resync())) return;
@@ -130,7 +134,7 @@ export function useLiveEvents({
       }
     })();
     return () => controller.abort();
-  }, [enabled, visible, baseKey, workspaceId, sessionId, source]);
+  }, [enabled, visible, baseKey, read, workspaceId, sessionId, source]);
 
-  return state.key === baseKey ? state : NONE;
+  return state.key === baseKey && state.read === read ? state : NONE;
 }

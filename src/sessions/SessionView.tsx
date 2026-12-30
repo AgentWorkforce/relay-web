@@ -69,7 +69,8 @@ import { ChartGantt, Network } from "lucide-react";
 import { SessionModelSummary } from "./model-summary";
 import { useSessionSummary } from "./use-session-summary";
 import { useLiveEvents } from "./use-live-events";
-import { applyLive, type LiveEvent } from "./live";
+import { applyLive, turnsBesideLive, type LiveEvent } from "./live";
+import type { LiveReload } from "./use-live-events";
 import { analytics } from "../analytics";
 import { useShellAccount } from "../shell/shell";
 
@@ -323,24 +324,40 @@ export function SessionView({
   // later events" fills the middle; rows merge by key, so overlaps are
   // harmless). The reads above stay the base and the fallback: a refused or
   // broken stream only pauses the updates.
-  const reloadEvents = useCallback(async (signal: AbortSignal): Promise<LiveEvent[] | null> => {
+  const reloadEvents = useCallback(async (signal: AbortSignal): Promise<LiveReload | null> => {
     const rows: LiveEvent[] = [];
     let cursor: string | null = null;
-    for (let page = 0; page < MAX_LIVE_RELOAD_PAGES; page += 1) {
+    for (let page = 0; ; page += 1) {
+      // Too long to read again whole, or partial: the page's own retry shows it instead.
+      if (page >= MAX_LIVE_RELOAD_PAGES) return null;
       const next = await sessionEvents(workspaceId, { sessionId, source }, cursor, signal);
-      // A partial read shows its notice through the page's own retry instead.
       if (next.incomplete) return null;
       rows.push(...next.events);
       cursor = next.nextCursor;
-      if (!cursor) return rows;
+      if (!cursor) break;
     }
-    return null;
+    // Recorded turns pair with events and win over their content, so they are
+    // read again too. If they can't be read whole, the ones already shown stay.
+    const turns: LiveEvent[] = [];
+    let turnsCursor: string | null = null;
+    try {
+      for (let page = 0; page < MAX_TURN_PAGES; page += 1) {
+        const next = await sessionTurns(workspaceId, { sessionId, source }, signal, turnsCursor);
+        turns.push(...next.turns);
+        turnsCursor = next.nextCursor;
+        if (!turnsCursor) return { events: rows, turns };
+      }
+    } catch (reason) {
+      if (signal.aborted) throw reason;
+    }
+    return { events: rows, turns: null };
   }, [workspaceId, sessionId, source]);
   const live = useLiveEvents({
     workspaceId,
     sessionId,
     source,
     baseKey: eventsKey,
+    read: eventsLoad.data,
     enabled: !!eventsLoad.data,
     whole: !!paged && !paged.nextCursor,
     reload: reloadEvents,
@@ -348,10 +365,19 @@ export function SessionView({
   });
   const data = useMemo<Loaded | null>(() => {
     if (!paged || (!live.base && !live.rows.rows.size && !live.rows.removed.size)) return paged;
-    // A resync's background read is whole, so it ends the paging too.
+    const events = live.base ?? paged.events;
+    // A turn paired with a revised or removed row would show its old content.
+    const turns = turnsBesideLive(live.turns ?? paged.turns, events, live.rows);
+    // A resync's background read is whole, so it ends the events paging too.
     return live.base
-      ? { ...paged, events: applyLive(live.base, live.rows), nextCursor: null }
-      : { ...paged, events: applyLive(paged.events, live.rows) };
+      ? {
+          ...paged,
+          events: applyLive(events, live.rows),
+          nextCursor: null,
+          turns,
+          ...(live.turns ? { turnsNextCursor: null, turnsError: null } : {}),
+        }
+      : { ...paged, events: applyLive(events, live.rows), turns };
   }, [paged, live]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;

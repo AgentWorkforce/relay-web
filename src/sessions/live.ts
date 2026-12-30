@@ -16,6 +16,7 @@
 // the stream cannot express exactly is a resync, which reads `/events` again.
 import { SignedOut, retryAfterMs } from "../api/client";
 import { ReadApiUnavailable, readApiEnabled, readApiOpen } from "./read-api";
+import { toReplayEvent, toReplayTurn } from "./model/replay-model";
 
 export type LiveEvent = Record<string, unknown>;
 export type LiveKey = { machineId: string; source: string; kind: string; eventId: string };
@@ -204,6 +205,12 @@ export type LiveOutcome = "aborted" | "resync" | "unsupported" | "signed_out";
 export type LiveSessionOptions = {
   open: (cursor: string | null, signal: AbortSignal) => Promise<Response>;
   onDelta: (delta: LiveDelta) => void;
+  /**
+   * Checked whenever a stream opens without a cursor, after retries too: true
+   * means the rows already read are too old for the stream's opening window
+   * to reach, so `run` drops that stream and returns "resync".
+   */
+  stale?: () => boolean;
   /** Wait; resolves early (without throwing) when the signal aborts. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   now?: () => number;
@@ -281,6 +288,12 @@ export class LiveSession {
       if (!response.body) {
         await this.wait(this.backoff(), signal);
         continue;
+      }
+      // Checked once a cursorless stream has actually opened, not before each
+      // attempt: with no stream to follow, nothing is reread on every retry.
+      if (!this.cursor && this.options.stale?.()) {
+        await response.body.cancel().catch(() => {});
+        return "resync";
       }
       let ended: { reason: string } | null = null;
       try {
@@ -360,4 +373,33 @@ export function applyLive(base: LiveEvent[], live: LiveRows): LiveEvent[] {
   }
   for (const row of live.rows.values()) out.push(row);
   return out;
+}
+
+/** The bucket the transcript pairs an event and a recorded turn in (mergeReplayStreams). */
+const bucket = (row: { kind: string; ts: string }) => `${row.kind}:${Date.parse(row.ts)}`;
+
+/**
+ * Recorded turns, less those paired with a row the stream revised or removed.
+ * The transcript shows a matching turn's content instead of its event's, so a
+ * turn read before the change would keep showing the old text, or a removed
+ * message. A turn with no live-touched event in its bucket stays.
+ */
+export function turnsBesideLive(turns: LiveEvent[], base: LiveEvent[], live: LiveRows): LiveEvent[] {
+  if (!live.rows.size && !live.removed.size) return turns;
+  const touched = new Set<string>();
+  for (const row of live.rows.values()) {
+    const event = toReplayEvent(row);
+    if (event) touched.add(bucket(event));
+  }
+  for (const row of base) {
+    const key = liveKey(row);
+    if (!live.rows.has(key) && !live.removed.has(key)) continue;
+    const event = toReplayEvent(row);
+    if (event) touched.add(bucket(event));
+  }
+  if (!touched.size) return turns;
+  return turns.filter((turn) => {
+    const replay = toReplayTurn(turn);
+    return !replay || !touched.has(bucket(replay));
+  });
 }
