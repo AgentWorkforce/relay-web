@@ -445,10 +445,9 @@ it("reports whether a stream is open, and whether the stream from no cursor held
     sleep: async () => {},
   });
   expect(await live.run(new AbortController().signal)).toBe("unsupported");
+  // Live through the renew (the next stream opens at once); a resumed
+  // stream's own flag covers only its window, so complete stays.
   expect(statuses).toEqual([
-    { connected: true, complete: true },
-    { connected: false, complete: true },
-    // A resumed stream's own flag covers only its window.
     { connected: true, complete: true },
     { connected: false, complete: true },
   ]);
@@ -494,4 +493,39 @@ it("a revision is not hidden by a surplus turn of the same instant", () => {
   // A removal leaves the surplus turn as it was.
   const removed = foldLive(emptyLiveRows(), { events: [], removed: [ev("e1", { ts })] });
   expect(turnsBesideLive(turns, base, removed).map((turn) => turn.id)).toEqual(["t2"]);
+});
+
+it("stops following after a few unreadable frames in a row, rather than reread the session on every cycle", async () => {
+  const bad = () => stream([frame("ready", { complete: false }), "event: events\ndata: {not json\n\n"]);
+  const { live, opened } = follower([bad(), bad(), bad(), bad(), bad(), bad()]);
+  const outcomes = [];
+  for (let run = 0; run < 5; run += 1) outcomes.push(await live.run(new AbortController().signal));
+  expect(outcomes).toEqual(["resync", "resync", "resync", "resync", "unsupported"]);
+  expect(opened).toHaveLength(5);
+  // A stream that ends cleanly in between resets the count.
+  const mixed = follower([bad(), stream([frame("end", { reason: "unavailable" })]), bad()]);
+  expect(await mixed.live.run(new AbortController().signal)).toBe("resync");
+  expect(await mixed.live.run(new AbortController().signal)).toBe("resync");
+});
+
+it("shows the stream as live through a renew, and not once the next open fails", async () => {
+  const statuses: boolean[] = [];
+  const steps: Step[] = [
+    stream([frame("ready", { complete: false }), frame("end", { reason: "renew", cursor: "c1" })]),
+    stream([frame("ready", { complete: false }), frame("end", { reason: "renew", cursor: "c2" })]),
+    new LiveRefused(503, "live_busy", 1_000),
+  ];
+  const live = new LiveSession({
+    open: async () => {
+      const step = steps.shift();
+      if (!step) throw new LiveRefused(501, null, null);
+      if (step instanceof Error) throw step;
+      return step;
+    },
+    onDelta: () => {},
+    onStatus: (status) => statuses.push(status.connected),
+    sleep: async () => {},
+  });
+  expect(await live.run(new AbortController().signal)).toBe("unsupported");
+  expect(statuses).toEqual([true, false]);
 });

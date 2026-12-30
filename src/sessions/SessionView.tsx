@@ -314,7 +314,8 @@ export function SessionView({
     source,
     baseKey: eventsKey,
     read: eventsLoad.data,
-    enabled: !!eventsLoad.data || !!eventsLoad.error,
+    // Not for a session that can't be opened: its page error stands, and the stream would be refused too.
+    enabled: !!eventsLoad.data || (!!eventsLoad.error && !isSessionInaccessible(eventsLoad.error, true)),
     whole: !!eventsLoad.data && !(appendedEvents?.key === eventsKey ? appendedEvents.nextCursor : eventsLoad.data.nextCursor),
     reload: reloadEvents,
     fallback: () => retryPanel("events"),

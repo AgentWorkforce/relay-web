@@ -441,3 +441,12 @@ it("keeps a transcript recovered by a resync when every first read had failed", 
   await waitFor(() => expect(reads("live")).toHaveLength(2));
   expect(screen.getByText("Brand new session")).toBeInTheDocument();
 });
+
+it("opens no stream for a session that cannot be opened", async () => {
+  panelReplies = { events: () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) };
+  serve();
+  view();
+  await waitFor(() => expect(reads("events")).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(reads("live")).toHaveLength(0);
+});
