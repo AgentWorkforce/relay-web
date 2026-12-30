@@ -13,6 +13,7 @@ import {
   SseParser,
   toFrame,
   turnsBesideLive,
+  liveGap,
   type LiveDelta,
 } from "./live";
 import { forgetReadApiAccess } from "./read-api";
@@ -65,19 +66,20 @@ it("parses frames split across chunks, CRLF lines, multi-line data and keep-aliv
   expect(parser.push("event: end\n\ndata:{}\n\n")).toEqual([{ event: "message", data: "{}" }]);
 });
 
-it("reads typed frames and drops malformed rows", () => {
+it("reads typed frames, dropping malformed removals; an event row it cannot place makes the frame unreadable", () => {
   expect(toFrame("ready", '{"sessionId":"s","source":"codex","complete":true}')).toEqual({
     event: "ready",
     data: { sessionId: "s", source: "codex", complete: true },
   });
   expect(
-    toFrame("events", JSON.stringify({ events: [ev("e1"), { eventId: 3 }, null], removed: [{ eventId: "e0" }, "x"], cursor: "c1", storedAt: null })),
+    toFrame("events", JSON.stringify({ events: [ev("e1")], removed: [{ eventId: "e0" }, "x"], cursor: "c1", storedAt: null })),
   ).toEqual({ event: "events", data: { events: [ev("e1")], removed: [{ eventId: "e0" }], cursor: "c1" } });
   expect(toFrame("end", '{"reason":"renew"}')).toEqual({ event: "end", data: { reason: "renew", cursor: null } });
   expect(toFrame("resync", '{"reason":"source_removed"}')).toEqual({ event: "resync", data: { reason: "source_removed" } });
   expect(toFrame("something-new", "{}")).toBeNull();
   expect(() => toFrame("events", "{nope")).toThrow(LiveProtocolError);
   expect(() => toFrame("events", '{"removed":[]}')).toThrow(LiveProtocolError);
+  expect(() => toFrame("events", JSON.stringify({ events: [ev("e1"), { no: "id" }], removed: [] }))).toThrow(LiveProtocolError);
 });
 
 it("reads frames from a streamed body", async () => {
@@ -157,12 +159,11 @@ it("keeps the cursor and backs off when the stream breaks or ends without renew"
   const { live, opened, waits } = follower([
     stream([frame("events", { events: [ev("e1")], removed: [], cursor: "c1", storedAt: null })], { fail: true }),
     stream([frame("end", { reason: "unavailable" })]),
-    stream(["event: events\ndata: {broken\n\n"]),
     new TypeError("offline"),
   ]);
   await live.run(new AbortController().signal);
-  expect(opened).toEqual([null, "c1", "c1", "c1", "c1"]);
-  expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+  expect(opened).toEqual([null, "c1", "c1", "c1"]);
+  expect(waits).toEqual([1_000, 2_000, 4_000]);
 });
 
 it("stops on a resync frame and drops the cursor", async () => {
@@ -386,4 +387,111 @@ it("uses Control when the read API still answers 401 after its handoff retry", a
   const opened = await openLive("w", { sessionId: "s", source: "codex" }, null, new AbortController().signal);
   expect(urls.at(-1)).toBe("/cloud/api/v1/workspaces/w/sessions/s/live?source=codex");
   await opened.body?.cancel();
+});
+
+// --- ported from relay-web #234 (superseded) ---------------------------------
+
+const bytewise = (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream<Uint8Array>({ start(c) { for (const b of bytes) c.enqueue(Uint8Array.of(b)); c.close(); } });
+};
+
+it("reads frames split anywhere, inside a character too, with any line ending and no space after a colon (#234)", async () => {
+  const got = [];
+  for await (const f of readFrames(bytewise(`: keep-alive\n\n${frame("resync", { reason: "héllo" })}`))) got.push(f);
+  expect(got).toEqual([{ event: "resync", data: { reason: "héllo" } }]);
+  for (const eol of ["\r\n", "\n", "\r"]) {
+    const text = ["event:end", 'data:{"reason":"renew"}', "", "event: resync", 'data: {"reason":"x"}', "", ""].join(eol);
+    const frames = [];
+    for await (const f of readFrames(bytewise(text))) frames.push(f.event);
+    expect(frames).toEqual(["end", "resync"]);
+  }
+});
+
+it("starts over instead of asking again from the cursor that produced a frame it cannot read (#234)", async () => {
+  for (const bad of ["event: events\ndata: {not json\n\n", frame("events", { events: [{ no: "id" }], removed: [] })]) {
+    const { live, opened, waits } = follower([
+      stream([frame("events", { events: [ev("e1")], removed: [], cursor: "c1", storedAt: null }), frame("end", { reason: "renew", cursor: "c1" })]),
+      stream([frame("ready", { complete: false }), bad]),
+    ]);
+    expect(await live.run(new AbortController().signal)).toBe("resync");
+    expect(opened).toEqual([null, "c1"]);
+    expect(live.cursor).toBeNull();
+    // The same frame may come again: the next run backs off before opening.
+    waits.length = 0;
+    expect(await live.run(new AbortController().signal)).toBe("unsupported");
+    expect(opened).toEqual([null, "c1", null]);
+    expect(waits[0]).toBe(1_000);
+  }
+});
+
+it("reports whether a stream is open, and whether the stream from no cursor held the whole session", async () => {
+  const statuses: { connected: boolean; complete: boolean }[] = [];
+  const live = new LiveSession({
+    open: (() => {
+      const steps: Step[] = [
+        stream([frame("ready", { complete: true }), frame("end", { reason: "renew", cursor: "c1" })]),
+        stream([frame("ready", { complete: false }), frame("end", { reason: "unavailable", cursor: "c1" })]),
+      ];
+      return async () => {
+        const step = steps.shift();
+        if (!step) throw new LiveRefused(501, null, null);
+        if (step instanceof Error) throw step;
+        return step;
+      };
+    })(),
+    onDelta: () => {},
+    onStatus: (status) => statuses.push(status),
+    sleep: async () => {},
+  });
+  expect(await live.run(new AbortController().signal)).toBe("unsupported");
+  expect(statuses).toEqual([
+    { connected: true, complete: true },
+    { connected: false, complete: true },
+    // A resumed stream's own flag covers only its window.
+    { connected: true, complete: true },
+    { connected: false, complete: true },
+  ]);
+});
+
+it("says when live rows do not reach back to the rows read, unless the stream held the whole session (#234)", () => {
+  const live = foldLive(emptyLiveRows(), { events: [ev("e9")], removed: [] });
+  expect(liveGap([ev("e1")], live, false)).toBe(true);
+  expect(liveGap([ev("e1")], live, true)).toBe(false);
+  expect(liveGap([ev("e1")], foldLive(live, { events: [ev("e1")], removed: [] }), false)).toBe(false);
+  expect(liveGap([ev("e1")], emptyLiveRows(), false)).toBe(false);
+  // A base row without a machine id still meets its live copy.
+  expect(liveGap([{ ...ev("e9"), machineId: undefined }], live, false)).toBe(false);
+});
+
+// --- what the stream cannot carry ----------------------------------------------
+
+it("a re-delivery without the base's message id, or with its content cut, is unchanged", () => {
+  const long = "x".repeat(150_000);
+  const base = [ev("e1", { messageId: "msg1" }), ev("e2", { content: long })];
+  const turns = [
+    { id: "t1", role: "assistant", content: "turn one", ts: "2026-12-29T10:00:01Z" },
+    { id: "t2", role: "assistant", content: "turn two", ts: "2026-12-29T10:00:02Z" },
+  ];
+  const again = foldLive(emptyLiveRows(), { events: [ev("e1"), ev("e2", { content: long.slice(0, 100_000), contentTruncated: true })], removed: [] });
+  expect(turnsBesideLive(turns, base, again)).toBe(turns);
+  expect(applyLive(base, again)).toEqual(base);
+  // A revision keeps the message id the stream does not send.
+  const revised = foldLive(emptyLiveRows(), { events: [ev("e1", { content: "final" })], removed: [] });
+  expect(applyLive(base, revised).find((row) => row.eventId === "e1")).toMatchObject({ content: "final", messageId: "msg1" });
+});
+
+it("a revision is not hidden by a surplus turn of the same instant", () => {
+  const ts = "2026-12-29T10:00:07Z";
+  const base = [ev("e1", { ts, content: "draft" })];
+  const turns = [
+    { id: "t1", role: "assistant", content: "turn one", ts },
+    { id: "t2", role: "assistant", content: "turn two", ts },
+  ];
+  const revised = foldLive(emptyLiveRows(), { events: [ev("e1", { ts, content: "final" })], removed: [] });
+  const kept = turnsBesideLive(turns, base, revised);
+  expect(mergeReplay(applyLive(base, revised), kept).map((row) => row.content)).toEqual(["final"]);
+  // A removal leaves the surplus turn as it was.
+  const removed = foldLive(emptyLiveRows(), { events: [], removed: [ev("e1", { ts })] });
+  expect(turnsBesideLive(turns, base, removed).map((turn) => turn.id)).toEqual(["t2"]);
 });

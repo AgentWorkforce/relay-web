@@ -9,7 +9,7 @@ import {
   PanelRight,
   Play,
 } from "lucide-react";
-import { Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
+import { Badge, Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
@@ -69,7 +69,7 @@ import { ChartGantt, Network } from "lucide-react";
 import { SessionModelSummary } from "./model-summary";
 import { useSessionSummary } from "./use-session-summary";
 import { useLiveEvents } from "./use-live-events";
-import { applyLive, turnsBesideLive, type LiveEvent } from "./live";
+import { applyLive, liveGap, turnsBesideLive, type LiveEvent } from "./live";
 import type { LiveReload } from "./use-live-events";
 import { analytics } from "../analytics";
 import { useShellAccount } from "../shell/shell";
@@ -265,60 +265,9 @@ export function SessionView({
   const timingLoad = useLoad(panelKey("timing"), (signal) => sessionTiming(workspaceId, session, signal));
   const catalogLoad = useLoad(panelKey("catalog"), (signal) => sessionCatalog(workspaceId, session, signal));
   const loads = [eventsLoad, turnsLoad, timingLoad, catalogLoad];
-  const failures = {
-    events: eventsLoad.error ? panelFailure(eventsLoad.error) : null,
-    turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
-    // Timing and catalog are enrichments: a Control without them stays quiet.
-    timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
-    catalog: catalogLoad.error ? panelFailure(catalogLoad.error, { enrichment: true }) : null,
-  };
-  // The page as a whole fails only when the session can't be found or opened,
-  // or when nothing about it could be read.
-  const inaccessible =
-    (eventsLoad.error && isSessionInaccessible(eventsLoad.error, true) ? eventsLoad.error : null) ??
-    [turnsLoad.error, timingLoad.error, catalogLoad.error].find(
-      (failure): failure is Error => !!failure && isSessionInaccessible(failure, false),
-    ) ??
-    null;
-  const summaryLoaded = modelSummary.data !== undefined && modelSummary.data.status !== "unsupported";
-  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded;
-  const pageError = inaccessible ?? (everyPanelFailed ? eventsLoad.error : null);
-  // Show the page as soon as any read settles; the rest fill in as they land.
-  const shown = !pageError && (summaryLoaded || loads.some((load) => !load.loading));
-  const historySettled = !eventsLoad.loading && !turnsLoad.loading;
-  const loaded = useMemo<Loaded | null>(() => shown ? {
-    events: eventsLoad.data?.events ?? [],
-    members: eventsLoad.data?.members ?? [],
-    nextCursor: eventsLoad.data?.nextCursor ?? null,
-    turns: turnsLoad.data?.turns ?? [],
-    turnsNextCursor: turnsLoad.data?.nextCursor ?? null,
-    turnsError: turnsLoad.data?.error ?? null,
-    timing: timingLoad.data ?? null,
-    catalog: catalogLoad.data ?? null,
-    ...(eventsLoad.data?.incomplete ? { incomplete: eventsLoad.data.incomplete } : {}),
-  } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
-  const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
-  const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
-  const paged = useMemo<Loaded | null>(() => {
-    if (!loaded) return null;
-    if (!extraEvents && !extraTurns) return loaded;
-    const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
-    return {
-      ...loaded,
-      events: extraEvents
-        ? [...new Map([...loaded.events, ...extraEvents.events].map((row) => [String(row.eventId), row])).values()]
-        : loaded.events,
-      nextCursor: extraEvents ? extraEvents.nextCursor : loaded.nextCursor,
-      turns: extraTurns
-        ? [...new Map([...loaded.turns, ...extraTurns.turns].map((row) => [String(row.id), row])).values()]
-        : loaded.turns,
-      turnsNextCursor: extraTurns ? extraTurns.turnsNextCursor : loaded.turnsNextCursor,
-      turnsError: extraTurns ? extraTurns.turnsError : loaded.turnsError,
-      ...(incomplete ? { incomplete } : {}),
-    };
-  }, [loaded, extraEvents, extraTurns]);
   // While the session is open, its live stream adds new activity as it is
-  // stored. It starts as soon as the first events page has loaded: a stream
+  // stored. It starts as soon as the first events page has loaded (or failed:
+  // a stream that holds the whole session then stands in for it, as #234 did): a stream
   // opened without a cursor begins at the newest uploads, so a long session
   // is live at its newest edge while older pages are still to load ("Load
   // later events" fills the middle; rows merge by key, so overlaps are
@@ -365,13 +314,69 @@ export function SessionView({
     source,
     baseKey: eventsKey,
     read: eventsLoad.data,
-    enabled: !!eventsLoad.data,
-    whole: !!paged && !paged.nextCursor,
+    enabled: !!eventsLoad.data || !!eventsLoad.error,
+    whole: !!eventsLoad.data && !(appendedEvents?.key === eventsKey ? appendedEvents.nextCursor : eventsLoad.data.nextCursor),
     reload: reloadEvents,
     fallback: () => retryPanel("events"),
   });
+  // A live stream that holds the whole session is a transcript, whatever the other reads answered.
+  const liveTranscript = live.complete && live.rows.rows.size > 0;
+  const failures = {
+    events: eventsLoad.error && !liveTranscript ? panelFailure(eventsLoad.error) : null,
+    turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
+    // Timing and catalog are enrichments: a Control without them stays quiet.
+    timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
+    catalog: catalogLoad.error ? panelFailure(catalogLoad.error, { enrichment: true }) : null,
+  };
+  // The page as a whole fails only when the session can't be found or opened,
+  // or when nothing about it could be read.
+  const inaccessible =
+    (eventsLoad.error && isSessionInaccessible(eventsLoad.error, true) ? eventsLoad.error : null) ??
+    [turnsLoad.error, timingLoad.error, catalogLoad.error].find(
+      (failure): failure is Error => !!failure && isSessionInaccessible(failure, false),
+    ) ??
+    null;
+  const summaryLoaded = modelSummary.data !== undefined && modelSummary.data.status !== "unsupported";
+  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded && !liveTranscript;
+  const pageError = inaccessible ?? (everyPanelFailed ? eventsLoad.error : null);
+  // Show the page as soon as any read settles; the rest fill in as they land.
+  const shown = !pageError && (summaryLoaded || loads.some((load) => !load.loading));
+  const historySettled = !eventsLoad.loading && !turnsLoad.loading;
+  const loaded = useMemo<Loaded | null>(() => shown ? {
+    events: eventsLoad.data?.events ?? [],
+    members: eventsLoad.data?.members ?? [],
+    nextCursor: eventsLoad.data?.nextCursor ?? null,
+    turns: turnsLoad.data?.turns ?? [],
+    turnsNextCursor: turnsLoad.data?.nextCursor ?? null,
+    turnsError: turnsLoad.data?.error ?? null,
+    timing: timingLoad.data ?? null,
+    catalog: catalogLoad.data ?? null,
+    ...(eventsLoad.data?.incomplete ? { incomplete: eventsLoad.data.incomplete } : {}),
+  } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
+  const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
+  const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
+  const paged = useMemo<Loaded | null>(() => {
+    if (!loaded) return null;
+    if (!extraEvents && !extraTurns) return loaded;
+    const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
+    return {
+      ...loaded,
+      events: extraEvents
+        ? [...new Map([...loaded.events, ...extraEvents.events].map((row) => [String(row.eventId), row])).values()]
+        : loaded.events,
+      nextCursor: extraEvents ? extraEvents.nextCursor : loaded.nextCursor,
+      turns: extraTurns
+        ? [...new Map([...loaded.turns, ...extraTurns.turns].map((row) => [String(row.id), row])).values()]
+        : loaded.turns,
+      turnsNextCursor: extraTurns ? extraTurns.turnsNextCursor : loaded.turnsNextCursor,
+      turnsError: extraTurns ? extraTurns.turnsError : loaded.turnsError,
+      ...(incomplete ? { incomplete } : {}),
+    };
+  }, [loaded, extraEvents, extraTurns]);
   const data = useMemo<Loaded | null>(() => {
     if (!paged || (!live.base && !live.rows.rows.size && !live.rows.removed.size)) return paged;
+    // Without a read of /events, only a stream holding the whole session stands in.
+    if (!eventsLoad.data && !live.base && !liveTranscript) return paged;
     const events = live.base ?? paged.events;
     // Turns read again since the resync (a retried turns panel) win over its turns.
     const liveTurns = live.turns && live.turnsFor === turnsLoad.data ? live.turns : null;
@@ -387,7 +392,17 @@ export function SessionView({
           ...(liveTurns ? { turnsNextCursor: null, turnsError: null } : {}),
         }
       : { ...paged, events: applyLive(events, live.rows), turns };
-  }, [paged, live, turnsLoad.data]);
+  }, [paged, live, turnsLoad.data, eventsLoad.data, liveTranscript]);
+  // Live rows that do not reach back to a whole transcript leave a gap (#234's
+  // notice); only a read of /events can show one, and only when it is whole.
+  const liveGapped = useMemo(
+    () =>
+      !!paged &&
+      !!(eventsLoad.data || live.base) &&
+      !(live.base ? null : paged.nextCursor) &&
+      liveGap(live.base ?? paged.events, live.rows, live.complete),
+    [paged, live, eventsLoad.data],
+  );
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
@@ -443,7 +458,7 @@ export function SessionView({
     ) : null;
   };
   // A first page served while the index is still partial renders, with a note.
-  const eventsIncomplete = !!data?.incomplete;
+  const eventsIncomplete = !!data?.incomplete || liveGapped;
   const historyIncomplete = !!(failures.events || failures.turns || eventsIncomplete);
   const historyNotices = (
     <>
@@ -714,6 +729,7 @@ export function SessionView({
       <WorkspaceViewSlot name="heading">
         <div className={styles.heading}>
           <h1>Session</h1>
+          {live.connected && <Badge title="New activity appears here as it happens">Live</Badge>}
         </div>
       </WorkspaceViewSlot>
       <WorkspaceViewSlot name="toolbar">

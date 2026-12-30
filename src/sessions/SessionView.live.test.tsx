@@ -22,6 +22,10 @@ let calls: URL[] = [];
 let eventsReply: () => Record<string, unknown>;
 let turnsReply: () => Record<string, unknown> = () => ({ turns: [], nextCursor: null });
 let liveReplies: Live[];
+/** Signals the live requests were made with. */
+let liveSignals: AbortSignal[] = [];
+/** Panels answered some other way (a failure, say). */
+let panelReplies: Record<string, () => Response> = {};
 /** While set, /events answers only once it settles. */
 let eventsGate: Promise<void> | null = null;
 
@@ -42,11 +46,13 @@ function serve() {
   calls = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string) => {
+    vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, "https://dashboard.test");
       calls.push(url);
       const name = url.pathname.split("/").at(-1);
+      if (name && panelReplies[name]) return panelReplies[name]();
       if (name === "live") {
+        if (init?.signal) liveSignals.push(init.signal);
         const next = liveReplies.shift();
         return next ? next() : new Response(JSON.stringify({ error: "unsupported_by_backend" }), { status: 501 });
       }
@@ -69,6 +75,8 @@ beforeEach(() => {
   forgetReadApiAccess();
   eventsReply = () => ({ events: [row("e1", "First reply", 1)], members: [], nextCursor: null, error: false });
   liveReplies = [];
+  liveSignals = [];
+  panelReplies = {};
   eventsGate = null;
   turnsReply = () => ({ turns: [], nextCursor: null });
 });
@@ -314,5 +322,100 @@ it("a resync cut short by hiding the tab runs before the stream opens again", as
   expect(reads("events")).toHaveLength(3);
   expect(calls.findIndex((url) => url === reads("events")[2])).toBeLessThan(calls.findIndex((url) => url === reads("live")[1]));
   expect(reads("live")[1]!.searchParams.has("cursor")).toBe(false);
+  vi.restoreAllMocks();
+});
+
+// --- ported from relay-web #234 (superseded) ---------------------------------
+
+const partial = () => new Response(JSON.stringify({ reason: "session_partial" }), { status: 503 });
+
+it("shows a Live badge while a stream is open, and closes the stream when the page goes away (#234)", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  serve();
+  const page = view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  expect(screen.queryByText("Live")).not.toBeInTheDocument();
+  live.push(frame("ready", { sessionId: "s", source: "codex", complete: false }));
+  expect(await screen.findByText("Live")).toBeInTheDocument();
+  page.unmount();
+  // Aborting the request is what closes the stream.
+  expect(liveSignals.map((signal) => signal.aborted)).toEqual([true]);
+});
+
+it("shows a session the index cannot serve yet when the stream holds all of it (#234)", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  panelReplies = { events: partial };
+  serve();
+  view();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  live.push(
+    frame("ready", { sessionId: "s", source: "codex", complete: true }),
+    frame("events", { events: [row("e1", "Brand new session", 1)], removed: [], cursor: "c", storedAt: null }),
+  );
+  expect(await screen.findByText("Brand new session")).toBeInTheDocument();
+  expect(screen.queryByText("This session is still uploading")).not.toBeInTheDocument();
+});
+
+it("shows a complete live transcript even when every other read fails (#234)", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  panelReplies = { events: partial, turns: partial, timing: partial, catalog: partial };
+  serve();
+  view();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  live.push(
+    frame("ready", { sessionId: "s", source: "codex", complete: true }),
+    frame("events", { events: [row("e1", "Brand new session", 1)], removed: [], cursor: "c", storedAt: null }),
+  );
+  expect(await screen.findByText("Brand new session")).toBeInTheDocument();
+});
+
+it("leaves a failed /events as it was when the stream does not hold the whole session", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  panelReplies = { events: partial };
+  serve();
+  view();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  live.push(
+    frame("ready", { sessionId: "s", source: "codex", complete: false }),
+    frame("events", { events: [row("e1", "Only the newest window", 1)], removed: [], cursor: "c", storedAt: null }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByText("Only the newest window")).not.toBeInTheDocument();
+});
+
+it("says so when live activity does not reach back to the loaded history (#234)", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  serve();
+  view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  live.push(
+    frame("ready", { sessionId: "s", source: "codex", complete: false }),
+    frame("events", { events: [row("e9", "Much later", 50)], removed: [], cursor: "c", storedAt: null }),
+  );
+  expect(await screen.findByText("Much later")).toBeInTheDocument();
+  expect(screen.getByText("This session is still uploading")).toBeInTheDocument();
+});
+
+it("follows the stream after one reread when the base is stale again by the time it lands", async () => {
+  // Every clock read is 40 s on: each base is stale the moment it is read (a slow /turns).
+  let clock = Date.parse("2026-12-07T10:00:00Z");
+  vi.spyOn(Date, "now").mockImplementation(() => (clock += 40_000));
+  const first = openStream();
+  const second = openStream();
+  liveReplies = [() => first.response, () => second.response];
+  serve();
+  view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(2), { timeout: 3_000 });
+  second.push(frame("events", { events: [row("e2", "Live after all", 2)], removed: [], cursor: "c1", storedAt: null }));
+  expect(await screen.findByText("Live after all")).toBeInTheDocument();
+  expect(reads("events")).toHaveLength(2);
   vi.restoreAllMocks();
 });

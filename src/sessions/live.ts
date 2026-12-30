@@ -53,9 +53,11 @@ export function toFrame(event: string, data: string): LiveFrame | null {
       return { event, data: { sessionId: str(body.sessionId), source: str(body.source), complete: body.complete === true } };
     case "events": {
       if (!Array.isArray(body.events)) throw new LiveProtocolError("live events frame has no events");
-      const events = body.events.filter(
-        (row): row is LiveEvent => isRecord(row) && typeof row.eventId === "string" && typeof row.ts === "string",
-      );
+      // A row we cannot place would be lost once the cursor moves past it, so
+      // the whole frame is unreadable (the stream starts over instead).
+      if (!body.events.every((row) => isRecord(row) && typeof row.eventId === "string" && typeof row.ts === "string"))
+        throw new LiveProtocolError("live events frame has a row without an eventId or ts");
+      const events = body.events as LiveEvent[];
       const removed = (Array.isArray(body.removed) ? body.removed : []).filter(
         (row): row is LiveKey => isRecord(row) && typeof row.eventId === "string",
       );
@@ -105,6 +107,11 @@ export class SseParser {
     }
     return out;
   }
+
+  /** The stream ended: a `\r` held back as a possible `\r\n` was a line end after all. */
+  end(): { event: string; data: string }[] {
+    return this.buffer.endsWith("\r") ? this.push("\n") : [];
+  }
 }
 
 /** Read a live response body frame by frame until it ends. */
@@ -116,7 +123,7 @@ export async function* readFrames(body: ReadableStream<Uint8Array>): AsyncGenera
     for (;;) {
       const { done, value } = await reader.read();
       const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
-      for (const message of parser.push(text)) {
+      for (const message of [...parser.push(text), ...(done ? parser.end() : [])]) {
         const frame = toFrame(message.event, message.data);
         if (frame) yield frame;
       }
@@ -208,6 +215,12 @@ export type LiveSessionOptions = {
   open: (cursor: string | null, signal: AbortSignal) => Promise<Response>;
   onDelta: (delta: LiveDelta) => void;
   /**
+   * Whether a stream is open now, and whether the stream that started from
+   * no cursor announced the whole session (`ready.complete`; a resumed
+   * stream's own flag covers only its window, so it leaves this as it was).
+   */
+  onStatus?: (status: { connected: boolean; complete: boolean }) => void;
+  /**
    * Checked whenever a stream opens without a cursor, after retries too: true
    * means the rows already read are too old for the stream's opening window
    * to reach, so `run` drops that stream and returns "resync".
@@ -248,6 +261,9 @@ export class LiveSession {
   /** Whether the last stream opened announced the whole session (`ready.complete`). */
   complete = false;
   private failures = 0;
+  /** Unreadable frames in a row, each of which started the stream over: their back-off. */
+  private badFrames = 0;
+  private connected = false;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly now: () => number;
 
@@ -262,7 +278,24 @@ export class LiveSession {
     return ms;
   }
 
+  private status(connected: boolean) {
+    if (connected === this.connected) return;
+    this.connected = connected;
+    this.options.onStatus?.({ connected, complete: this.complete });
+  }
+
   async run(signal: AbortSignal): Promise<LiveOutcome> {
+    try {
+      // Starting over after a frame we could not read: back off, as the same
+      // frame may well come again.
+      if (this.badFrames) await this.wait(BACKOFF_MS[Math.min(this.badFrames - 1, BACKOFF_MS.length - 1)]!, signal);
+      return await this.follow(signal);
+    } finally {
+      if (this.connected) this.status(false);
+    }
+  }
+
+  private async follow(signal: AbortSignal): Promise<LiveOutcome> {
     while (!signal.aborted) {
       let response: Response;
       const openedAt = this.now();
@@ -298,12 +331,14 @@ export class LiveSession {
         return "resync";
       }
       let ended: { reason: string } | null = null;
+      const resumed = !!this.cursor;
       try {
         for await (const frame of readFrames(response.body)) {
           if (signal.aborted) return "aborted";
           if (frame.event === "ready") {
-            this.complete = frame.data.complete;
+            if (!resumed) this.complete = frame.data.complete;
             this.failures = 0;
+            this.status(true);
           } else if (frame.event === "events") {
             if (frame.data.events.length || frame.data.removed.length)
               this.options.onDelta({ events: frame.data.events, removed: frame.data.removed });
@@ -314,13 +349,22 @@ export class LiveSession {
           } else {
             if (frame.data.cursor) this.cursor = frame.data.cursor;
             ended = frame.data;
+            this.badFrames = 0;
             break;
           }
         }
-      } catch {
-        // A broken or unreadable stream: resume from the last cursor after a pause.
+      } catch (error) {
         if (signal.aborted) return "aborted";
+        // A frame we cannot read would come back from the same cursor: start
+        // over (read /events again) rather than ask for it again.
+        if (error instanceof LiveProtocolError) {
+          this.cursor = null;
+          this.badFrames += 1;
+          return "resync";
+        }
+        // A broken stream: resume from the last cursor after a pause.
       }
+      this.status(false);
       if (signal.aborted) return "aborted";
       if (ended?.reason === "renew") {
         if (this.now() - openedAt < MIN_STREAM_MS) await this.wait(MIN_STREAM_MS, signal);
@@ -360,7 +404,27 @@ const canonical = (value: unknown): unknown =>
     : isRecord(value)
       ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]))
       : value;
-const sameRow = (a: LiveEvent, b: LiveEvent) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const LIVE_CONTENT = Number(MAX_CONTENT);
+
+/**
+ * A live row carries the base row it re-delivers: the stream sends no message
+ * id (`/events` may), and cuts content at `maxContent` where `/events` may
+ * not. So only the fields the live row has are compared, and cut content
+ * matches the base content it starts.
+ */
+function sameDelivery(base: LiveEvent, live: LiveEvent): boolean {
+  for (const [field, value] of Object.entries(live)) {
+    if (value === undefined || field === "contentTruncated") continue;
+    if (field === "content" && typeof value === "string" && typeof base.content === "string") {
+      const cut = live.contentTruncated === true || value.length >= LIVE_CONTENT;
+      if (value === base.content || (cut && base.content.startsWith(value))) continue;
+      return false;
+    }
+    if (!same(base[field], value)) return false;
+  }
+  return true;
+}
 
 /** The live key a base row answers to: its own, or (without a machine id) the rest of it. */
 function liveMatcher(live: LiveRows) {
@@ -391,17 +455,27 @@ function splitLive(base: LiveEvent[], live: LiveRows) {
   const match = liveMatcher(live);
   const kept: LiveEvent[] = [];
   const changed = new Set<LiveEvent>();
-  const same = new Set<string>();
+  const unchanged = new Set<string>();
+  const replaced = new Map<string, LiveEvent>();
   for (const row of base) {
     const hit = match(row);
     if (!hit) kept.push(row);
-    else if ("key" in hit && sameRow(row, live.rows.get(hit.key)!)) {
+    else if ("key" in hit && sameDelivery(row, live.rows.get(hit.key)!)) {
       kept.push(row);
-      same.add(hit.key);
-    } else changed.add(row);
+      unchanged.add(hit.key);
+    } else {
+      changed.add(row);
+      if ("key" in hit) replaced.set(hit.key, row);
+    }
   }
-  const added = [...live.rows].filter(([key]) => !same.has(key)).map(([, row]) => row);
-  return { kept, changed, added };
+  const added = [...live.rows]
+    .filter(([key]) => !unchanged.has(key))
+    .map(([key, row]) => {
+      // A revision keeps the message id the stream cannot carry.
+      const was = replaced.get(key);
+      return was && row.messageId === undefined && was.messageId !== undefined ? { ...row, messageId: was.messageId } : row;
+    });
+  return { kept, changed, added, revised: new Set(replaced.values()) };
 }
 
 /**
@@ -432,13 +506,15 @@ const bucket = (row: { kind: string; ts: string }) => `${row.kind}:${Date.parse(
  */
 export function turnsBesideLive(turns: LiveEvent[], base: LiveEvent[], live: LiveRows): LiveEvent[] {
   if (!live.rows.size && !live.removed.size) return turns;
-  const { changed } = splitLive(base, live);
+  const { changed, revised } = splitLive(base, live);
   if (!changed.size) return turns;
   const events = new Map<string, { bucket: string; changed: boolean }>();
+  const revisedBuckets = new Set<string>();
   for (const row of base) {
     const event = toReplayEvent(row);
     if (!event) continue;
     const prior = events.get(event.eventId);
+    if (revised.has(row)) revisedBuckets.add(bucket(event));
     events.set(event.eventId, {
       bucket: bucket(event),
       changed: changed.has(row) || (prior?.changed ?? false),
@@ -446,6 +522,10 @@ export function turnsBesideLive(turns: LiveEvent[], base: LiveEvent[], live: Liv
   }
   const order = new Map<string, boolean[]>();
   for (const { bucket: key, changed: isChanged } of events.values()) order.set(key, [...(order.get(key) ?? []), isChanged]);
+  // A bucket's turns beyond its events were paired with nothing; a changed row
+  // placed after the base would pair with the first of them and show its text
+  // instead, so they go too (several turns in one millisecond, rare).
+  const surplus = revisedBuckets;
   const unique = new Map<string, LiveEvent>();
   for (const turn of turns) {
     const replay = toReplayTurn(turn);
@@ -457,7 +537,8 @@ export function turnsBesideLive(turns: LiveEvent[], base: LiveEvent[], live: Liv
     const key = bucket(toReplayTurn(turn)!);
     const index = next.get(key) ?? 0;
     next.set(key, index + 1);
-    if (order.get(key)?.[index]) drop.add(turn);
+    const flags = order.get(key);
+    if (flags?.[index] || (surplus.has(key) && index >= flags!.length)) drop.add(turn);
   }
   if (!drop.size) return turns;
   const dropIds = new Set([...drop].map((turn) => toReplayTurn(turn)!.eventId));
@@ -465,4 +546,18 @@ export function turnsBesideLive(turns: LiveEvent[], base: LiveEvent[], live: Liv
     const replay = toReplayTurn(turn);
     return !replay || !dropIds.has(replay.eventId);
   });
+}
+
+/**
+ * Live activity that does not reach back to a whole transcript: the stream
+ * delivered rows, none of them is a row already read, and the stream did not
+ * hold the whole session, so something between the two may not be shown yet.
+ * (After relay-web #234's gap notice.)
+ */
+export function liveGap(base: LiveEvent[], live: LiveRows, complete: boolean): boolean {
+  if (complete || !live.rows.size) return false;
+  // Matched without the machine id, as a base row may not carry one.
+  const loose = (row: LiveEvent) => JSON.stringify([str(row.source), str(row.kind), str(row.eventId)]);
+  const keys = new Set(base.map(loose));
+  return ![...live.rows.values()].some((row) => keys.has(loose(row)));
 }

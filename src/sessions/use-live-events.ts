@@ -22,6 +22,10 @@ export type LiveEvents = {
   turns: LiveEvent[] | null;
   /** The reload's `turnsFor`: which turns read those turns replace. */
   turnsFor: unknown;
+  /** A live stream is open now. */
+  connected: boolean;
+  /** The stream announced the whole session, so its rows can stand in for a failed `/events`. */
+  complete: boolean;
 };
 
 export type LiveReload = {
@@ -33,7 +37,14 @@ export type LiveReload = {
   turnsFor?: unknown;
 };
 
-const NONE: LiveEvents = { rows: emptyLiveRows(), base: null, turns: null, turnsFor: undefined };
+const NONE: LiveEvents = {
+  rows: emptyLiveRows(),
+  base: null,
+  turns: null,
+  turnsFor: undefined,
+  connected: false,
+  complete: false,
+};
 
 function usePageVisible() {
   const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
@@ -58,6 +69,13 @@ type Held = {
    * a hidden tab runs again before the next open.
    */
   owed: boolean;
+  /**
+   * The last reread was for staleness and no stream has opened since. A base
+   * that is stale again by the time its reread lands (slow `/turns`) would
+   * loop forever; the stream is followed instead, and the gap notice says if
+   * it does not reach back.
+   */
+  reread: boolean;
 };
 
 export function useLiveEvents({
@@ -82,7 +100,10 @@ export function useLiveEvents({
    * apply to a later one.
    */
   read: unknown;
-  /** Follow once the first events page has loaded. */
+  /**
+   * Follow once the first events page has loaded, or once it has failed (a
+   * stream that holds the whole session then stands in for it).
+   */
   enabled: boolean;
   /**
    * The base holds the whole transcript (no later page). Only then can a late
@@ -109,7 +130,7 @@ export function useLiveEvents({
     // is when that base was read.
     if (held.current?.key !== baseKey || held.current.read !== read) {
       const key = baseKey;
-      const at = { key, read, baseAt: Date.now(), stopped: false, owed: false } as Held;
+      const at = { key, read, baseAt: Date.now(), stopped: false, owed: false, reread: false } as Held;
       at.live = new LiveSession({
         open: (cursor, signal) => openLive(workspaceId, { sessionId, source }, cursor, signal),
         onDelta: (delta) =>
@@ -118,8 +139,18 @@ export function useLiveEvents({
               ? { ...current, rows: foldLive(current.rows, delta) }
               : { key, read, ...NONE, rows: foldLive(emptyLiveRows(), delta) },
           ),
+        onStatus: (status) => {
+          if (status.connected) at.reread = false;
+          setState((current) =>
+            current.key === key && current.read === read ? { ...current, ...status } : { key, read, ...NONE, ...status },
+          );
+        },
         // A cursorless open long after a whole base was read may not reach back to it.
-        stale: () => callbacks.current.whole && Date.now() - at.baseAt > STALE_BASE_MS,
+        stale: () => {
+          if (at.reread || !callbacks.current.whole || Date.now() - at.baseAt <= STALE_BASE_MS) return false;
+          at.reread = true;
+          return true;
+        },
       });
       held.current = at;
     }
@@ -138,14 +169,15 @@ export function useLiveEvents({
       session.baseAt = reread.readAt;
       session.live.cursor = null;
       session.owed = false;
-      setState({
+      setState((current) => ({
+        ...current,
         key: session.key,
         read: session.read,
         base: reread.events,
         turns: reread.turns,
         turnsFor: reread.turnsFor,
         rows: emptyLiveRows(),
-      });
+      }));
       return true;
     };
     void (async () => {
