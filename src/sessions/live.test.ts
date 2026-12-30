@@ -16,6 +16,7 @@ import {
   type LiveDelta,
 } from "./live";
 import { forgetReadApiAccess } from "./read-api";
+import { mergeReplay } from "./model/replay-model";
 
 const enc = new TextEncoder();
 const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -326,4 +327,63 @@ it("drops recorded turns paired with a revised or removed row, and keeps the res
   const removed = foldLive(emptyLiveRows(), { events: [], removed: [ev("e2")] });
   expect(turnsBesideLive(turns, base, removed).map((turn) => turn.id)).toEqual(["t1", "t3"]);
   expect(turnsBesideLive(turns, base, emptyLiveRows())).toBe(turns);
+});
+
+it("keeps every turn when the stream re-delivers rows unchanged, in any key order", () => {
+  const base = [ev("e1"), ev("e2")];
+  const turns = [
+    { id: "t1", role: "assistant", content: "recorded one", ts: "2026-12-29T10:00:01Z" },
+    { id: "t2", role: "assistant", content: "recorded two", ts: "2026-12-29T10:00:02Z" },
+  ];
+  // A cursorless open re-sends the recent window: the same rows /events returned.
+  const reordered = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).reverse());
+  const again = foldLive(emptyLiveRows(), { events: [reordered(ev("e1")), ev("e2")], removed: [] });
+  expect(turnsBesideLive(turns, base, again)).toBe(turns);
+  expect(applyLive(base, again)).toEqual(base);
+  const shown = mergeReplay(applyLive(base, again), turnsBesideLive(turns, base, again));
+  expect(shown.map((row) => row.content)).toEqual(["recorded one", "recorded two"]);
+});
+
+it("drops only the turn paired with a changed row when two share an instant", () => {
+  const ts = "2026-12-29T10:00:05Z";
+  const base = [ev("e1", { ts, content: "first" }), ev("e2", { ts, content: "second" })];
+  const turns = [
+    { id: "t1", role: "assistant", content: "turn one", ts },
+    { id: "t2", role: "assistant", content: "turn two", ts },
+  ];
+  const revised = foldLive(emptyLiveRows(), { events: [ev("e2", { ts, content: "second, revised" })], removed: [] });
+  const kept = turnsBesideLive(turns, base, revised);
+  expect(kept.map((turn) => turn.id)).toEqual(["t1"]);
+  // The unchanged row keeps its turn; the revised one shows its own content.
+  expect(mergeReplay(applyLive(base, revised), kept).map((row) => row.content).sort()).toEqual(["second, revised", "turn one"]);
+  const removed = foldLive(emptyLiveRows(), { events: [], removed: [ev("e1", { ts })] });
+  const left = turnsBesideLive(turns, base, removed);
+  expect(left.map((turn) => turn.id)).toEqual(["t2"]);
+  expect(mergeReplay(applyLive(base, removed), left).map((row) => row.content)).toEqual(["turn two"]);
+});
+
+it("uses Control when the read API still answers 401 after its handoff retry", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { sessionReadApi: true };
+  const handoff = {
+    baseUrl: "https://read.example.com",
+    accessToken: "rth_at_read_one",
+    accessTokenExpiresAt: new Date(Date.now() + 300_000).toISOString(),
+    tokenType: "Bearer",
+    scopes: ["rth:read"],
+    workspaceId: "w",
+  };
+  const urls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL) => {
+      urls.push(String(input));
+      if (String(input).endsWith("/session-read/session")) return Response.json(handoff);
+      if (String(input).startsWith("https://read.example.com/"))
+        return new Response(JSON.stringify({ error: { code: "unauthorized" } }), { status: 401 });
+      return stream([frame("ready", { complete: false })]);
+    }),
+  );
+  const opened = await openLive("w", { sessionId: "s", source: "codex" }, null, new AbortController().signal);
+  expect(urls.at(-1)).toBe("/cloud/api/v1/workspaces/w/sessions/s/live?source=codex");
+  await opened.body?.cancel();
 });

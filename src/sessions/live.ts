@@ -181,7 +181,9 @@ async function openDirect(workspace: string, session: Session, cursor: string | 
     const status = error instanceof ReadApiUnavailable ? /^read_(\d{3})$/.exec(error.reason) : null;
     // A refusal by status is the stream's answer; anything else (handoff,
     // reachability, attestation) is the read path failing, so use Control.
-    if (status && error instanceof ReadApiUnavailable)
+    // So is a 401 that outlived the handoff's own retry: Control answers 401
+    // itself when the session is really signed out.
+    if (status && status[1] !== "401" && error instanceof ReadApiUnavailable)
       throw new LiveRefused(Number(status[1]), error.detail ?? error.code, error.retryAfterMs);
     throw error;
   }
@@ -351,55 +353,116 @@ export function foldLive(held: LiveRows, delta: LiveDelta): LiveRows {
   return { rows, removed };
 }
 
-/**
- * Apply live rows to the rows `/events` returned: a delivered row replaces
- * the row with its key (or is added), a removed key drops it. A base row
- * without a machine id matches on the rest of the key. Order is left to the
- * transcript, which sorts by time.
- */
-export function applyLive(base: LiveEvent[], live: LiveRows): LiveEvent[] {
-  if (!live.rows.size && !live.removed.size) return base;
+/** Same row content, whatever the key order (a re-delivery need not be byte-identical). */
+const canonical = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(canonical)
+    : isRecord(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]))
+      : value;
+const sameRow = (a: LiveEvent, b: LiveEvent) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
+/** The live key a base row answers to: its own, or (without a machine id) the rest of it. */
+function liveMatcher(live: LiveRows) {
   const loose = (key: string) => {
     const [, ...rest] = JSON.parse(key) as string[];
     return JSON.stringify(["", ...rest]);
   };
-  const looseTaken = new Set([...live.rows.keys(), ...live.removed].map(loose));
-  const out: LiveEvent[] = [];
-  for (const row of base) {
+  const looseRows = new Map<string, string>();
+  for (const key of live.rows.keys()) looseRows.set(loose(key), key);
+  const looseRemoved = new Set([...live.removed].map(loose));
+  return (row: LiveEvent): { removed: true } | { key: string } | null => {
     const key = liveKey(row);
-    if (live.removed.has(key) || live.rows.has(key)) continue;
-    if (!str(row.machineId) && looseTaken.has(key)) continue;
-    out.push(row);
+    if (live.removed.has(key)) return { removed: true };
+    if (live.rows.has(key)) return { key };
+    if (str(row.machineId)) return null;
+    if (looseRemoved.has(key)) return { removed: true };
+    const match = looseRows.get(key);
+    return match ? { key: match } : null;
+  };
+}
+
+/**
+ * Sort the rows `/events` returned against the live rows: a base row the
+ * stream re-delivered unchanged stays where it is; one it removed or changed
+ * is dropped (`changed`); live rows that are new or changed come after.
+ */
+function splitLive(base: LiveEvent[], live: LiveRows) {
+  const match = liveMatcher(live);
+  const kept: LiveEvent[] = [];
+  const changed = new Set<LiveEvent>();
+  const same = new Set<string>();
+  for (const row of base) {
+    const hit = match(row);
+    if (!hit) kept.push(row);
+    else if ("key" in hit && sameRow(row, live.rows.get(hit.key)!)) {
+      kept.push(row);
+      same.add(hit.key);
+    } else changed.add(row);
   }
-  for (const row of live.rows.values()) out.push(row);
-  return out;
+  const added = [...live.rows].filter(([key]) => !same.has(key)).map(([, row]) => row);
+  return { kept, changed, added };
+}
+
+/**
+ * Apply live rows to the rows `/events` returned: a delivered row replaces
+ * the row with its key (or is added), a removed key drops it. A base row
+ * without a machine id matches on the rest of the key. A re-delivery that
+ * changed nothing keeps its place; a changed or new row goes after the base,
+ * so the transcript pairs it with no turn the base had paired elsewhere
+ * (order is otherwise the transcript's, which sorts by time).
+ */
+export function applyLive(base: LiveEvent[], live: LiveRows): LiveEvent[] {
+  if (!live.rows.size && !live.removed.size) return base;
+  const { kept, added } = splitLive(base, live);
+  return [...kept, ...added];
 }
 
 /** The bucket the transcript pairs an event and a recorded turn in (mergeReplayStreams). */
 const bucket = (row: { kind: string; ts: string }) => `${row.kind}:${Date.parse(row.ts)}`;
 
 /**
- * Recorded turns, less those paired with a row the stream revised or removed.
- * The transcript shows a matching turn's content instead of its event's, so a
- * turn read before the change would keep showing the old text, or a removed
- * message. A turn with no live-touched event in its bucket stays.
+ * Recorded turns, less those paired with a base row the stream changed or
+ * removed. The transcript shows a paired turn's content instead of its
+ * event's, so such a turn would keep the old text, or bring back a removed
+ * message. Pairing is mergeReplayStreams': per bucket, events and turns in
+ * order (unique ids), first with first. Only the turn actually paired with a
+ * changed row goes; a re-delivery identical to the base drops nothing, so the
+ * turn-only fields (resume id, steerer, role, origin) stay.
  */
 export function turnsBesideLive(turns: LiveEvent[], base: LiveEvent[], live: LiveRows): LiveEvent[] {
   if (!live.rows.size && !live.removed.size) return turns;
-  const touched = new Set<string>();
-  for (const row of live.rows.values()) {
-    const event = toReplayEvent(row);
-    if (event) touched.add(bucket(event));
-  }
+  const { changed } = splitLive(base, live);
+  if (!changed.size) return turns;
+  const events = new Map<string, { bucket: string; changed: boolean }>();
   for (const row of base) {
-    const key = liveKey(row);
-    if (!live.rows.has(key) && !live.removed.has(key)) continue;
     const event = toReplayEvent(row);
-    if (event) touched.add(bucket(event));
+    if (!event) continue;
+    const prior = events.get(event.eventId);
+    events.set(event.eventId, {
+      bucket: bucket(event),
+      changed: changed.has(row) || (prior?.changed ?? false),
+    });
   }
-  if (!touched.size) return turns;
+  const order = new Map<string, boolean[]>();
+  for (const { bucket: key, changed: isChanged } of events.values()) order.set(key, [...(order.get(key) ?? []), isChanged]);
+  const unique = new Map<string, LiveEvent>();
+  for (const turn of turns) {
+    const replay = toReplayTurn(turn);
+    if (replay) unique.set(replay.eventId, turn);
+  }
+  const drop = new Set<LiveEvent>();
+  const next = new Map<string, number>();
+  for (const turn of unique.values()) {
+    const key = bucket(toReplayTurn(turn)!);
+    const index = next.get(key) ?? 0;
+    next.set(key, index + 1);
+    if (order.get(key)?.[index]) drop.add(turn);
+  }
+  if (!drop.size) return turns;
+  const dropIds = new Set([...drop].map((turn) => toReplayTurn(turn)!.eventId));
   return turns.filter((turn) => {
     const replay = toReplayTurn(turn);
-    return !replay || !touched.has(bucket(replay));
+    return !replay || !dropIds.has(replay.eventId);
   });
 }

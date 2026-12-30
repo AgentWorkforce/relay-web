@@ -324,6 +324,11 @@ export function SessionView({
   // later events" fills the middle; rows merge by key, so overlaps are
   // harmless). The reads above stay the base and the fallback: a refused or
   // broken stream only pauses the updates.
+  // Which turns read a resync replaces: a later read of them (the panel's retry) wins.
+  const turnsReadRef = useRef<unknown>(undefined);
+  useEffect(() => {
+    turnsReadRef.current = turnsLoad.data;
+  }, [turnsLoad.data]);
   const reloadEvents = useCallback(async (signal: AbortSignal): Promise<LiveReload | null> => {
     const rows: LiveEvent[] = [];
     let cursor: string | null = null;
@@ -336,6 +341,8 @@ export function SessionView({
       cursor = next.nextCursor;
       if (!cursor) break;
     }
+    const readAt = Date.now();
+    const turnsFor = turnsReadRef.current;
     // Recorded turns pair with events and win over their content, so they are
     // read again too. If they can't be read whole, the ones already shown stay.
     const turns: LiveEvent[] = [];
@@ -345,12 +352,12 @@ export function SessionView({
         const next = await sessionTurns(workspaceId, { sessionId, source }, signal, turnsCursor);
         turns.push(...next.turns);
         turnsCursor = next.nextCursor;
-        if (!turnsCursor) return { events: rows, turns };
+        if (!turnsCursor) return { events: rows, turns, readAt, turnsFor };
       }
     } catch (reason) {
       if (signal.aborted) throw reason;
     }
-    return { events: rows, turns: null };
+    return { events: rows, turns: null, readAt };
   }, [workspaceId, sessionId, source]);
   const live = useLiveEvents({
     workspaceId,
@@ -366,8 +373,10 @@ export function SessionView({
   const data = useMemo<Loaded | null>(() => {
     if (!paged || (!live.base && !live.rows.rows.size && !live.rows.removed.size)) return paged;
     const events = live.base ?? paged.events;
+    // Turns read again since the resync (a retried turns panel) win over its turns.
+    const liveTurns = live.turns && live.turnsFor === turnsLoad.data ? live.turns : null;
     // A turn paired with a revised or removed row would show its old content.
-    const turns = turnsBesideLive(live.turns ?? paged.turns, events, live.rows);
+    const turns = turnsBesideLive(liveTurns ?? paged.turns, events, live.rows);
     // A resync's background read is whole, so it ends the events paging too.
     return live.base
       ? {
@@ -375,10 +384,10 @@ export function SessionView({
           events: applyLive(events, live.rows),
           nextCursor: null,
           turns,
-          ...(live.turns ? { turnsNextCursor: null, turnsError: null } : {}),
+          ...(liveTurns ? { turnsNextCursor: null, turnsError: null } : {}),
         }
       : { ...paged, events: applyLive(events, live.rows), turns };
-  }, [paged, live]);
+  }, [paged, live, turnsLoad.data]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;

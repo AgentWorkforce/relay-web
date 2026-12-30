@@ -20,11 +20,20 @@ export type LiveEvents = {
   base: LiveEvent[] | null;
   /** The recorded turns read with that newer base, when they could be read whole. */
   turns: LiveEvent[] | null;
+  /** The reload's `turnsFor`: which turns read those turns replace. */
+  turnsFor: unknown;
 };
 
-export type LiveReload = { events: LiveEvent[]; turns: LiveEvent[] | null };
+export type LiveReload = {
+  events: LiveEvent[];
+  turns: LiveEvent[] | null;
+  /** When the `/events` pages were read (before the turns), for the stale-base check. */
+  readAt: number;
+  /** Passed back as `turnsFor`, so the page can tell the turns it read since. */
+  turnsFor?: unknown;
+};
 
-const NONE: LiveEvents = { rows: emptyLiveRows(), base: null, turns: null };
+const NONE: LiveEvents = { rows: emptyLiveRows(), base: null, turns: null, turnsFor: undefined };
 
 function usePageVisible() {
   const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
@@ -35,6 +44,21 @@ function usePageVisible() {
   }, []);
   return visible;
 }
+
+type Held = {
+  key: string;
+  read: unknown;
+  live: LiveSession;
+  /** When the rows shown were read from `/events`. */
+  baseAt: number;
+  stopped: boolean;
+  /**
+   * A resync is owed: the stream said the rows shown may be wrong (the cursor
+   * is already dropped). Cleared only once a reload lands, so one cut short by
+   * a hidden tab runs again before the next open.
+   */
+  owed: boolean;
+};
 
 export function useLiveEvents({
   workspaceId,
@@ -72,7 +96,7 @@ export function useLiveEvents({
   fallback: () => void;
 }): LiveEvents {
   const [state, setState] = useState<{ key: string; read: unknown } & LiveEvents>({ key: baseKey, read, ...NONE });
-  const held = useRef<{ key: string; read: unknown; live: LiveSession; baseAt: number; stopped: boolean } | null>(null);
+  const held = useRef<Held | null>(null);
   const callbacks = useRef({ reload, fallback, whole });
   useEffect(() => {
     callbacks.current = { reload, fallback, whole };
@@ -85,9 +109,7 @@ export function useLiveEvents({
     // is when that base was read.
     if (held.current?.key !== baseKey || held.current.read !== read) {
       const key = baseKey;
-      const at = { key, read, baseAt: Date.now(), stopped: false } as {
-        key: string; read: unknown; baseAt: number; stopped: boolean; live: LiveSession;
-      };
+      const at = { key, read, baseAt: Date.now(), stopped: false, owed: false } as Held;
       at.live = new LiveSession({
         open: (cursor, signal) => openLive(workspaceId, { sessionId, source }, cursor, signal),
         onDelta: (delta) =>
@@ -113,16 +135,25 @@ export function useLiveEvents({
         callbacks.current.fallback();
         return false;
       }
-      session.baseAt = Date.now();
+      session.baseAt = reread.readAt;
       session.live.cursor = null;
-      setState({ key: session.key, read: session.read, base: reread.events, turns: reread.turns, rows: emptyLiveRows() });
+      session.owed = false;
+      setState({
+        key: session.key,
+        read: session.read,
+        base: reread.events,
+        turns: reread.turns,
+        turnsFor: reread.turnsFor,
+        rows: emptyLiveRows(),
+      });
       return true;
     };
     void (async () => {
       while (!signal.aborted) {
+        if (session.owed && !(await resync())) return;
         const outcome = await session.live.run(signal);
         if (outcome === "resync") {
-          if (!(await resync())) return;
+          session.owed = true;
           continue;
         }
         if (outcome === "aborted") return;

@@ -22,6 +22,8 @@ let calls: URL[] = [];
 let eventsReply: () => Record<string, unknown>;
 let turnsReply: () => Record<string, unknown> = () => ({ turns: [], nextCursor: null });
 let liveReplies: Live[];
+/** While set, /events answers only once it settles. */
+let eventsGate: Promise<void> | null = null;
 
 /** A live response the test writes frames into. */
 function openStream() {
@@ -48,7 +50,11 @@ function serve() {
         const next = liveReplies.shift();
         return next ? next() : new Response(JSON.stringify({ error: "unsupported_by_backend" }), { status: 501 });
       }
-      if (name === "events") return Response.json(eventsReply());
+      if (name === "events") {
+        const gate = eventsGate;
+        if (gate) await gate;
+        return Response.json(eventsReply());
+      }
       if (name === "turns") return Response.json(turnsReply());
       if (name === "timing") return Response.json({ timing: null });
       if (name === "catalog") return Response.json({ catalog: null, parents: [], children: [], commitLinks: [], truncated: false });
@@ -63,6 +69,7 @@ beforeEach(() => {
   forgetReadApiAccess();
   eventsReply = () => ({ events: [row("e1", "First reply", 1)], members: [], nextCursor: null, error: false });
   liveReplies = [];
+  eventsGate = null;
   turnsReply = () => ({ turns: [], nextCursor: null });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -254,4 +261,58 @@ it("returning to a session after visiting another shows its new read, not rows h
   rerender(<SessionView accountId="a" workspaceId="w" sessionId="s" source="codex" event={null} />);
   expect(await screen.findByText("First reply, corrected")).toBeInTheDocument();
   expect(screen.queryByText("First reply")).not.toBeInTheDocument();
+});
+
+it("keeps a recorded turn when the stream re-delivers its row unchanged", async () => {
+  const live = openStream();
+  liveReplies = [() => live.response];
+  eventsReply = () => ({ events: [row("e1", "Event text", 1)], members: [], nextCursor: null, error: false });
+  turnsReply = () => ({
+    turns: [{ id: "t1", role: "assistant", content: "Recorded text", ts: "2026-12-07T10:00:01Z", createdAt: "2026-12-07T10:00:01Z" }],
+    nextCursor: null,
+  });
+  serve();
+  view();
+  expect(await screen.findByText("Recorded text")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  // A cursorless open re-sends the recent window, identical to what /events returned.
+  live.push(frame("events", { events: [row("e1", "Event text", 1), row("e2", "New reply", 2)], removed: [], cursor: "c1", storedAt: null }));
+  expect(await screen.findByText("New reply")).toBeInTheDocument();
+  expect(screen.getByText("Recorded text")).toBeInTheDocument();
+  expect(screen.queryByText("Event text")).not.toBeInTheDocument();
+});
+
+it("a resync cut short by hiding the tab runs before the stream opens again", async () => {
+  let state: DocumentVisibilityState = "visible";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
+  const first = openStream();
+  const second = openStream();
+  liveReplies = [() => first.response, () => second.response];
+  serve();
+  view();
+  expect(await screen.findByText("First reply")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(1));
+  let release!: () => void;
+  eventsGate = new Promise<void>((resolve) => (release = resolve));
+  eventsReply = () => ({ events: [row("e1", "First reply", 1), row("e3", "Owed by the resync", 3)], members: [], nextCursor: null, error: false });
+  first.push(frame("resync", { reason: "acceptance_without_history" }));
+  await waitFor(() => expect(reads("events")).toHaveLength(2));
+  // Hidden mid-reload: that read is abandoned.
+  state = "hidden";
+  document.dispatchEvent(new Event("visibilitychange"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  eventsGate = null;
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByText("Owed by the resync")).not.toBeInTheDocument();
+  expect(reads("live")).toHaveLength(1);
+  // Shown again: /events is read before any stream opens.
+  state = "visible";
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(await screen.findByText("Owed by the resync")).toBeInTheDocument();
+  await waitFor(() => expect(reads("live")).toHaveLength(2));
+  expect(reads("events")).toHaveLength(3);
+  expect(calls.findIndex((url) => url === reads("events")[2])).toBeLessThan(calls.findIndex((url) => url === reads("live")[1]));
+  expect(reads("live")[1]!.searchParams.has("cursor")).toBe(false);
+  vi.restoreAllMocks();
 });
