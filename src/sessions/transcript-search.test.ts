@@ -27,8 +27,10 @@ const match = (sessionId: string, ts: string, content: string, extra: Record<str
 
 let searchReply: () => Response;
 let calls: string[];
+let metaItems: unknown[];
 beforeEach(() => {
   calls = [];
+  metaItems = [metaRow("meta-1"), metaRow("meta-2")];
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/" };
   searchReply = () =>
     json({
@@ -47,7 +49,7 @@ beforeEach(() => {
       calls.push(input);
       if (input.includes("/sessions/search?")) return searchReply();
       return json({
-        items: [metaRow("meta-1"), metaRow("meta-2")],
+        items: metaItems,
         members: [],
         nextCursor: "page-2",
         error: false,
@@ -116,6 +118,36 @@ it("sends no transcript search on hosted builds (no runtime config), for agent f
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", sessionTranscriptSearch: false };
   await listSessions(WS, { q: "sandbox" }, null, signal());
   expect(calls.filter((url) => url.includes("/sessions/search"))).toEqual([]);
+});
+
+it("reads on past empty pages, and reports the results incomplete when matches may remain", async () => {
+  const pages = (last: number) => () => {
+    const page = calls.filter((url) => url.includes("/sessions/search")).length;
+    return page >= last
+      ? json({ matches: [match("deep", "2026-11-01T00:00:00.000Z", "sandbox run")], members: [], nextCursor: null })
+      : json({ matches: [], members: [], nextCursor: `n${page}` });
+  };
+  const searches = () => calls.filter((url) => url.includes("/sessions/search")).map((url) => new URL(url, "http://x").searchParams.get("cursor"));
+  metaItems = [];
+  searchReply = pages(3);
+  const found = await listSessions(WS, { q: "sandbox" }, null, signal());
+  expect(found.items.map((row) => row.sessionId)).toEqual(["deep"]);
+  expect(found.incomplete).toBeUndefined();
+  expect(searches()).toEqual([null, "n1", "n2"]);
+
+  calls = [];
+  searchReply = pages(99);
+  const none = await listSessions(WS, { q: "sandbox" }, null, signal());
+  expect([none.items, none.incomplete, searches().length]).toEqual([[], { reason: "session_partial" }, 4]);
+
+  // A failure after an empty page is not a finished search either.
+  calls = [];
+  searchReply = () => (searches().length > 1 ? json({}, 503) : json({ matches: [], nextCursor: "n1" }));
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
+
+  // A finished search that found nothing is a plain no-match.
+  searchReply = () => json({ matches: [], nextCursor: null });
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toBeUndefined();
 });
 
 it("ignores malformed matches and builds a one-line excerpt around the query", () => {

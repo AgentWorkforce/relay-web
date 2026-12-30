@@ -19,6 +19,12 @@ import type { ListFilters, SessionPage } from "./api";
 
 /** Matches read per search: relay-control's maximum. */
 export const TRANSCRIPT_SEARCH_LIMIT = 50;
+/**
+ * A page holds only what this person may open, so one can be empty with matches further on. An empty one is followed
+ * this many pages in all, and not past this long after the search began: the list waits for it.
+ */
+const TRANSCRIPT_SEARCH_PAGES = 4;
+const TRANSCRIPT_SEARCH_CONTINUE_MS = 5_000;
 const EXCERPT_CHARS = 160;
 
 const matchSchema = z
@@ -32,7 +38,11 @@ const matchSchema = z
     projectId: z.string().nullish(),
   })
   .passthrough();
-const searchSchema = z.object({ matches: z.array(z.unknown()) });
+const searchSchema = z.object({
+  matches: z.array(z.unknown()),
+  nextCursor: z.string().min(1).nullish().catch(null),
+  incomplete: z.unknown().optional(),
+});
 
 export type TranscriptHit = {
   sessionId: string;
@@ -113,13 +123,14 @@ export function rankTranscriptHits(matches: unknown[], q: string): TranscriptHit
 
 /**
  * Transcript matches for a list query, or null when transcript search is off
- * here, not applicable (no text, an agent filter) or unavailable.
+ * here, not applicable (no text, an agent filter) or unavailable. `unfinished`
+ * means none were found but not everything was searched.
  */
 export async function searchTranscripts(
   workspace: string,
   filters: ListFilters,
   signal: AbortSignal,
-): Promise<TranscriptHit[] | null> {
+): Promise<{ hits: TranscriptHit[]; unfinished: boolean } | null> {
   const q = filters.q?.trim();
   if (!transcriptSearchEnabled() || !q || filters.agent) return null;
   const params = new URLSearchParams({ q, limit: String(TRANSCRIPT_SEARCH_LIMIT) });
@@ -127,12 +138,26 @@ export async function searchTranscripts(
     const value = filters[name];
     if (value) params.set(name, value);
   }
+  const started = Date.now();
+  let searched = false;
+  let incomplete = false;
   try {
-    const body = searchSchema.safeParse(
-      await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, signal),
-    );
-    return body.success ? rankTranscriptHits(body.data.matches, q) : null;
+    for (let page = 0; page < TRANSCRIPT_SEARCH_PAGES; page++) {
+      const body = searchSchema.safeParse(
+        await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, signal),
+      );
+      if (!body.success) break;
+      searched = true;
+      incomplete ||= Boolean(body.data.incomplete);
+      const hits = rankTranscriptHits(body.data.matches, q);
+      const next = body.data.nextCursor;
+      if (hits.length || !next) return { hits, unfinished: !hits.length && incomplete };
+      if (next === params.get("cursor") || Date.now() - started >= TRANSCRIPT_SEARCH_CONTINUE_MS) break;
+      params.set("cursor", next);
+    }
+    return searched ? { hits: [], unfinished: true } : null;
   } catch {
+    if (searched) return { hits: [], unfinished: true };
     // 501 (no transcript search on this backend), a refused token, a network
     // failure or a signed-out read: the metadata list reports what matters.
     return null;

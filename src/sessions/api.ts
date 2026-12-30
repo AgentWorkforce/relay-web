@@ -116,11 +116,15 @@ export async function listSessions(
   // also searches transcripts and shows the union (transcript-search.ts).
   // Later pages are metadata pages; a transcript failure never fails the list.
   if (next === null && filters.q?.trim() && !filters.agent) {
-    const [page, hits] = await Promise.all([
+    const [page, transcripts] = await Promise.all([
       listViaControl(workspace, filters, next, signal),
       searchTranscripts(workspace, filters, signal),
     ]);
-    return hits ? mergeTranscriptHits(page, hits) : page;
+    if (!transcripts) return page;
+    // Nothing found so far is not "no sessions match": say the results may be incomplete.
+    if (transcripts.unfinished && !page.items.length)
+      return { ...page, incomplete: page.incomplete ?? { reason: "session_partial" } };
+    return mergeTranscriptHits(page, transcripts.hits);
   }
   return listViaControl(workspace, filters, next, signal);
 }
