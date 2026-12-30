@@ -9,7 +9,7 @@ import {
   PanelRight,
   Play,
 } from "lucide-react";
-import { Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
+import { Badge, Button, ButtonLink, buttonClass, Skeleton } from "../shell/ui";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
@@ -23,6 +23,7 @@ import { isSessionInaccessible, missingTurnPointers, panelFailure, UPLOADING_RET
 import { isContinuation, splitChildren } from "./related-sessions";
 import { WorkstreamRail } from "./WorkstreamRail";
 import { PanelNotice } from "./PanelNotice";
+import { useLiveSession, withLive } from "./live";
 import {
   sessionCatalog,
   sessionEvents,
@@ -200,10 +201,12 @@ export function SessionView({
   } | null>(null);
   const key = JSON.stringify([workspaceId, sessionId, source, event, attempt]);
   const panelKey = (panel: Panel) => `${key}:${panel}:${retries[panel]}`;
-  const eventsKey = panelKey("events");
-  const turnsKey = panelKey("turns");
+  const live = useLiveSession(workspaceId, sessionId, source);
+  // A stream that had to start over means stored events changed under it: read the history again.
+  const eventsKey = `${panelKey("events")}:${live.resyncs}`;
+  const turnsKey = `${panelKey("turns")}:${live.resyncs}`;
   // Later pages continue the transcript that the current events and turns reads started.
-  const historyKey = `${key}:${retries.events}:${retries.turns}`;
+  const historyKey = `${key}:${retries.events}:${retries.turns}:${live.resyncs}`;
   const visitedPairs = useMemo(() => ({ key: historyKey, values: new Set<string>() }), [historyKey]);
 
   // Optional summaries must not hold the transcript or existing overview back.
@@ -260,8 +263,10 @@ export function SessionView({
   const timingLoad = useLoad(panelKey("timing"), (signal) => sessionTiming(workspaceId, session, signal));
   const catalogLoad = useLoad(panelKey("catalog"), (signal) => sessionCatalog(workspaceId, session, signal));
   const loads = [eventsLoad, turnsLoad, timingLoad, catalogLoad];
+  // A live stream that holds the whole session is a transcript, whatever the other reads answered.
+  const liveTranscript = live.complete && live.events.size > 0;
   const failures = {
-    events: eventsLoad.error ? panelFailure(eventsLoad.error) : null,
+    events: eventsLoad.error && !liveTranscript ? panelFailure(eventsLoad.error) : null,
     turns: turnsLoad.error ? panelFailure(turnsLoad.error) : null,
     // Timing and catalog are enrichments: a Control without them stays quiet.
     timing: timingLoad.error ? panelFailure(timingLoad.error, { enrichment: true }) : null,
@@ -276,7 +281,7 @@ export function SessionView({
     ) ??
     null;
   const summaryLoaded = modelSummary.data !== undefined && modelSummary.data.status !== "unsupported";
-  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded;
+  const everyPanelFailed = loads.every((load) => load.error) && !summaryLoaded && !liveTranscript;
   const pageError = inaccessible ?? (everyPanelFailed ? eventsLoad.error : null);
   // Show the page as soon as any read settles; the rest fill in as they land.
   const shown = !pageError && (summaryLoaded || loads.some((load) => !load.loading));
@@ -294,7 +299,7 @@ export function SessionView({
   } : null, [shown, eventsLoad.data, turnsLoad.data, timingLoad.data, catalogLoad.data]);
   const extraEvents = appendedEvents?.key === eventsKey ? appendedEvents : null;
   const extraTurns = appendedTurns?.key === turnsKey ? appendedTurns : null;
-  const data = useMemo<Loaded | null>(() => {
+  const history = useMemo<Loaded | null>(() => {
     if (!loaded) return null;
     if (!extraEvents && !extraTurns) return loaded;
     const incomplete = mergeReadCoverage(loaded.incomplete, extraEvents?.incomplete);
@@ -312,6 +317,13 @@ export function SessionView({
       ...(incomplete ? { incomplete } : {}),
     };
   }, [loaded, extraEvents, extraTurns]);
+  // The live stream can stand in for a transcript the index hasn't caught up with, when it holds all of it.
+  const eventsReady = !!eventsLoad.data || (!!eventsLoad.error && live.complete);
+  const { data, liveGap } = useMemo<{ data: Loaded | null; liveGap: boolean }>(() => {
+    if (!history || !eventsReady) return { data: history, liveGap: false };
+    const merged = withLive(history.events, live, history.nextCursor === null);
+    return { data: merged.events === history.events ? history : { ...history, events: merged.events }, liveGap: merged.gap };
+  }, [history, live, eventsReady]);
   const moreError = moreFailure?.key === historyKey ? moreFailure.error : null;
   const error = pageError ?? moreError;
   const emptyEvents = !!eventsLoad.data && data?.events.length === 0 && !data.nextCursor;
@@ -367,7 +379,7 @@ export function SessionView({
     ) : null;
   };
   // A first page served while the index is still partial renders, with a note.
-  const eventsIncomplete = !!data?.incomplete;
+  const eventsIncomplete = !!data?.incomplete || liveGap;
   const historyIncomplete = !!(failures.events || failures.turns || eventsIncomplete);
   const historyNotices = (
     <>
@@ -638,6 +650,7 @@ export function SessionView({
       <WorkspaceViewSlot name="heading">
         <div className={styles.heading}>
           <h1>Session</h1>
+          {live.connected && <Badge title="New activity appears here as it happens">Live</Badge>}
         </div>
       </WorkspaceViewSlot>
       <WorkspaceViewSlot name="toolbar">

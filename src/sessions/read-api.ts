@@ -224,6 +224,47 @@ export async function readApiGet(
   throw new ReadApiUnavailable("read_401");
 }
 
+/** Opens a read API event stream with the same access token and attestation rule; the body is returned unread. */
+export async function readApiStream(
+  workspace: string,
+  path: string,
+  params: Record<string, string | undefined>,
+  signal: AbortSignal,
+): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const access = await accessFor(workspace);
+    const url = new URL(path, access.baseUrl);
+    for (const [name, value] of Object.entries(params))
+      if (value) url.searchParams.set(name, value);
+    url.searchParams.set("workspace", workspace);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        signal,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        headers: { Accept: "text/event-stream", Authorization: `Bearer ${access.token}` },
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new ReadApiUnavailable("read_unreachable");
+    }
+    if (response.status === 401 && attempt === 0) {
+      void response.body?.cancel().catch(() => {});
+      handoffs.delete(workspace);
+      continue;
+    }
+    if (response.ok && response.headers.get(WORKSPACE_HEADER) !== workspace) {
+      void response.body?.cancel().catch(() => {});
+      throw new ReadApiUnavailable("workspace_not_attested");
+    }
+    return response;
+  }
+  throw new ReadApiUnavailable("read_401");
+}
+
 /**
  * Use the read API when it can serve this request. Only a first page falls back
  * to Control; a read API cursor is never restarted elsewhere.
