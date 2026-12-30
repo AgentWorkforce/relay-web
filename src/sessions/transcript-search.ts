@@ -144,7 +144,7 @@ export async function searchTranscripts(
   try {
     for (let page = 0; page < TRANSCRIPT_SEARCH_PAGES; page++) {
       const body = searchSchema.safeParse(
-        await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, signal),
+        await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, signal, { coverage: true }),
       );
       if (!body.success) break;
       searched = true;

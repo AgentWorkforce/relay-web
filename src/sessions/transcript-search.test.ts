@@ -145,6 +145,10 @@ it("reads on past empty pages, and reports the results incomplete when matches m
   searchReply = () => (searches().length > 1 ? json({}, 503) : json({ matches: [], nextCursor: "n1" }));
   expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
 
+  // Partial coverage named only in the header counts too.
+  searchReply = () => new Response(JSON.stringify({ matches: [], nextCursor: null }), { headers: { "X-Sessions-Read-Incomplete": "session_partial" } });
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
+
   // A finished search that found nothing is a plain no-match.
   searchReply = () => json({ matches: [], nextCursor: null });
   expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toBeUndefined();
