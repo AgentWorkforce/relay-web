@@ -154,6 +154,42 @@ it("reads on past empty pages, and reports the results incomplete when matches m
   expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toBeUndefined();
 });
 
+it("keeps an earlier empty page's coverage marker when the last one has none", async () => {
+  metaItems = [];
+  searchReply = () => (calls.at(-1)!.includes("cursor=")
+    ? json({ matches: [], nextCursor: null })
+    : json({ matches: [], nextCursor: "n1", incomplete: { reason: "session_partial" } }));
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
+  expect(calls.some((url) => url.includes("cursor=n1"))).toBe(true);
+});
+
+it("gives up on a stalled later page after five seconds, and starts none after a slow first one", async () => {
+  vi.useFakeTimers();
+  try {
+    let first = 0;
+    const searches: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
+      if (!input.includes("/sessions/search?")) return json({ items: [], members: [], nextCursor: null, error: false, now: "2026-12-10T00:00:00.000Z" });
+      searches.push(input);
+      if (input.includes("cursor=")) return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      await new Promise((resolve) => setTimeout(resolve, first));
+      return json({ matches: [], nextCursor: "n1" });
+    }));
+    const run = async () => {
+      const page = listSessions(WS, { q: "sandbox" }, null, signal());
+      await vi.advanceTimersByTimeAsync(first + 5_000);
+      return (await page).incomplete;
+    };
+    expect([await run(), searches.length]).toEqual([{ reason: "session_partial" }, 2]);
+    // The first page itself is never cut short.
+    first = 6_000;
+    searches.length = 0;
+    expect([await run(), searches.length]).toEqual([{ reason: "session_partial" }, 1]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("ignores malformed matches and builds a one-line excerpt around the query", () => {
   expect(
     rankTranscriptHits([{ sessionId: "x" }, null, match("ok", "2026-12-01T00:00:00Z", "x")], "x").map((hit) => hit.sessionId),

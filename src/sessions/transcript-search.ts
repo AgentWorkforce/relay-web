@@ -138,13 +138,17 @@ export async function searchTranscripts(
     const value = filters[name];
     if (value) params.set(name, value);
   }
-  const started = Date.now();
+  // Ends a continued read with the caller's request or when the time is up, whichever is first.
+  const continued = new AbortController();
+  const stop = () => continued.abort();
+  signal.addEventListener("abort", stop);
+  const timer = setTimeout(stop, TRANSCRIPT_SEARCH_CONTINUE_MS);
   let searched = false;
   let incomplete = false;
   try {
     for (let page = 0; page < TRANSCRIPT_SEARCH_PAGES; page++) {
       const body = searchSchema.safeParse(
-        await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, signal, { coverage: true }),
+        await read(`/v1/workspaces/${encodeURIComponent(workspace)}/sessions/search?${params}`, searched ? continued.signal : signal, { coverage: true }),
       );
       if (!body.success) break;
       searched = true;
@@ -152,7 +156,7 @@ export async function searchTranscripts(
       const hits = rankTranscriptHits(body.data.matches, q);
       const next = body.data.nextCursor;
       if (hits.length || !next) return { hits, unfinished: !hits.length && incomplete };
-      if (next === params.get("cursor") || Date.now() - started >= TRANSCRIPT_SEARCH_CONTINUE_MS) break;
+      if (next === params.get("cursor") || continued.signal.aborted) break;
       params.set("cursor", next);
     }
     return searched ? { hits: [], unfinished: true } : null;
@@ -161,6 +165,9 @@ export async function searchTranscripts(
     // 501 (no transcript search on this backend), a refused token, a network
     // failure or a signed-out read: the metadata list reports what matters.
     return null;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
   }
 }
 
