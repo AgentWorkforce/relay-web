@@ -502,10 +502,12 @@ it("stops following after a few unreadable frames in a row, rather than reread t
   for (let run = 0; run < 5; run += 1) outcomes.push(await live.run(new AbortController().signal));
   expect(outcomes).toEqual(["resync", "resync", "resync", "resync", "unsupported"]);
   expect(opened).toHaveLength(5);
-  // A stream that ends cleanly in between resets the count.
-  const mixed = follower([bad(), stream([frame("end", { reason: "unavailable" })]), bad()]);
+  // A stream that ends cleanly in between resets the count: four bad runs, a clean
+  // end, then one more bad run is still a resync (without the reset, the fifth in a row).
+  const mixed = follower([bad(), bad(), bad(), bad(), stream([frame("end", { reason: "unavailable" })]), bad()]);
+  for (let run = 0; run < 4; run += 1) expect(await mixed.live.run(new AbortController().signal)).toBe("resync");
   expect(await mixed.live.run(new AbortController().signal)).toBe("resync");
-  expect(await mixed.live.run(new AbortController().signal)).toBe("resync");
+  expect(mixed.opened).toHaveLength(6);
 });
 
 it("shows the stream as live through a renew, and not once the next open fails", async () => {
@@ -524,8 +526,35 @@ it("shows the stream as live through a renew, and not once the next open fails",
     },
     onDelta: () => {},
     onStatus: (status) => statuses.push(status.connected),
+    // What the badge showed while waiting to retry the 503 (the last step queued).
+    sleep: async () => { if (!steps.length) duringRetry.push(statuses.at(-1)); },
+  });
+  const duringRetry: (boolean | undefined)[] = [];
+  expect(await live.run(new AbortController().signal)).toBe("unsupported");
+  expect(duringRetry).toEqual([false]);
+  expect(statuses).toEqual([true, false]);
+});
+
+it("reports a changed ready.complete after a cursorless renewal, without a disconnected status in between", async () => {
+  const statuses: { connected: boolean; complete: boolean }[] = [];
+  const steps = [
+    stream([frame("ready", { complete: false }), frame("end", { reason: "renew" })]),
+    stream([frame("ready", { complete: true }), frame("end", { reason: "renew" })]),
+  ];
+  const live = new LiveSession({
+    open: async () => {
+      const step = steps.shift();
+      if (!step) throw new LiveRefused(501, null, null);
+      return step;
+    },
+    onDelta: () => {},
+    onStatus: (status) => statuses.push(status),
     sleep: async () => {},
   });
   expect(await live.run(new AbortController().signal)).toBe("unsupported");
-  expect(statuses).toEqual([true, false]);
+  expect(statuses).toEqual([
+    { connected: true, complete: false },
+    { connected: true, complete: true },
+    { connected: false, complete: true },
+  ]);
 });

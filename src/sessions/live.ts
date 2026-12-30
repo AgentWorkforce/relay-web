@@ -280,9 +280,13 @@ export class LiveSession {
     return ms;
   }
 
+  /** The `complete` last sent with a status; a cursorless renewal can change it while connected stays true. */
+  private notifiedComplete: boolean | null = null;
+
   private status(connected: boolean) {
-    if (connected === this.connected) return;
+    if (connected === this.connected && this.complete === this.notifiedComplete) return;
     this.connected = connected;
+    this.notifiedComplete = this.complete;
     this.options.onStatus?.({ connected, complete: this.complete });
   }
 
