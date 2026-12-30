@@ -5,6 +5,7 @@
 // shown once, so "Copy link" issues a fresh one.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { AutomaticSharing } from "./automatic-sharing";
 import { DirectoryGroups } from "./directory-groups";
 import { adminApi } from "./api";
 import type {
@@ -256,7 +257,10 @@ export function MembersSection(props: {
           />
         )}
         {props.canManage && props.workspaceId && members.data && !members.error && (
-          <DirectoryGroups key={props.workspaceId} workspaceId={props.workspaceId} members={members.data} />
+          <>
+            <DirectoryGroups key={props.workspaceId} workspaceId={props.workspaceId} members={members.data} />
+            <AutomaticSharing key={`sharing-${props.workspaceId}`} workspaceId={props.workspaceId} isOwner={props.viewerRole === "owner"} />
+          </>
         )}
         {members.data && members.data.length > 0 && (
           <ul
