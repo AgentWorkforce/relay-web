@@ -10,11 +10,13 @@ vi.mock("../features/product-capabilities", () => ({
 const PATH = "/cloud/api/v1/workspaces/w1/session-audience";
 let stored: string;
 let refuse: Response | null;
+let readsFail: boolean;
 let calls: [string, string, unknown][];
 beforeEach(() => {
   features.session_access = true;
   stored = "private";
   refuse = null;
+  readsFail = false;
   calls = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : null;
@@ -23,6 +25,7 @@ beforeEach(() => {
       if (refuse) return refuse;
       stored = body.defaultAudience;
     }
+    if (init.method === "GET" && readsFail) return new Response(null, { status: 502 });
     return Response.json({ teamSync: true, defaultAudience: stored });
   });
 });
@@ -60,6 +63,19 @@ it("shows the saved setting and the reason when a change is refused", async () =
   await screen.findByText("Only owners may select all teams");
   await waitFor(() => expect(calls.filter(([method]) => method === "GET")).toHaveLength(2));
   expect((await toggle()).getAttribute("aria-checked")).toBe("false");
+});
+
+it("never shows the old value when it cannot be read back after a change", async () => {
+  render(<AutomaticSharing workspaceId="w1" isOwner />);
+  const control = await toggle();
+  readsFail = true;
+  fireEvent.click(control);
+  await screen.findByText(/Could not load this setting/);
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByText(/^Off\./)).toBeNull();
+  readsFail = false;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByText(/^On\./);
 });
 
 it("does not call another setting private", async () => {

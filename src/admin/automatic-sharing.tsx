@@ -27,7 +27,9 @@ function Setting({ workspaceId, isOwner }: { workspaceId: string; isOwner: boole
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const id = useId();
-  const on = current.data?.defaultAudience === "all_teams";
+  // A failed read back leaves the previous value in `data`: it may be out of date, so it is not shown.
+  const saved = current.error ? null : current.data;
+  const on = saved?.defaultAudience === "all_teams";
 
   async function choose(next: boolean) {
     setBusy(true);
@@ -52,21 +54,21 @@ function Setting({ workspaceId, isOwner }: { workspaceId: string; isOwner: boole
             sessions stay private unless they share them. Sessions that already exist don't change.
           </p>
         </div>
-        {current.data && (
+        {saved && (
           <Switch checked={on} disabled={busy || !isOwner} aria-labelledby={`${id}-title`}
             aria-describedby={`${id}-about`} onCheckedChange={(next) => void choose(next)} />
         )}
       </div>
       {problem && <p role="alert" className="text-sm">{problem}</p>}
-      {current.error && !current.data
+      {current.error
         ? <p role="alert" className="text-sm">Could not load this setting. <Button onClick={current.reload}>Retry</Button></p>
-        : !current.data
+        : !saved
           ? <p role="status" className="text-sm">Loading setting…</p>
           : (
             <p role="status" className="text-sm">
               {on
                 ? "On. Members who are in no group keep their sessions private."
-                : OFF_NOW[current.data.defaultAudience] ?? "Off."}
+                : OFF_NOW[saved.defaultAudience] ?? "Off."}
               {!isOwner && " Only an owner can change this."}
             </p>
           )}
