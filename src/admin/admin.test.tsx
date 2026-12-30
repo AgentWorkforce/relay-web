@@ -1125,7 +1125,7 @@ it("without working email the invite notice says the link sets a password, and o
 
   // The owner creates a reset link for the member; it is shown once to copy.
   const bea = screen.getByTestId("member-b@acme.test");
-  fireEvent.click(within(bea).getByRole("button", { name: "Reset link" }));
+  fireEvent.click(await within(bea).findByRole("button", { name: "Reset link" }));
   await waitFor(() =>
     expect(
       calls.some(
