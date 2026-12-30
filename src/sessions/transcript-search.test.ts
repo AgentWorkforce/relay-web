@@ -27,8 +27,10 @@ const match = (sessionId: string, ts: string, content: string, extra: Record<str
 
 let searchReply: () => Response;
 let calls: string[];
+let metaItems: unknown[];
 beforeEach(() => {
   calls = [];
+  metaItems = [metaRow("meta-1"), metaRow("meta-2")];
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/" };
   searchReply = () =>
     json({
@@ -47,7 +49,7 @@ beforeEach(() => {
       calls.push(input);
       if (input.includes("/sessions/search?")) return searchReply();
       return json({
-        items: [metaRow("meta-1"), metaRow("meta-2")],
+        items: metaItems,
         members: [],
         nextCursor: "page-2",
         error: false,
@@ -116,6 +118,76 @@ it("sends no transcript search on hosted builds (no runtime config), for agent f
   window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", sessionTranscriptSearch: false };
   await listSessions(WS, { q: "sandbox" }, null, signal());
   expect(calls.filter((url) => url.includes("/sessions/search"))).toEqual([]);
+});
+
+it("reads on past empty pages, and reports the results incomplete when matches may remain", async () => {
+  const pages = (last: number) => () => {
+    const page = calls.filter((url) => url.includes("/sessions/search")).length;
+    return page >= last
+      ? json({ matches: [match("deep", "2026-11-01T00:00:00.000Z", "sandbox run")], members: [], nextCursor: null })
+      : json({ matches: [], members: [], nextCursor: `n${page}` });
+  };
+  const searches = () => calls.filter((url) => url.includes("/sessions/search")).map((url) => new URL(url, "http://x").searchParams.get("cursor"));
+  metaItems = [];
+  searchReply = pages(3);
+  const found = await listSessions(WS, { q: "sandbox" }, null, signal());
+  expect(found.items.map((row) => row.sessionId)).toEqual(["deep"]);
+  expect(found.incomplete).toBeUndefined();
+  expect(searches()).toEqual([null, "n1", "n2"]);
+
+  calls = [];
+  searchReply = pages(99);
+  const none = await listSessions(WS, { q: "sandbox" }, null, signal());
+  expect([none.items, none.incomplete, searches().length]).toEqual([[], { reason: "session_partial" }, 4]);
+
+  // A failure after an empty page is not a finished search either.
+  calls = [];
+  searchReply = () => (searches().length > 1 ? json({}, 503) : json({ matches: [], nextCursor: "n1" }));
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
+
+  // Partial coverage named only in the header counts too.
+  searchReply = () => new Response(JSON.stringify({ matches: [], nextCursor: null }), { headers: { "X-Sessions-Read-Incomplete": "session_partial" } });
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
+
+  // A finished search that found nothing is a plain no-match.
+  searchReply = () => json({ matches: [], nextCursor: null });
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toBeUndefined();
+});
+
+it("keeps an earlier empty page's coverage marker when the last one has none", async () => {
+  metaItems = [];
+  searchReply = () => (calls.at(-1)!.includes("cursor=")
+    ? json({ matches: [], nextCursor: null })
+    : json({ matches: [], nextCursor: "n1", incomplete: { reason: "session_partial" } }));
+  expect((await listSessions(WS, { q: "sandbox" }, null, signal())).incomplete).toEqual({ reason: "session_partial" });
+  expect(calls.some((url) => url.includes("cursor=n1"))).toBe(true);
+});
+
+it("gives up on a stalled later page after five seconds, and starts none after a slow first one", async () => {
+  vi.useFakeTimers();
+  try {
+    let first = 0;
+    const searches: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
+      if (!input.includes("/sessions/search?")) return json({ items: [], members: [], nextCursor: null, error: false, now: "2026-12-10T00:00:00.000Z" });
+      searches.push(input);
+      if (input.includes("cursor=")) return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      await new Promise((resolve) => setTimeout(resolve, first));
+      return json({ matches: [], nextCursor: "n1" });
+    }));
+    const run = async () => {
+      const page = listSessions(WS, { q: "sandbox" }, null, signal());
+      await vi.advanceTimersByTimeAsync(first + 5_000);
+      return (await page).incomplete;
+    };
+    expect([await run(), searches.length]).toEqual([{ reason: "session_partial" }, 2]);
+    // The first page itself is never cut short.
+    first = 6_000;
+    searches.length = 0;
+    expect([await run(), searches.length]).toEqual([{ reason: "session_partial" }, 1]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("ignores malformed matches and builds a one-line excerpt around the query", () => {
