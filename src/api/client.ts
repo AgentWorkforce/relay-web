@@ -1,5 +1,5 @@
 import { normalizeReadCoverage } from "./read-coverage";
-import { accountSchema, sessionsSchema } from "./contracts";
+import { accountEmailSchema, accountSchema, sessionsSchema } from "./contracts";
 export class SignedOut extends Error {}
 /** A refused read; `code` is the server's reason, for callers that explain it. */
 export class ReadError extends Error {
@@ -50,6 +50,13 @@ export async function getAccount(signal: AbortSignal) {
   const body = await read("/auth/session?renew=0", signal);
   if (body?.authenticated === false) throw new SignedOut();
   return accountSchema.parse(body);
+}
+/** The signed-in person's email, or null when it can't be read for `userId`. */
+export async function getAccountEmail(userId: string, signal: AbortSignal) {
+  const body = await read("/v1/auth/whoami", signal).catch(() => null);
+  const parsed = accountEmailSchema.safeParse(body);
+  if (!parsed.success || parsed.data.user.id !== userId) return null;
+  return parsed.data.user.email.trim() || null;
 }
 export async function getSessions(
   workspace: string,
