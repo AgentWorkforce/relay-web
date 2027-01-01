@@ -11,7 +11,8 @@ vi.mock("../features/capabilities", async (importOriginal) => ({
   getProductCapabilities: vi.fn(),
 }));
 
-vi.mock("../api/client", () => ({
+vi.mock("../api/client", async (importOriginal) => ({
+  ReadError: (await importOriginal<typeof import("../api/client")>()).ReadError,
   getAccount: vi.fn(),
   getSessions: vi
     .fn()
