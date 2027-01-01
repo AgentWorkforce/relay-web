@@ -129,7 +129,10 @@ function InboxCard({ item, workspace, onDone }: { item: InboxItem; workspace: st
           <CardTitle>{item.kind === "question" ? "Question" : "Approval request"}</CardTitle>
         </div>
         <CardDescription>
-          From @{item.requester.name}
+          {item.kind === "approval" && item.delegatee
+            ? <>Filed by @{item.requester.name} for {item.delegatee.address}</>
+            : <>From @{item.requester.name}</>}
+          {item.kind === "approval" && item.environment && <>{" · "}{item.environment}</>}
           {item.expires_at && (
             <>
               {" · "}

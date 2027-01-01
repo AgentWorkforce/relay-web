@@ -354,6 +354,19 @@ it("lists the owner's inbox at #/approvals, answers a question and links approva
   await waitFor(() => expect(calls.filter((call) => call.path.includes("/delegates/inbox?")).length).toBe(2));
 });
 
+it("identifies both the filer and the acting agent on an on-behalf approval card", async () => {
+  inbox = () => ({
+    status: 200,
+    body: {
+      items: [{ kind: "approval", ...view({ delegatee: { agent_id: "a3", address: "operator@staging" } }) }],
+      truncated: false,
+    },
+  });
+  window.location.hash = "#/approvals";
+  render(<App />);
+  expect(await screen.findByText(/Filed by @builder for operator@staging/)).toBeInTheDocument();
+});
+
 it("says when nothing is waiting", async () => {
   inbox = () => ({ status: 200, body: { items: [], truncated: false } });
   window.location.hash = "#/approvals";
