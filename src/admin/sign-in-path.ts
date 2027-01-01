@@ -15,7 +15,8 @@ export function signInPath(methods: SignInMethods): SignInPath {
   if (sso) return { kind: "sso", name: sso.displayName };
   if (methods.emailLink) return { kind: "emailLink" };
   if (methods.invitePasswordSetup) return { kind: "choosePassword" };
-  if (methods.password && methods.passwordSelfService)
+  // Absent on a relay-control whose password sign-in always had self-service.
+  if (methods.password && methods.passwordSelfService !== false)
     return { kind: "selfServicePassword" };
   return { kind: "none" };
 }

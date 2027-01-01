@@ -20,7 +20,9 @@ const INVITE_ERRORS: Record<string, string> = {
 };
 
 function describe(known: Record<string, string>, error: unknown): string {
-  return (error instanceof ApiError && known[error.code]) || message(error);
+  return error instanceof ApiError && Object.hasOwn(known, error.code)
+    ? known[error.code]!
+    : message(error);
 }
 
 export const resetLinkError = (error: unknown) => describe(RESET_LINK_ERRORS, error);

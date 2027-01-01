@@ -36,7 +36,8 @@ it("picks the first way in: SSO, Microsoft, email link, the invite link, self-se
   expect(signInPath(nothing)).toEqual({ kind: "none" });
 });
 
-it("self-service needs password sign-in itself to be on", () => {
+it("self-service needs password sign-in itself to be on, and is on unless reported off", () => {
+  expect(signInPath({ ...nothing, password: true })).toEqual({ kind: "selfServicePassword" });
   expect(signInPath({ ...nothing, passwordSelfService: true })).toEqual({ kind: "none" });
 });
 

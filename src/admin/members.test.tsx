@@ -292,6 +292,7 @@ it.each([
   [409, "member_of_other_organizations", /another organization on this installation/],
   [429, "rate_limited", /Too many reset links/],
   [500, "something_else", /^the server's words$/],
+  [500, "constructor", /^the server's words$/],
 ])("a reset link refusal is explained: %s %s", async (status, error, text) => {
   methods = PASSWORD_ONLY;
   extra = ({ path }) =>
@@ -417,8 +418,11 @@ it("the dialog closes while creating; the late link is dropped and the invite st
   const dialog = await openDialog();
   submitInvite(dialog);
   expect(await within(dialog).findByRole("button", { name: "Creating…" })).toBeDisabled();
+  const loads = count("GET", `${ORG}/invitations`);
   fireEvent.click(button("Close", dialog));
   expect(screen.queryByRole("dialog")).toBeNull();
+  // The answer may never come, so the list reloads now as well as later.
+  await waitFor(() => expect(count("GET", `${ORG}/invitations`)).toBeGreaterThan(loads));
   // The viewer moves on to something else.
   fireEvent.click(button("Reset password", await row("b@acme.test")));
   await notice(/^Reset link for b@acme.test/);

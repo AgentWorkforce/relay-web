@@ -42,7 +42,12 @@ export function InviteDialog(props: {
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  useModal({ onClose: props.onClose, dialog, initialFocus: input });
+  function close() {
+    // The answer may never come, but the invite may already exist.
+    if (busy) props.onUnseen();
+    props.onClose();
+  }
+  useModal({ onClose: close, dialog, initialFocus: input });
   const open = useRef(false);
   useEffect(() => {
     open.current = true;
@@ -81,7 +86,7 @@ export function InviteDialog(props: {
         aria-hidden="true"
         tabIndex={-1}
         className="absolute inset-0 bg-[var(--overlay)] backdrop-blur-sm"
-        onClick={props.onClose}
+        onClick={close}
       />
       <div
         ref={dialog}
@@ -104,7 +109,7 @@ export function InviteDialog(props: {
                     : `Create a link for one person to join ${props.organizationName}, and share it with them yourself.`}
                 </CardDescription>
               </div>
-              <Button variant="ghost" size="sm" onClick={props.onClose}>
+              <Button variant="ghost" size="sm" onClick={close}>
                 Close
               </Button>
             </div>
