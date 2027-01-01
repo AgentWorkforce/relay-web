@@ -1,17 +1,25 @@
 import { useEffect, useState } from "react";
 import { Dashboard } from "./dashboard";
+import { OperatorPage } from "./operator/operator-page";
 import { FlowsApp, parseFlowsRoute } from "./flows/flows-app";
 import { Settings } from "./admin/settings";
 import { USAGE_RANGES, type UsageRange } from "./admin/usage";
 import { isDownloadsPath } from "./admin/downloads";
-import { appPath } from "./app-path";
+import { appPath, approvalsViewEnabled, operatorViewEnabled } from "./app-path";
 import { DevicePage } from "./device/DevicePage";
+import { PublicDownloadsPage } from "./downloads/PublicDownloadsPage";
 import { userCodeFromHash } from "./device/api";
 import { SignInPage } from "./sign-in/SignInPage";
 import { signInRoute } from "./sign-in/api";
 import { parseRoute } from "./sessions/route";
 import { Shell } from "./shell/shell";
 import { ChiefPage } from "./chief/chief-page";
+import { ApprovalRequestPage } from "./approvals/ApprovalRequestPage";
+import { InboxPage } from "./approvals/InboxPage";
+import { approvalRoute } from "./approvals/api";
+import { ConnectPage } from "./connect/ConnectPage";
+import { connectRoute, takeKeepSecret } from "./connect/route";
+import { SignInNote } from "./connect/SignInNote";
 import {
   ProductCapabilitiesProvider,
   ProductFeature,
@@ -30,9 +38,18 @@ function usageDays(value?: string): UsageRange | undefined {
   return USAGE_RANGES.find((range) => range === days);
 }
 
-/** The retired Downloads page: `#/downloads` or the `/downloads` path. */
+/** The retired in-app Downloads link, `#/downloads` (the `/downloads` path is the public page). */
 function isDownloadsLink(hash: string): boolean {
-  return hash === "#/downloads" || (!hash && isDownloadsPath(window.location.pathname));
+  return hash === "#/downloads";
+}
+
+/** `#/operator` or `#/approvals` (with or without a query) while that view is off. */
+function isHiddenViewLink(hash: string): boolean {
+  const feature = hash.split("?")[0] ?? hash;
+  return (
+    (feature === "#/operator" && !operatorViewEnabled()) ||
+    (feature === "#/approvals" && !approvalsViewEnabled())
+  );
 }
 
 /**
@@ -40,9 +57,19 @@ function isDownloadsLink(hash: string): boolean {
  * home (replaceState, so history stays clean). Every read goes through here,
  * so following the same old link again is rewritten again.
  */
-function currentHash(): string {
+function currentHash(notify = false): string {
+  takeKeepSecret();
   if (isDownloadsLink(window.location.hash)) {
     window.history.replaceState(window.history.state, "", `${appPath()}#/settings/workspace`);
+  }
+  // A view that is off (self-host default: Operator, Needs your input): its
+  // link lands on Sessions.
+  // Dropping the query too: a session detail's `?session=` must not survive.
+  // Views that route on the query (Dashboard) re-read it on popstate; never
+  // dispatched during render (the initial read needs no notice).
+  if (isHiddenViewLink(window.location.hash)) {
+    window.history.replaceState(window.history.state, "", appPath());
+    if (notify) window.dispatchEvent(new PopStateEvent("popstate"));
   }
   return window.location.hash;
 }
@@ -53,6 +80,12 @@ function route(hash: string) {
   if (isDownloadsLink(hash))
     return { page: "settings" as const, path: "", section: "workspace" };
   const featureHash = hash.split("?")[0] ?? hash;
+  if (featureHash === "#/operator" && operatorViewEnabled())
+    return { page: "operator" as const, path: "", section: "" };
+  if (featureHash === "#/approvals" && approvalsViewEnabled())
+    return { page: "approvals" as const, path: "", section: "" };
+  const connect = connectRoute(featureHash);
+  if (connect) return { page: "connect" as const, path: connect.connectId ?? "", section: "" };
   const chief = /^#(\/chief(?:\/.*)?)$/.exec(featureHash);
   if (chief) return { page: "chief" as const, path: chief[1]!, section: "" };
   // Device approval (relaycontrol redirects verification_uri here).
@@ -82,6 +115,12 @@ function route(hash: string) {
 
 /** Hosted workspaceSection(): the rail and default topbar heading per route. */
 function chrome(current: ReturnType<typeof route>) {
+  if (current.page === "operator")
+    return { rail: "Agents" as const, label: "Operator" };
+  if (current.page === "approvals")
+    return { rail: "Agents" as const, label: "Needs your input" };
+  if (current.page === "connect")
+    return { rail: "Agents" as const, label: "Connect" };
   if (current.page === "chief")
     return { rail: "Chief" as const, label: "Chief" };
   if (current.page === "flows") {
@@ -102,10 +141,10 @@ function chrome(current: ReturnType<typeof route>) {
   }
   if (current.page === "settings")
     return { rail: "Settings" as const, label: "Settings" };
+  const view = parseRoute(window.location).view;
   return {
     rail: "Agents" as const,
-    label:
-      parseRoute(window.location).view === "session" ? "Session" : "Sessions",
+    label: view === "session" ? "Session" : view === "shared" ? "Shared session" : "Sessions",
   };
 }
 
@@ -115,7 +154,7 @@ export function App() {
   const [, setSearch] = useState(() => window.location.search);
   useEffect(() => {
     const update = () => {
-      setHash(currentHash());
+      setHash(currentHash(true));
       setSearch(window.location.search);
     };
     window.addEventListener("hashchange", update);
@@ -125,8 +164,21 @@ export function App() {
       window.removeEventListener("popstate", update);
     };
   }, []);
+  // The public Desktop downloads page: open signed out, never redirects to sign in.
+  if (!hash && isDownloadsPath(window.location.pathname)) return <PublicDownloadsPage />;
   const signIn = signInRoute(hash);
   if (signIn) return <SignInPage key={signIn.next} {...signIn} />;
+  // The approve link relay-control hands out is a path, not a hash route:
+  // `/dashboard/approvals/<id>?workspace=<ws>` (nginx serves the SPA for it).
+  const approval = hash ? null : approvalRoute(window.location);
+  if (approval)
+    return (
+      <ApprovalRequestPage
+        key={`${approval.requestId}:${approval.workspace ?? ""}`}
+        requestId={approval.requestId}
+        workspace={approval.workspace}
+      />
+    );
   const current = route(hash);
   if (current.page === "device") {
     const code = userCodeFromHash(hash);
@@ -136,7 +188,8 @@ export function App() {
   const { rail, label } = chrome(current);
   return (
     <ProductCapabilitiesProvider>
-      <Shell rail={rail} label={label}>
+      {/* Operator has no page-view analytics value yet; it is not counted as Sessions. */}
+      <Shell rail={rail} label={label} {...(current.page === "operator" || current.page === "approvals" || current.page === "connect" ? { page: null } : {})}>
         {current.page === "chief" && (
           <ProductFeature feature="chief">
             <ChiefPage path={current.path} />
@@ -153,6 +206,13 @@ export function App() {
             person={"person" in current ? current.person : undefined}
             days={"days" in current ? current.days : undefined}
           />
+        )}
+        {current.page === "operator" && <OperatorPage />}
+        {current.page === "approvals" && <InboxPage />}
+        {current.page === "connect" && (
+          <ProductFeature feature="connect" signInNote={<SignInNote connectId={current.path} />}>
+            <ConnectPage key={current.path} connectId={current.path || null} />
+          </ProductFeature>
         )}
         {current.page === "sessions" && <Dashboard />}
       </Shell>

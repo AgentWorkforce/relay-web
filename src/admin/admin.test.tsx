@@ -9,13 +9,13 @@ import {
 import { adminApi, ApiError } from "./api";
 import { Settings } from "./settings";
 import { App } from "../app";
-import { ProductCapabilitiesProvider } from "../features/product-capabilities";
+import { ProductCapabilitiesProvider, useProductCapabilities } from "../features/product-capabilities";
 
 type Call = { method: string; path: string; body: unknown; init: RequestInit };
 type Handler = (call: Call) => { status?: number; body?: unknown } | undefined;
 
 let calls: Call[] = [];
-let role: "owner" | "admin" | "member" = "owner";
+let role: "owner" | "admin" | "member" | "guest" = "owner";
 let envRows: Array<Record<string, unknown>> = [];
 let extra: Handler | null = null;
 
@@ -218,6 +218,29 @@ it("members see read-only settings and no API tokens section", async () => {
   expect(within(nav).getByText("Connections")).toBeInTheDocument();
 });
 
+it("guests see only their own preferences, and nothing is fetched about the workspace", async () => {
+  role = "guest";
+  render(<Settings section="members" />);
+  expect(await screen.findByRole("heading", { level: 1, name: "Account" })).toBeVisible();
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Appearance", "Account"]);
+  expect(calls.filter((call) => /\/(?:workspaces|organizations)\//.test(call.path))).toEqual([]);
+});
+
+it("a guest in the member list is shown, and owners can assign the role", async () => {
+  extra = ({ method, path }) =>
+    path === "/cloud/api/v1/organizations/o1/memberships" && method === "GET"
+      ? { body: { memberships: [
+          { userId: "u1", email: "me@acme.test", name: "Me", role: "owner" },
+          { userId: "u3", email: "gus@acme.test", name: "Gus", role: "guest" },
+        ] } }
+      : path === "/cloud/api/v1/organizations/o1/invitations" ? { body: { invitations: [] } } : undefined;
+  render(<Settings section="members" />);
+  const select = await screen.findByLabelText("Role for gus@acme.test");
+  expect(select).toHaveValue("guest");
+  expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Guest", "Member", "Admin", "Owner"]);
+});
+
 it("settings has no Integrations section: integrations connect just in time", async () => {
   render(<Settings section="integrations" />);
   const nav = await screen.findByRole("navigation", { name: "Settings" });
@@ -307,6 +330,8 @@ function inviteFakes(options: {
   delivery: string;
   /** Overrides for `/auth/methods`, e.g. password sign-in without SSO. */
   methods?: Record<string, unknown>;
+  /** relaycontrol serves invite set-password and member reset links. */
+  passwordLinks?: boolean;
 }) {
   let invites: Array<Record<string, unknown>> = [
     {
@@ -328,7 +353,21 @@ function inviteFakes(options: {
           inviteEmail: options.inviteEmail,
           autoJoinDomains: [],
           inviteTtlHours: 168,
+          ...(options.passwordLinks
+            ? { password: true, passwordSelfService: false, invitePasswordSetup: true, passwordResetLinks: true }
+            : {}),
           ...options.methods,
+        },
+      };
+    const resetLink = /^\/cloud\/api\/v1\/organizations\/o1\/memberships\/([^/]+)\/password-reset-link$/.exec(call.path);
+    if (resetLink && call.method === "POST")
+      return {
+        status: 201,
+        body: {
+          userId: resetLink[1],
+          email: resetLink[1] === "u2" ? "b@acme.test" : "me@acme.test",
+          resetUrl: "https://relay.acme.test/login/password/reset#token=sh_pr_reset_link_aaaaaaaaaaaaaaaa",
+          expiresAt: "2026-11-03T00:30:00.000Z",
         },
       };
     if (
@@ -451,7 +490,7 @@ it("without email the dialog creates an invite link and never offers to send one
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin", "Owner"]);
+  ).toEqual(["Guest", "Member", "Admin", "Owner"]);
   fireEvent.change(
     within(dialog).getByPlaceholderText("colleague@example.com"),
     {
@@ -618,7 +657,7 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
     within(dialog)
       .getAllByRole("option")
       .map((option) => option.textContent),
-  ).toEqual(["Member", "Admin"]);
+  ).toEqual(["Guest", "Member", "Admin"]);
   unmount();
 
   role = "member";
@@ -631,6 +670,44 @@ it("admins cannot invite or manage owners; members cannot invite", async () => {
   expect(
     screen.queryByRole("button", { name: "Invite member" }),
   ).not.toBeInTheDocument();
+});
+
+it("admins change a member to guest and back, invite a guest, and create a guest's reset link", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const invites = extra!;
+  let beaRole = "member";
+  extra = (call) => {
+    if (call.path !== "/cloud/api/v1/organizations/o1/memberships") return invites(call);
+    if (call.method === "POST") {
+      beaRole = (call.body as { role: string }).role;
+      return { body: {} };
+    }
+    return { body: { memberships: [
+      { userId: "u1", email: "me@acme.test", name: "Me", role },
+      { userId: "u2", email: "b@acme.test", name: "Bea", role: beaRole },
+    ] } };
+  };
+  render(<Settings section="members" />);
+  const roleOf = () => screen.findByLabelText("Role for b@acme.test");
+  for (const next of ["guest", "member", "guest"]) {
+    fireEvent.change(await roleOf(), { target: { value: next } });
+    await waitFor(async () => expect(await roleOf()).toHaveValue(next));
+    expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "b@acme.test", name: "Bea", role: next });
+  }
+
+  const bea = screen.getByTestId("member-b@acme.test");
+  fireEvent.click(await within(bea).findByRole("button", { name: "Reset link" }));
+  expect(await screen.findByText(/Password reset link for b@acme.test/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByPlaceholderText("colleague@example.com"), { target: { value: "gus@acme.test" } });
+  fireEvent.change(within(dialog).getByLabelText("Role"), { target: { value: "guest" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create invite link" }));
+  const pending = await screen.findByTestId("invite-gus@acme.test");
+  expect(within(pending).getByText(/guest • invited by Me/)).toBeInTheDocument();
+  expect(calls.filter((call) => call.method === "POST").at(-1)!.body).toEqual({ email: "gus@acme.test", role: "guest" });
 });
 
 it("invite errors from the API are shown in the dialog", async () => {
@@ -909,9 +986,7 @@ it("temporary password refusals are explained", async () => {
       ),
     );
   await click();
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /also belongs to another organization/,
-  );
+  expect(await screen.findByText(/also belongs to another organization/)).toHaveAttribute("role", "alert");
   for (const [status, error, text] of [
     [403, "reauthentication_required", /Sign in to the dashboard again/],
     [403, "forbidden", /Only an owner can set a temporary password/],
@@ -920,7 +995,7 @@ it("temporary password refusals are explained", async () => {
   ] as const) {
     refusal = { status, error };
     await click();
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(text));
+    expect(await screen.findByText(text)).toHaveAttribute("role", "alert");
   }
   refusal = { status: 409, error: "invitation_expired" };
   fireEvent.click(
@@ -928,9 +1003,7 @@ it("temporary password refusals are explained", async () => {
       name: "Set temporary password",
     }),
   );
-  await waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent(/This invite has expired/),
-  );
+  expect(await screen.findByText(/This invite has expired/)).toHaveAttribute("role", "alert");
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
 
@@ -962,7 +1035,7 @@ it("the next action discards a shown temporary password, even if it fails", asyn
       name: "Set temporary password",
     }),
   );
-  expect(await screen.findByRole("alert")).toHaveTextContent(/Too many requests/);
+  expect(await screen.findByText(/Too many requests/)).toHaveAttribute("role", "alert");
   expect(screen.queryByText("tmp-pending-once-Qp42")).not.toBeInTheDocument();
   // Opening the invite dialog.
   await setPending();
@@ -1176,9 +1249,7 @@ it("a refused action reloads the rows so they match what is allowed now", async 
   fireEvent.click(
     await within(await screen.findByTestId("member-b@acme.test")).findByRole("button", name),
   );
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /Only an owner can set a temporary password/,
-  );
+  expect(await screen.findByText(/Only an owner can set a temporary password/)).toHaveAttribute("role", "alert");
   await waitFor(() =>
     expect(
       within(screen.getByTestId("member-b@acme.test")).queryByRole("button", name),
@@ -1192,9 +1263,9 @@ it("a refused action reloads the rows so they match what is allowed now", async 
   // A 403 can mean the viewer's own role changed: the context reloads too.
   await waitFor(() => expect(whoami()).toBeGreaterThan(contextLoads));
   // The explanation stays on screen after the refresh.
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    /Only an owner can set a temporary password/,
-  );
+  expect(
+    screen.getByText(/Only an owner can set a temporary password/),
+  ).toHaveAttribute("role", "alert");
 });
 
 it("opening the invite dialog and a successful invite clear an earlier error", async () => {
@@ -1215,7 +1286,7 @@ it("opening the invite dialog and a successful invite clear an earlier error", a
       name: "Set temporary password",
     }),
   );
-  expect(await screen.findByRole("alert")).toHaveTextContent(/Too many requests/);
+  expect(await screen.findByText(/Too many requests/)).toHaveAttribute("role", "alert");
   fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
   const dialog = await screen.findByRole("dialog");
   expect(screen.queryByText(/Too many requests/)).not.toBeInTheDocument();
@@ -1227,7 +1298,7 @@ it("opening the invite dialog and a successful invite clear an earlier error", a
     within(dialog).getByRole("button", { name: "Create invite link" }),
   );
   expect(await screen.findByRole("status")).toHaveTextContent(/Invite link for new@acme.test/);
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Too many requests/)).not.toBeInTheDocument();
 });
 
 it("an admin inviting an admin with no other way in is told an owner must set a password", async () => {
@@ -1488,9 +1559,6 @@ it("sign-in methods from an older relay-control still parse", async () => {
     oidc: { displayName: "Acme SSO", allowedDomains: ["acme.test"] },
     microsoft: null,
     emailLink: false,
-    password: false,
-    passwordSelfService: false,
-    temporaryPasswords: false,
     inviteEmail: false,
     autoJoinDomains: [],
     inviteTtlHours: 168,
@@ -1526,6 +1594,265 @@ it("the retired #/downloads link lands on Settings > Workspace with the download
   // Following the same retired link again is rewritten again.
   window.location.hash = "#/downloads";
   await waitFor(() => expect(window.location.hash).toBe("#/settings/workspace"));
+});
+
+/** Records location.replace (a sign-in redirect) while every other read stays live. */
+function captureRedirects() {
+  const real = window.location;
+  const replace = vi.fn();
+  const live = {} as Location;
+  for (const key of ["href", "origin", "host", "hostname", "protocol", "pathname", "search", "hash"] as const)
+    Object.defineProperty(live, key, { get: () => real[key] });
+  Object.assign(live, { replace, assign: vi.fn(), reload: vi.fn() });
+  vi.spyOn(window, "location", "get").mockReturnValue(live);
+  return replace;
+}
+
+const STABLE_RELEASE = {
+  version: "2026.12.20",
+  published_at: "2026-12-20T10:00:00Z",
+  notes: "",
+  key_id: "k1",
+  envelope: {},
+  assets: [
+    ["Agent-Relay-arm64.dmg", "macOS", "arm64", "image"],
+    ["Agent-Relay-x64.dmg", "macOS", "x64", "image"],
+    ["Agent-Relay-Setup-x64.exe", "Windows", "x64", "setup"],
+    ["Agent-Relay-Setup-arm64.exe", "Windows", "arm64", "setup"],
+    ["agent-relay_amd64.deb", "Linux", "x64", "deb"],
+    ["agent-relay-x64.tar.gz", "Linux", "x64", "tarball"],
+  ].map(([name, platform, arch, kind], index) => ({
+    id: `a_${index}`,
+    name,
+    platform,
+    arch,
+    kind,
+    size: 50_000_000 + index,
+    sha256: `${index}`.repeat(64),
+    // What prod answers: the catalog is read under /cloud/api.
+    download_path: `/cloud/api/v1/desktop/site-downloads/site/assets/a_${index}`,
+  })),
+};
+const PUBLIC_RELEASES = {
+  profiles: [{ id: "site", asset_prefix: "Agent-Relay", channels: { stable: STABLE_RELEASE, beta: null } }],
+};
+
+it("a signed-out visit to /downloads shows the site's installers with checksums and never redirects", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: "/cloud/api", loginPath: "/login" };
+  extra = (call) =>
+    call.path === "/cloud/api/v1/desktop/site-downloads"
+      ? { body: PUBLIC_RELEASES }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: /^Download /, level: 1 })).toBeInTheDocument();
+    for (const name of STABLE_RELEASE.assets.map((asset) => asset.name))
+      expect(await screen.findByText(name)).toBeInTheDocument();
+    expect(screen.getAllByText("SHA-256").length).toBeGreaterThanOrEqual(6);
+    expect(screen.getByText("0".repeat(64))).toBeInTheDocument();
+    // A download is relaycontrol's anonymous asset route under the API base.
+    fireEvent.click(screen.getByRole("button", { name: "Download agent-relay_amd64.deb" }));
+    await waitFor(() =>
+      expect(window.location.assign).toHaveBeenCalledWith("/cloud/api/v1/desktop/site-downloads/site/assets/a_4"),
+    );
+    // The anonymous list is read without the session cookie.
+    const listCall = calls.find((call) => call.path.endsWith("/v1/desktop/site-downloads"))!;
+    expect(listCall.init.credentials).toBe("omit");
+    // Let the signed-out session read settle: still no redirect, no rewrite, no workspace card.
+    await waitFor(() => expect(calls.some((call) => call.path === "/cloud/api/v1/auth/whoami")).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/downloads");
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByText(/no Desktop downloads for this workspace/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Workspace", level: 1 })).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["/api", "/cloud/api"],
+  ["/cloud/api", "/cloud/api"],
+  ["/api", "/api"],
+  ["/cloud/api", "/api"],
+])("a download_path under %s, with apiBasePath %s, opens the asset under the API base exactly once", async (prefix, apiBase) => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", apiBasePath: apiBase, loginPath: "/login" };
+  const assets = STABLE_RELEASE.assets.map((asset) => ({
+    ...asset,
+    download_path: `${prefix}/v1/desktop/site-downloads/site/assets/${asset.id}`,
+  }));
+  extra = (call) =>
+    call.path === `${apiBase}/v1/desktop/site-downloads`
+      ? { body: { profiles: [{ id: "site", asset_prefix: "Agent-Relay", channels: { stable: { ...STABLE_RELEASE, assets }, beta: null } }] } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  captureRedirects();
+  try {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download agent-relay_amd64.deb" }));
+    await waitFor(() => expect(window.location.assign).toHaveBeenCalledTimes(1));
+    const href = vi.mocked(window.location.assign).mock.calls[0]![0] as string;
+    expect(href).toBe(`${apiBase}/v1/desktop/site-downloads/site/assets/a_4`);
+    expect(href).not.toContain("/cloud/cloud");
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["an error", { status: 500, body: { error: "boom" } }],
+  ["no releases", { status: 200, body: { profiles: [] } }],
+  ["a missing endpoint", { status: 404, body: { error: "not_found" } }],
+])("signed-out /downloads with %s says downloads aren't available yet, without redirecting", async (_label, answer) => {
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads") ? answer : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByText(/Desktop downloads aren.t available yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/for this workspace/)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("a signed-in visit to /downloads keeps the workspace downloads card below the site list", async () => {
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads") ? { body: PUBLIC_RELEASES } : undefined;
+  window.history.replaceState(null, "", "/downloads");
+  try {
+    render(<App />);
+    expect(await screen.findByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^Download /, level: 2 })).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("on /downloads, a session that ends later only hides the workspace card, never redirects", async () => {
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads")
+      ? { body: PUBLIC_RELEASES }
+      : call.path.startsWith("/cloud/api/v1/desktop/")
+        ? { status: 401, body: { error: "unauthorized" } }
+        : undefined;
+  window.history.replaceState(null, "", "/downloads");
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    expect(await screen.findByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((call) => call.path.startsWith("/cloud/api/v1/desktop/"))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /^Download /, level: 2 })).toBeNull());
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByText("Agent-Relay-arm64.dmg")).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("the public release picker is one Tab stop and moves with the arrow keys", async () => {
+  const beta = { ...STABLE_RELEASE, version: "2026.12.21", assets: STABLE_RELEASE.assets.slice(0, 1) };
+  extra = (call) =>
+    call.path.endsWith("/v1/desktop/site-downloads")
+      ? { body: { profiles: [{ ...PUBLIC_RELEASES.profiles[0]!, channels: { stable: STABLE_RELEASE, beta } }] } }
+      : { status: 401, body: { error: "unauthorized" } };
+  window.history.replaceState(null, "", "/downloads");
+  captureRedirects();
+  try {
+    render(<App />);
+    const group = await screen.findByRole("radiogroup", { name: "Release" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.map((radio) => radio.textContent)).toEqual(["Stable · 2026.12.20", "Beta · 2026.12.21"]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1]);
+    fireEvent.keyDown(radios[0]!, { key: "ArrowRight" });
+    await waitFor(() => expect(radios[1]).toHaveAttribute("aria-checked", "true"));
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0]);
+    expect(document.activeElement).toBe(radios[1]);
+    expect(screen.queryByText("Agent-Relay-x64.dmg")).toBeNull();
+    fireEvent.keyDown(radios[1]!, { key: "Home" });
+    await waitFor(() => expect(radios[0]).toHaveAttribute("aria-checked", "true"));
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it.each([
+  ["/", ""],
+  ["/", "#/settings/workspace"],
+  ["/", "#/flows"],
+])("a signed-out visit to %s%s still goes to relaycontrol's /login, never the in-app card", async (path, hash) => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { appPath: "/", loginPath: "/login" };
+  extra = () => ({ status: 401, body: { error: "unauthorized" } });
+  window.history.replaceState(null, "", `${path}${hash}`);
+  const replace = captureRedirects();
+  try {
+    render(<App />);
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(`/login?next=${encodeURIComponent(`${path}${hash}`)}`),
+    );
+    for (const [href] of replace.mock.calls) expect(String(href)).not.toContain("#/sign-in");
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("#/operator lands on Sessions while the Operator view is off, and never reads its data", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  try {
+    window.location.hash = "#/operator";
+    render(<App />);
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(await screen.findByRole("heading", { name: "Sessions" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Operator" })).toBeNull();
+    expect(screen.queryByText(/Could not load recorded work/)).toBeNull();
+    // Following the link again (or with a query) is rewritten again.
+    window.location.hash = "#/operator?tab=usage";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    // The Operator view's own reads: its dated session list and daily activity.
+    expect(calls.some((call) => /[?&](since|until)=/.test(call.path))).toBe(false);
+    expect(calls.some((call) => call.path.includes("/sessions/activity"))).toBe(false);
+    expect(screen.queryByText(/Loading recorded work|Loading your workspace/)).toBeNull();
+  } finally {
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+  }
+});
+
+it("a hidden #/operator link from a session detail drops the session query and tells query-routed views", async () => {
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = { operatorView: false };
+  window.history.replaceState(null, "", "/?session=s1&source=cli");
+  const seen: string[] = [];
+  // Dashboard routes on the query and re-reads it on popstate.
+  const onPop = () => seen.push(window.location.search);
+  window.addEventListener("popstate", onPop);
+  try {
+    render(<App />);
+    window.location.hash = "#/operator";
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(window.location.search).toBe("");
+    // The browser's own popstate for the hash change still sees the old query;
+    // the last one a query-routed view reads is the list.
+    await waitFor(() => expect(seen.at(-1)).toBe(""));
+  } finally {
+    window.removeEventListener("popstate", onPop);
+    delete window.__AGENT_RELAY_DASHBOARD_CONFIG__;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("#/operator still opens the Operator view when runtime config leaves it on", async () => {
+  window.location.hash = "#/operator";
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "Operator" })).toBeInTheDocument();
+  expect(window.location.hash).toBe("#/operator");
 });
 
 it("organization rename sends the trimmed name and reports the result", async () => {
@@ -1675,3 +2002,92 @@ it("keeps the invite backdrop out of navigation while pointer dismissal restores
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(document.activeElement).toBe(opener);
 });
+
+it("without working email the invite notice says the link sets a password, and owners create a member reset link", async () => {
+  inviteFakes({ inviteEmail: true, delivery: "failed", passwordLinks: true });
+  render(<Settings section="members" />);
+  await screen.findByTestId("invite-old@acme.test");
+  fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByPlaceholderText("colleague@example.com"), {
+    target: { value: "new@acme.test" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  expect(
+    await screen.findByText(
+      /the email could not be sent.*They open it and choose their own password; no email is needed\./,
+    ),
+  ).toBeInTheDocument();
+
+  // The owner creates a reset link for the member; it is shown once to copy.
+  const bea = screen.getByTestId("member-b@acme.test");
+  fireEvent.click(await within(bea).findByRole("button", { name: "Reset link" }));
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.path === "/cloud/api/v1/organizations/o1/memberships/u2/password-reset-link",
+      ),
+    ).toBe(true),
+  );
+  expect(await screen.findByText(/Password reset link for b@acme.test/)).toBeInTheDocument();
+  expect(screen.getByText(/expires in 30 minutes, and using it signs them out everywhere/)).toBeInTheDocument();
+  expect(
+    screen.getByText("https://relay.acme.test/login/password/reset#token=sh_pr_reset_link_aaaaaaaaaaaaaaaa"),
+  ).toBeInTheDocument();
+  const resetNotice = screen.getByText(/Password reset link for/).closest<HTMLElement>('[role="status"]')!;
+  fireEvent.click(within(resetNotice).getByRole("button", { name: "Done" }));
+  expect(screen.queryByText(/Password reset link for/)).not.toBeInTheDocument();
+});
+
+it("reset links: admins only for members; hidden on a relaycontrol without them", async () => {
+  role = "admin";
+  inviteFakes({ inviteEmail: false, delivery: "not_configured", passwordLinks: true });
+  const first = render(<Settings section="members" />);
+  const bea = await screen.findByTestId("member-b@acme.test");
+  await waitFor(() => expect(within(bea).getByRole("button", { name: "Reset link" })).toBeInTheDocument());
+  // The admin viewer's own row (an admin) has none: only an owner resets an admin.
+  expect(within(screen.getByTestId("member-me@acme.test")).queryByRole("button", { name: "Reset link" })).toBeNull();
+  first.unmount();
+
+  role = "owner";
+  inviteFakes({ inviteEmail: true, delivery: "sent" });
+  render(<Settings section="members" />);
+  await screen.findByTestId("invite-old@acme.test");
+  expect(screen.queryByRole("button", { name: "Reset link" })).toBeNull();
+});
+
+it.each([
+  ["owner", true, true],
+  ["admin", true, true],
+  ["member", true, false],
+  ["guest", true, false],
+  ["owner", false, false],
+] as const)("assistant applications: %s, feature %s, link %s", async (as, assistants, shown) => {
+  role = as;
+  extra = (call) =>
+    call.path === "/cloud/api/v1/capabilities"
+      ? { body: { capabilities: { flows: false, chief: false, relayfile: false, assistants } } }
+      : undefined;
+  render(
+    <ProductCapabilitiesProvider>
+      <Settings section="account" />
+      <CapabilityStatus />
+    </ProductCapabilitiesProvider>,
+  );
+  await screen.findByText("ready");
+  await screen.findByText("me@acme.test");
+  const link = () => screen.queryByRole("link", { name: "Assistant applications" });
+  if (!shown) return expect(link()).toBeNull();
+  expect(link()).toHaveAttribute("href", "/cloud/assistants/apps");
+  const search = screen.getByLabelText("Search settings");
+  fireEvent.change(search, { target: { value: "applications" } });
+  expect(link()).toBeInTheDocument();
+  expect(screen.queryByText("No settings found.")).toBeNull();
+  fireEvent.change(search, { target: { value: "members" } });
+  expect(link()).toBeNull();
+});
+function CapabilityStatus() {
+  return <span>{useProductCapabilities().status}</span>;
+}

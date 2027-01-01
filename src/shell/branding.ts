@@ -190,6 +190,8 @@ export function applyBranding(brand: Branding = branding()) {
     const link =
       document.querySelector<HTMLLinkElement>('link[rel="icon"]') ??
       document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+    // A profile icon may be PNG, ICO, WebP or SVG: drop any type hint so the browser sniffs it.
+    link.removeAttribute("type");
     link.href = brand.favicon;
   }
   const rules: string[] = [];

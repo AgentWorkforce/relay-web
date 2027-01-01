@@ -1,0 +1,241 @@
+{
+  "analysis": {
+    "title": "Fix session imports",
+    "source": "codex",
+    "backend": {
+      "model": "synthetic-model",
+      "requestId": "718316b8-71a6-4575-a0b1-4e0b6b46d836",
+      "inputTokens": 40,
+      "totalTokens": 70,
+      "outputTokens": 30,
+      "modelDurationMs": 3,
+      "totalDurationMs": 9
+    },
+    "metrics": {
+      "tools": [],
+      "usage": {
+        "costUSD": null,
+        "observed": false,
+        "inputTokens": 0,
+        "totalTokens": 0,
+        "outputTokens": 0,
+        "cachedInputTokens": 0
+      },
+      "models": [],
+      "filesChanged": [],
+      "interactionPeriods": [
+        {
+          "endedAt": "2026-09-20T01:00:00.000Z",
+          "startedAt": "2026-09-20T01:00:00.000Z",
+          "durationMs": 0,
+          "triggerEvidenceId": "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+        }
+      ],
+      "longestInteractionPeriodMs": 0
+    },
+    "evidence": {
+      "coverage": {
+        "byKind": [
+          {
+            "kind": "human-message",
+            "included": 1,
+            "available": 1,
+            "truncated": 0
+          },
+          {
+            "kind": "delegated-instruction",
+            "included": 0,
+            "available": 0,
+            "truncated": 0
+          },
+          {
+            "kind": "assistant-message",
+            "included": 0,
+            "available": 0,
+            "truncated": 0
+          },
+          {
+            "kind": "tool-call",
+            "included": 0,
+            "available": 0,
+            "truncated": 0
+          },
+          {
+            "kind": "tool-result",
+            "included": 0,
+            "available": 0,
+            "truncated": 0
+          },
+          {
+            "kind": "file-edit",
+            "included": 0,
+            "available": 0,
+            "truncated": 0
+          },
+          {
+            "kind": "delegation",
+            "included": 0,
+            "available": 0,
+            "truncated": 0
+          }
+        ],
+        "sourceStamp": null,
+        "treeTruncated": false,
+        "metricsOmitted": {
+          "tools": 0,
+          "models": 0,
+          "filesChanged": 0,
+          "interactionPeriods": 0
+        },
+        "diagnosticCount": 3,
+        "hydrationStatus": "complete",
+        "indexedThroughMs": 1789866000000,
+        "metricsShortened": 0,
+        "unlinkedDelegationCount": 0
+      },
+      "capability": "partial",
+      "eventCount": 1,
+      "references": [
+        {
+          "at": "2026-09-20T01:00:00.000Z",
+          "id": "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]",
+          "kind": "human-message",
+          "detail": "Fix session imports",
+          "source": "codex",
+          "isError": null,
+          "locator": {
+            "eventUid": "first",
+            "toolUseId": null,
+            "fileEditId": null
+          },
+          "summary": "Fix session imports",
+          "sessionId": "session/a",
+          "truncated": false,
+          "toolCallId": null
+        }
+      ],
+      "diagnostics": [
+        "RelayHistory supplies event/tool/file metadata but no complete tool-result, edit, or subagent tree contract",
+        "RelayHistory stores absent cost as zero; only positive imported cost is observable"
+      ],
+      "sourceStamp": null,
+      "fileEditCount": 0,
+      "toolCallCount": 0,
+      "treeTruncated": false,
+      "discoveryState": "complete",
+      "rootEventCount": 1,
+      "indexedThroughMs": 1789866000000,
+      "relatedSessionIds": [],
+      "unlinkedDelegationCount": 0
+    },
+    "sessionId": "session/a",
+    "analyzedAt": "2026-10-11T16:10:46.485Z",
+    "snapshotId": "session-analysis-37485c19316f1fe19a0f022270a4c18b9f29bda4e78298064fd02926e023fec7",
+    "description": "Fix session imports",
+    "schemaVersion": 2,
+    "understanding": {
+      "risks": [],
+      "state": {
+        "basis": "unknown",
+        "value": "unknown",
+        "confidence": "low",
+        "evidenceIds": [],
+        "explanation": "Only the request is available"
+      },
+      "intents": [
+        {
+          "text": "Fix session imports",
+          "basis": "observed",
+          "confidence": "high",
+          "evidenceIds": [
+            "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+          ]
+        }
+      ],
+      "outcome": {
+        "text": "Fix session imports",
+        "basis": "observed",
+        "confidence": "high",
+        "evidenceIds": [
+          "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+        ]
+      },
+      "testing": [],
+      "blockers": [],
+      "outcomes": [
+        {
+          "id": "outcome-1",
+          "intent": {
+            "text": "Fix session imports",
+            "basis": "observed",
+            "confidence": "high",
+            "evidenceIds": [
+              "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+            ]
+          },
+          "status": "in-progress",
+          "changes": [],
+          "remaining": [
+            {
+              "text": "Fix session imports",
+              "basis": "observed",
+              "confidence": "high",
+              "evidenceIds": [
+                "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+              ]
+            }
+          ],
+          "assessment": {
+            "text": "Fix session imports",
+            "basis": "observed",
+            "confidence": "high",
+            "evidenceIds": [
+              "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+            ]
+          },
+          "supersededBy": null,
+          "verification": {
+            "basis": "unknown",
+            "value": "not-observed",
+            "confidence": "low",
+            "evidenceIds": [],
+            "explanation": "Only the request is available"
+          },
+          "contradictions": []
+        }
+      ],
+      "decisions": [],
+      "skillsUsed": [],
+      "constraints": [],
+      "description": {
+        "text": "Fix session imports",
+        "basis": "observed",
+        "confidence": "high",
+        "evidenceIds": [
+          "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+        ]
+      },
+      "sessionType": {
+        "basis": "unknown",
+        "value": "unknown",
+        "confidence": "low",
+        "evidenceIds": [],
+        "explanation": "Only the request is available"
+      },
+      "codeChangeAssessment": {
+        "text": "Fix session imports",
+        "basis": "observed",
+        "confidence": "high",
+        "evidenceIds": [
+          "event:codex:session/a:[\"machine-a\",\"prompt\",\"first\"]"
+        ]
+      }
+    },
+    "analyzerVersion": "session-analysis-v2.4",
+    "inputFingerprint": "20fa5815d3793d34cec5a079a3095fa313b42180f7880fe16c4f70f999358408"
+  },
+  "durationMs": 9,
+  "schemaVersion": 1,
+  "analysisVersion": "session-analysis-v2.4:relayhistory-session-v2",
+  "sourceFingerprint": "de8b2b6040b2dd1079d1fecf25c3acc568a80df16e0a02fa9d812198dcc917e3"
+}

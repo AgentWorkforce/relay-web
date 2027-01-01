@@ -36,6 +36,7 @@ import {
   invitationsSchema,
   signInMethodsSchema,
   temporaryPasswordSchema,
+  passwordResetLinkSchema,
   workspacesSchema,
   usageSchema,
   usagePeopleSchema,
@@ -388,6 +389,13 @@ export const adminApi = {
       temporaryPasswordSchema,
       { method: "POST" },
     ),
+  /** Returned once: a working credential for 30 minutes, never stored here. */
+  passwordResetLink: (organization: string, userId: string) =>
+    call(
+      `/v1/organizations/${enc(organization)}/memberships/${enc(userId)}/password-reset-link`,
+      passwordResetLinkSchema,
+      { method: "POST", body: {} },
+    ),
   revokeInvite: (organization: string, id: string) =>
     call(
       `/v1/organizations/${enc(organization)}/invitations/${enc(id)}`,
@@ -433,6 +441,12 @@ export const adminApi = {
     ),
   signInMethods: (signal?: AbortSignal) =>
     call("/v1/auth/methods", signInMethodsSchema, { signal }),
+  /** 403 `invalid_credentials` for a wrong current password (not 401: the session is fine). */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    call("/v1/me/password", null, {
+      method: "POST",
+      body: { currentPassword, newPassword },
+    }),
   workspaces: async (organization: string, signal?: AbortSignal) =>
     (
       await call(

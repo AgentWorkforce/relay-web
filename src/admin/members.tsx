@@ -7,11 +7,14 @@
 // password is returned once and lives only in this component's state.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { AutomaticSharing } from "./automatic-sharing";
+import { DirectoryGroups } from "./directory-groups";
 import { adminApi, ApiError, SignedOut } from "./api";
 import type {
   EmailDelivery,
   Invitation,
   Member,
+  PasswordResetLink,
   Role,
   SignInMethods,
 } from "./contracts";
@@ -31,6 +34,7 @@ const ROLE_LABEL: Record<Role, string> = {
   owner: "Owner",
   admin: "Admin",
   member: "Member",
+  guest: "Guest",
 };
 
 const selectClass =
@@ -44,12 +48,14 @@ function initials(member: { name?: string | null; email: string }) {
 
 /** Roles the viewer may hand out: only owners grant owner. */
 function assignable(viewer: Role): Role[] {
-  return viewer === "owner" ? ["member", "admin", "owner"] : ["member", "admin"];
+  return viewer === "owner"
+    ? ["guest", "member", "admin", "owner"]
+    : ["guest", "member", "admin"];
 }
 
-/** Owners set a temporary password for anyone; admins only for a member. */
+/** Owners set a temporary password for anyone; admins only for members and guests. */
 function maySetPassword(viewer: Role, target: Role): boolean {
-  return viewer === "owner" || target === "member";
+  return viewer === "owner" || target === "member" || target === "guest";
 }
 
 type Copied = boolean | "unavailable";
@@ -122,9 +128,19 @@ function formatDateTime(value: string) {
   });
 }
 
-function noticeText(notice: Notice): string {
+/** Without a working email, the link itself lets the person choose a password. */
+const SETS_PASSWORD = " They open it and choose their own password; no email is needed.";
+
+function noticeText(notice: Notice, passwordSetup: boolean): string {
   const link = notice.link;
   if (!link) return `Temporary password set for ${notice.email}.`;
+  // With a temporary password the person signs in with that instead.
+  const extra =
+    passwordSetup && link.delivery !== "sent" && !notice.password ? SETS_PASSWORD : "";
+  return linkText(notice, link) + extra;
+}
+
+function linkText(notice: Notice, link: NonNullable<Notice["link"]>): string {
   const also = notice.password ? " A temporary password was set too." : "";
   if (link.rotated && link.delivery === "skipped") {
     return link.copied === true
@@ -189,6 +205,7 @@ function passwordError(error: unknown, forbiddenIsRole = true): string {
 }
 
 export function MembersSection(props: {
+  workspaceId?: string;
   organizationId: string;
   organizationName: string;
   currentUserId: string;
@@ -216,6 +233,7 @@ export function MembersSection(props: {
   const noticeId = useRef(0);
   const show = (next: Omit<Notice, "id">) =>
     setNotice({ ...next, id: ++noticeId.current });
+  const [resetLink, setResetLink] = useState<(PasswordResetLink & { copied: Copied }) | null>(null);
 
   async function run(
     action: () => Promise<unknown>,
@@ -226,6 +244,7 @@ export function MembersSection(props: {
     setFailure(null);
     // The next action discards any secret still on screen, even if it fails.
     setNotice(null);
+    setResetLink(null);
     try {
       await action();
       members.reload();
@@ -336,6 +355,14 @@ export function MembersSection(props: {
     );
   }
 
+  function createResetLink(member: Member) {
+    void run(async () => {
+      const link = await adminApi.passwordResetLink(props.organizationId, member.userId);
+      const copied = await copyText(link.resetUrl);
+      setResetLink({ ...link, copied: copied ? true : "unavailable" });
+    });
+  }
+
   function cancel(invite: Invitation) {
     void run(async () => {
       await adminApi.revokeInvite(props.organizationId, invite.id);
@@ -345,6 +372,11 @@ export function MembersSection(props: {
   /** An admin may not change, or remove, an owner. */
   const mayManage = (member: Member) =>
     props.canManage && (props.viewerRole === "owner" || member.role !== "owner");
+  /** Owners for anyone; admins only for members and guests (relaycontrol's rule). */
+  const mayResetPassword = (member: Member) =>
+    props.canManage &&
+    methods.data?.passwordResetLinks === true &&
+    (props.viewerRole === "owner" || member.role === "member" || member.role === "guest");
 
   // Open invites only (the API lists those); an expired one can be renewed.
   const pending = (invites.data ?? []).filter(
@@ -373,6 +405,7 @@ export function MembersSection(props: {
             <Button
               onClick={() => {
                 setNotice(null);
+                setResetLink(null);
                 setFailure(null);
                 setDialogOpen(true);
               }}
@@ -396,6 +429,7 @@ export function MembersSection(props: {
           <InviteNotice
             key={notice.id}
             notice={notice}
+            passwordSetup={methods.data?.invitePasswordSetup === true}
             onDismiss={() => setNotice(null)}
           />
         )}
@@ -408,6 +442,19 @@ export function MembersSection(props: {
           <p className="text-sm text-muted-foreground">
             No active members found for this organization.
           </p>
+        )}
+        {resetLink && (
+          <ResetLinkNotice
+            key={resetLink.resetUrl}
+            link={resetLink}
+            onDismiss={() => setResetLink(null)}
+          />
+        )}
+        {props.canManage && props.workspaceId && members.data && !members.error && (
+          <>
+            <DirectoryGroups key={props.workspaceId} workspaceId={props.workspaceId} members={members.data} />
+            <AutomaticSharing key={`sharing-${props.workspaceId}`} workspaceId={props.workspaceId} isOwner={props.viewerRole === "owner"} />
+          </>
         )}
         {members.data && members.data.length > 0 && (
           <ul
@@ -471,6 +518,17 @@ export function MembersSection(props: {
                               Set temporary password
                             </Button>
                           )}
+                        {mayResetPassword(member) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            title="Creates a single-use link the person opens to choose a new password. It expires in 30 minutes; using it signs them out everywhere."
+                            onClick={() => createResetLink(member)}
+                          >
+                            Reset link
+                          </Button>
+                        )}
                         {!isMe && (
                           <Button
                             variant="ghost"
@@ -649,7 +707,58 @@ function CopyRow(props: {
   );
 }
 
-function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
+/**
+ * A member's password reset link, shown once: the person opens it and
+ * chooses their own password. Nothing is emailed.
+ */
+function ResetLinkNotice(props: {
+  link: PasswordResetLink & { copied: Copied };
+  onDismiss: () => void;
+}) {
+  const [copied, setCopied] = useState<Copied>(props.link.copied);
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-2 rounded-md border border-[var(--status-warning)] bg-[var(--status-warning-soft)] p-3 text-sm"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p>
+          {`Password reset link for ${props.link.email}${copied === true ? " copied" : ""}. Send it to them; they open it and choose a new password. It works once, expires in 30 minutes, and using it signs them out everywhere.`}
+        </p>
+        <Button variant="ghost" size="sm" onClick={props.onDismiss}>
+          Done
+        </Button>
+      </div>
+      <div className="flex flex-col gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-soft)] p-2">
+        <p className="text-xs text-muted-foreground">
+          {copied === "unavailable"
+            ? "Clipboard unavailable — select and copy this link:"
+            : "Reset link (works once):"}
+        </p>
+        <code className="break-all font-mono text-xs">{props.link.resetUrl}</code>
+        <div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => setCopied((await copyText(props.link.resetUrl)) ? true : "unavailable")}
+          >
+            {copied === true ? "Copied" : "Copy link"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InviteNotice({
+  notice,
+  passwordSetup,
+  onDismiss,
+}: {
+  notice: Notice;
+  passwordSetup: boolean;
+  onDismiss: () => void;
+}) {
   const link = notice.link;
   const password = notice.password;
   // An emailed link is not shown again: it is a working credential until used.
@@ -667,7 +776,7 @@ function InviteNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
       }
     >
       <div className="flex items-start justify-between gap-3">
-        <p>{noticeText(notice)}</p>
+        <p>{noticeText(notice, passwordSetup)}</p>
         <Button variant="ghost" size="sm" onClick={onDismiss}>
           Done
         </Button>
@@ -748,6 +857,7 @@ function InviteMemberDialog(props: {
     !methods.oidc &&
     !methods.microsoft &&
     !methods.emailLink &&
+    !methods.invitePasswordSetup &&
     !(methods.password && methods.passwordSelfService);
   const withPassword =
     passwordOffered && passwordAllowed && (passwordChoice ?? passwordDefault);
@@ -964,11 +1074,13 @@ function InviteMemberDialog(props: {
                     ? "They sign in with an emailed link sent to the invited address."
                     : withPassword
                       ? "They sign in with the invited email and the temporary password."
-                      : methods.password && methods.passwordSelfService
-                        ? "They sign in with the invited email and a password they set up themselves."
-                        : passwordOffered
-                          ? "No other sign-in method is set up here, so without a temporary password they may not be able to sign in."
-                          : "No sign-in method is configured yet; ask your operator to set up single sign-on."}
+                      : methods.invitePasswordSetup
+                        ? "They open the link and choose their own password."
+                        : methods.password && methods.passwordSelfService
+                          ? "They sign in with the invited email and a password they set up themselves."
+                          : passwordOffered
+                            ? "No other sign-in method is set up here, so without a temporary password they may not be able to sign in."
+                            : "No sign-in method is configured yet; ask your operator to set up single sign-on."}
                 {` The link works once and expires in ${formatHours(methods.inviteTtlHours)}.`}
               </p>
             )}

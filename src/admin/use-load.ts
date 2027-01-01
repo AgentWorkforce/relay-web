@@ -2,10 +2,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { loginHref } from "../app-path";
 import { SignedOut } from "./api";
 
+/** Set while a page that must never leave for sign-in is mounted. */
+let signedOutHandler: (() => void) | null = null;
+
+/**
+ * For a page open to signed-out visitors (the public /downloads page): while
+ * it is mounted, a 401 anywhere on it calls `handle` (hide what needed the
+ * session) instead of sending the visitor to sign in. Pass a stable function.
+ */
+export function useStayOnSignedOut(handle: () => void) {
+  useEffect(() => {
+    const previous = signedOutHandler;
+    signedOutHandler = handle;
+    return () => {
+      signedOutHandler = previous;
+    };
+  }, [handle]);
+}
+
 /** Sends the user to sign in (and back here) once a request returns 401. */
 export function redirectIfSignedOut(error: unknown): boolean {
   if (!(error instanceof SignedOut)) return false;
-  window.location.replace(loginHref());
+  if (signedOutHandler) signedOutHandler();
+  else window.location.replace(loginHref());
   return true;
 }
 
@@ -70,7 +89,8 @@ export function formatDate(value?: string | null) {
 export function message(error: unknown) {
   // Every settings mutation reports failures through message(): an expired
   // session there goes to sign in, like the initial settings load.
-  if (redirectIfSignedOut(error)) return "Your session has expired. Taking you to sign in…";
+  if (redirectIfSignedOut(error))
+    return signedOutHandler ? "Your session has ended." : "Your session has expired. Taking you to sign in…";
   return error instanceof Error && error.message
     ? error.message
     : "Something went wrong.";

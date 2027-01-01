@@ -39,7 +39,8 @@ export type SessionRow = {
   repoUrl: string | null;
   totalInputTokens: number | null;
   totalOutputTokens: number | null;
-  search: { snippet: string | null; matchedBy: string[] } | null;
+  /** `eventId`: the transcript event the snippet came from, so a hit opens there. */
+  search: { snippet: string | null; matchedBy: string[]; eventId?: string | null } | null;
   /** The owning relaygate group's label, when the deployment's policy gives it one. */
   group: SessionGroup | null;
 };
@@ -70,6 +71,7 @@ export const tools: Record<string, { label: string; color: string }> = {
   cursor: { label: "Cursor", color: "var(--harness-cursor)" },
   opencode: { label: "OpenCode", color: "var(--harness-opencode)" },
   grok: { label: "Grok", color: "var(--harness-grok)" },
+  "grok-bot": { label: "Grok Bot", color: "var(--harness-grok)" },
   muse: { label: "Muse", color: "var(--harness-muse)" },
   capy: { label: "Capy", color: "var(--harness-capy)" },
 };
@@ -171,7 +173,11 @@ export function sessionRow(value: Record<string, unknown>): SessionRow {
     totalInputTokens: count(value.totalInputTokens),
     totalOutputTokens: count(value.totalOutputTokens),
     search: search
-      ? { snippet: text(search.snippet), matchedBy: strings(search.matchedBy) }
+      ? {
+          snippet: text(search.snippet),
+          matchedBy: strings(search.matchedBy),
+          ...(text(search.eventId) ? { eventId: text(search.eventId) } : {}),
+        }
       : null,
     group: sessionGroup(value.relaygate),
   };
@@ -230,11 +236,13 @@ const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const SHORT_ID_MAX = 32;
 
 /**
- * A session id short enough for a title. A UUID keeps its first group (the
- * hosted short form); any other id is shown whole, and a very long one is cut
+ * A session id short enough for a title. UUIDv7's first group is a timestamp,
+ * so keep a random suffix too: sessions started together share that prefix.
+ * Other UUIDs keep their first group; any other id is shown whole, and a very long one is cut
  * at a separator with an ellipsis, never mid-word.
  */
 export function shortSessionId(id: string): string {
+  if (UUID_LIKE.test(id) && id[14] === "7") return `${id.slice(0, 8)}…${id.slice(-8)}`;
   if (UUID_LIKE.test(id)) return id.slice(0, 8);
   if (id.length <= SHORT_ID_MAX) return id;
   const head = id.slice(0, SHORT_ID_MAX - 1);
@@ -290,7 +298,7 @@ const isLocalPath = (value: string) =>
 export function shortProject(value: string): string {
   const path = normalizePath(value);
   const remote =
-    /^(?:https?:\/\/|git@)[^/:]+[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(path) ??
+    /^(?:https?:\/\/|ssh:\/\/(?:[^/@]+@)?|git@)[^/:]+(?::\d+)?[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(path) ??
     /^(?:github|gitlab|bitbucket)\.(?:com|org)\/([^/]+\/[^/]+?)(?:\.git)?$/i.exec(
       path,
     );

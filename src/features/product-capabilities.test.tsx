@@ -1,3 +1,4 @@
+import { dropKeepSecret } from "../connect/route";
 import {
   act,
   fireEvent,
@@ -13,6 +14,8 @@ import { FlowsApp } from "../flows/flows-app";
 import { ChiefPage } from "../chief/chief-page";
 import { getAccount } from "../api/client";
 import { TokensSection } from "../admin/tokens";
+import { AccountMenu } from "../shell/account-menu";
+import { ProductCapabilitiesProvider, useProductCapabilities } from "./product-capabilities";
 import { adminApi } from "../admin/api";
 
 vi.mock("../dashboard", () => ({ Dashboard: () => <p>Session workspace</p> }));
@@ -229,6 +232,21 @@ it("closes an open feature when a tab-return check finds the session ended", asy
   expect(screen.queryByTestId("flows-page")).toBeNull();
 });
 
+it("tells a signed-out person to open the agent's link again, only where one was opened", async () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  const note = /open the link from your agent again/;
+  fetchMock.mockImplementation(async () => new Response("{}", { status: 401 }));
+  window.location.hash = `#/connect/${id}`;
+  render(<App />);
+  await screen.findByRole("heading", { name: "Sign in to continue" });
+  expect(screen.queryByText(note)).toBeNull();
+  act(() => { window.location.hash = `#/connect/${id}/keep/rc_secret`; });
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  expect(document.documentElement.outerHTML + window.location.href).not.toContain("rc_secret");
+  expect(sessionStorage.length).toBe(0);
+  dropKeepSecret();
+});
+
 it("does not let a stale earlier response restore an enabled feature", async () => {
   const old = deferred<Response>(),
     fresh = deferred<Response>();
@@ -285,3 +303,25 @@ it("hides workflow token creation by default and submits the visible purpose aft
   );
   expect(screen.queryByText(/no longer enabled/)).toBeNull();
 });
+
+it.each([
+  [{ ...OFF, assistants: true }, "/cloud/assistants"],
+  [{ ...OFF, assistants: false }, undefined],
+  // A Control version without the key.
+  [OFF, undefined],
+])("links assistant questions from the account menu only when served: %j", async (capabilities, href) => {
+  fetchMock.mockImplementation(async () => response(capabilities));
+  render(
+    <ProductCapabilitiesProvider>
+      <AccountMenu userName="Member" workspaceName="Workspace" />
+      <Status />
+    </ProductCapabilitiesProvider>,
+  );
+  await screen.findByText("ready");
+  fireEvent.click(screen.getByRole("button", { name: "Account and workspaces: Member" }));
+  expect(screen.getByRole("link", { name: "Members" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Assistant questions" })?.getAttribute("href")).toBe(href);
+});
+function Status() {
+  return <span>{useProductCapabilities().status}</span>;
+}

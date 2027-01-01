@@ -100,6 +100,21 @@ it("applies the title, favicon and color tokens from runtime config", () => {
   expect(document.documentElement.dataset.customerBrand).toBe("");
 });
 
+it("replaces the default icon link with a profile icon of any type", () => {
+  document.head.querySelectorAll('link[rel="icon"]').forEach((l) => l.remove());
+  document.head.appendChild(
+    Object.assign(document.createElement("link"), { rel: "icon", type: "image/svg+xml", href: "/mark.svg" }),
+  );
+  window.__AGENT_RELAY_DASHBOARD_CONFIG__ = {
+    customerProfile: { productName: "Acme Relay", favicon: "/brand/favicon.ico" },
+  } as never;
+  applyBranding(branding());
+  const links = document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]');
+  expect(links).toHaveLength(1);
+  expect(links[0]?.getAttribute("href")).toBe("/brand/favicon.ico");
+  expect(links[0]?.hasAttribute("type")).toBe(false);
+});
+
 it("drops colors outside the allowed syntax and picks readable button text", () => {
   for (const bad of ["#12345", "#1234567", "rgb(foo)", "red", "var(--x)"])
     expect(parseBranding({ productName: "Acme", accentColor: bad }).accentColor).toBeNull();

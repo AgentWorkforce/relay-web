@@ -1,7 +1,8 @@
 // Who may read one session: view, change, reset and audit history. Self-host
 // only. relaygate holds the policy and decides who is a session access
 // administrator; Control resolves emails. The dashboard stores nothing and
-// decides nothing: the checks below only save a round trip.
+// decides nothing: the checks below only save a round trip, and the card's
+// `viewer` (the caller's own powers) only decides which actions are offered.
 import {
   useEffect,
   useId,
@@ -13,8 +14,9 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { ShieldCheck } from "lucide-react";
-import { SignedOut } from "../admin/api";
+import { ShieldCheck, X } from "lucide-react";
+import { directoryApi, type DirectoryGroup } from "../admin/directory-api";
+import { ApiError, SignedOut } from "../admin/api";
 import { useProductCapabilities } from "../features/product-capabilities";
 import {
   Button,
@@ -36,6 +38,8 @@ import {
   type AccessPolicy,
   type AccessProblem,
   type AccessSnapshot,
+  type AccessViewer,
+  type GroupAnswer,
   type Perm,
 } from "./access-api";
 
@@ -43,13 +47,18 @@ type SessionAccessProps = {
   workspaceId: string;
   sessionId: string;
   onSignedOut?: () => void;
+  /** After every write attempt: the access may have changed, whatever the answer said. */
+  onChanged?: () => void;
 };
 
 export function SessionAccess(props: SessionAccessProps) {
   const { status, capabilities } = useProductCapabilities();
   // Only a server capability admits this control; relaygate decides the rest.
   return status === "ready" && capabilities.session_access ? (
-    <SessionAccessControl {...props} />
+    <SessionAccessControl
+      key={JSON.stringify([props.workspaceId, props.sessionId])}
+      {...props}
+    />
   ) : null;
 }
 
@@ -68,6 +77,14 @@ const hasControlCharacter = (value: string) =>
   });
 
 const NOT_ADMIN = "You are not a session access administrator.";
+const HISTORY_OPERATORS_ONLY =
+  "Access history is available to installation operators only.";
+const NARROWER_NOTE =
+  "As a workspace administrator you can remove or reduce access here. Only the owner or an installation operator can share.";
+// relaygate's 403 on a change by the owner or a workspace administrator: the
+// change went beyond their powers. They may still read the card.
+const WRITE_REFUSED = "relaygate refused this change. Session access was not changed.";
+const LOCKED = "Only an installation operator can change this entry.";
 const UNAVAILABLE = "Session access is temporarily unavailable. Please try again.";
 const OUTCOME_UNKNOWN =
   "The change may have been applied. This is the session access as it is now; check it before changing anything again.";
@@ -91,16 +108,34 @@ type History = {
   nextAfter: number | null;
   loading: boolean;
   error: string | null;
+  /** Plain text in place of the rows: the history is not this person's to read. */
+  note: string | null;
 };
 
 function SessionAccessControl({
   workspaceId,
   sessionId,
   onSignedOut,
+  onChanged,
 }: SessionAccessProps) {
   const [hidden, setHidden] = useState(false);
   const [step, setStep] = useState<Step>("closed");
   const [policy, setPolicy] = useState<AccessPolicy | null>(null);
+  // The caller's own powers, from the card; writes do not say, so it is kept
+  // until the next read. null is unknown: everything is offered, as before.
+  const [viewer, setViewer] = useState<AccessViewer | null>(null);
+  // Reset and history are relaygate's to allow to an installation operator.
+  const operator = viewer === "admin" || viewer === null;
+  // A workspace administrator may only remove or reduce: nothing is added.
+  const narrowOnly = viewer === "narrower";
+  // The owner and a workspace administrator may read the card whatever a
+  // change of theirs is refused for.
+  const limited = viewer === "owner" || viewer === "narrower";
+  const [shares, setShares] = useState<GroupAnswer["groups"] | null>(null);
+  const [groupReadError, setGroupReadError] = useState(false);
+  const [directory, setDirectory] = useState<DirectoryGroup[] | null>(null);
+  const groupName = (id: string) => directory?.find(group => group.id === id)?.display_name ?? id;
+  const [groupId, setGroupId] = useState("");
   const [problem, setProblem] = useState<AccessProblem | null>(null);
   const [writeProblem, setWriteProblem] = useState<AccessProblem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -167,14 +202,44 @@ function SessionAccessControl({
     setProblem(null);
     setWriteProblem(null);
     setNotice(note);
+    setShares(null);
+    setGroupReadError(false);
+    setDirectory(null);
+    setGroupId("");
     try {
-      const value = await sessionAccessApi.get(
+      const card = await sessionAccessApi.get(
         workspaceId,
         sessionId,
         request.signal,
       );
       if (request.signal.aborted || !current(opened)) return;
-      setPolicy(value);
+      const value = card.access;
+      setViewer(card.viewer);
+      // Check admin access before asking Control to publish the directory.
+      // Older installations can still edit the ordinary policy.
+      try {
+        const result = await sessionAccessApi.groups(workspaceId, sessionId, request.signal);
+        if (request.signal.aborted || !current(opened)) return;
+        const choices = await directoryApi(workspaceId).list(request.signal).catch(error => {
+          if (error instanceof SignedOut) throw error;
+          return null;
+        });
+        if (request.signal.aborted || !current(opened)) return;
+        setDirectory(choices);
+        setPolicy(result.access);
+        setShares(result.groups);
+      } catch (error) {
+        if (request.signal.aborted || !current(opened)) return;
+        if (
+          error instanceof SignedOut ||
+          (error instanceof ApiError &&
+            (error.status === 403 || error.code === "session_access_not_configured"))
+        ) throw error;
+        setPolicy(value);
+        const missingRoute = error instanceof ApiError &&
+          error.status === 404 && error.code === "not_found";
+        setGroupReadError(!missingRoute);
+      }
       setStep("view");
     } catch (error) {
       if (request.signal.aborted || !current(opened)) return;
@@ -196,7 +261,7 @@ function SessionAccessControl({
   }
 
   async function write(
-    send: () => Promise<AccessPolicy>,
+    send: () => Promise<AccessPolicy | GroupAnswer>,
     done: string,
   ): Promise<void> {
     if (inFlight.current) return;
@@ -224,8 +289,19 @@ function SessionAccessControl({
     try {
       const value = await send();
       if (reopened(null)) return;
-      setPolicy(value);
+      historyReading.current?.abort();
       setHistory(null);
+      if ("access" in value) {
+        setPolicy(value.access);
+        setShares(value.groups);
+        setGroupId("");
+      } else if (shares !== null) {
+        // A policy edit or reset may have replaced the group list.
+        void load(done);
+        return;
+      } else {
+        setPolicy(value);
+      }
       setNotice(done);
       setStep("view");
     } catch (error) {
@@ -249,11 +325,29 @@ function SessionAccessControl({
         void load(OUTCOME_UNKNOWN);
         return;
       }
+      if (found.kind === "not_admin" && limited) {
+        setWriteProblem({ kind: "refused", message: WRITE_REFUSED });
+        return;
+      }
+      if (found.kind === "not_admin") {
+        setProblem(found);
+        setStep("failed");
+        return;
+      }
       setWriteProblem(found);
     } finally {
       inFlight.current = false;
       if (mounted.current) setBusy(false);
+      onChanged?.();
     }
+  }
+
+  function changeGroup(method: "POST" | "DELETE", id: string) {
+    if (!id || busy) return;
+    void write(
+      () => sessionAccessApi.changeGroup(workspaceId, sessionId, method, id),
+      method === "POST" ? "Session shared with the group." : "Group share removed.",
+    );
   }
 
   function save(change: AccessChange) {
@@ -284,6 +378,7 @@ function SessionAccessControl({
       nextAfter: after === null ? null : (previous?.nextAfter ?? null),
       loading: true,
       error: null,
+      note: null,
     }));
     try {
       const page = await sessionAccessApi.history(
@@ -298,17 +393,21 @@ function SessionAccessControl({
         nextAfter: page.nextAfter,
         loading: false,
         error: null,
+        note: null,
       }));
     } catch (error) {
       if (request.signal.aborted || !current(opened)) return;
       if (error instanceof SignedOut) return signedOut();
       const found = accessProblem(error, false);
       if (found.kind === "not_configured") return notConfigured();
+      // Not a fault to retry: only installation operators read the history.
+      const restricted = found.kind === "not_admin";
       setHistory((previous) => ({
-        rows: previous?.rows ?? [],
-        nextAfter: previous?.nextAfter ?? null,
+        rows: restricted ? [] : (previous?.rows ?? []),
+        nextAfter: restricted ? null : (previous?.nextAfter ?? null),
         loading: false,
-        error: problemText(found),
+        error: restricted ? null : problemText(found),
+        note: restricted ? HISTORY_OPERATORS_ONLY : null,
       }));
     }
   }
@@ -352,9 +451,67 @@ function SessionAccessControl({
               )}
             </div>
           )}
+          {narrowOnly && (step === "view" || step === "edit") && (
+            <p className="mt-3 text-sm text-muted-foreground">{NARROWER_NOTE}</p>
+          )}
           {step === "view" && policy && (
             <>
               <PolicyView policy={policy} />
+              {groupReadError && (
+                <p className="mt-3 text-sm" role="status">
+                  Workspace group shares could not be loaded.{" "}
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void load()}>
+                    Reload access
+                  </Button>
+                </p>
+              )}
+              {shares && (
+                <section aria-label="Workspace group shares" className="mt-4 space-y-2 text-sm">
+                  <h3 className="font-medium">Workspace group shares</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Members gain read access when they join and lose this grant when they leave.
+                  </p>
+                  <ul className="flex flex-wrap gap-2">
+                    {shares.map((share) => (
+                      <li key={share.groupId} className="flex max-w-full items-center gap-1 rounded-xl border border-[var(--border-default)] pl-2 text-xs">
+                        <span className="break-all">shared with {share.display_name ?? groupName(share.groupId)}</span>
+                        {share.state === "tombstoned" && <span>(removed group)</span>}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Remove share for ${share.display_name ?? groupName(share.groupId)}`}
+                          disabled={busy}
+                          onClick={() => changeGroup("DELETE", share.groupId)}
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                  {narrowOnly ? null : directory ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="min-w-0 flex-1 text-xs">
+                        Workspace group
+                        <select className="block w-full rounded-lg border border-[var(--border-default)] bg-transparent p-2"
+                          value={groupId} disabled={busy} onChange={event => setGroupId(event.target.value)}>
+                          <option value="">Choose a group</option>
+                          {directory.filter(group => !shares.some(share => share.groupId === group.id)).map(group => (
+                            <option key={group.id} value={group.id}>{group.display_name ?? group.id}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button size="sm" disabled={busy || !groupId} onClick={() => changeGroup("POST", groupId)}>
+                        Share read access
+                      </Button>
+                    </div>
+                  ) : (
+                    <p>Group names unavailable. <Button disabled={busy} onClick={() => void load()}>Reload groups</Button></p>
+                  )}
+                  {writeProblem && (
+                    <WriteFeedback problem={writeProblem} onReload={() => void load()} />
+                  )}
+                </section>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button
                   size="sm"
@@ -365,32 +522,36 @@ function SessionAccessControl({
                     setStep("edit");
                   }}
                 >
-                  Edit access
+                  {narrowOnly ? "Remove or reduce access" : "Edit access"}
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setNotice(null);
-                    setWriteProblem(null);
-                    setStep("reset");
-                  }}
-                >
-                  Reset to defaults
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-expanded={history !== null}
-                  onClick={() =>
-                    history ? setHistory(null) : void loadHistory(null)
-                  }
-                >
-                  {history ? "Hide history" : "Show history"}
-                </Button>
+                {operator && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setNotice(null);
+                        setWriteProblem(null);
+                        setStep("reset");
+                      }}
+                    >
+                      Reset to defaults
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={history !== null}
+                      onClick={() =>
+                        history ? setHistory(null) : void loadHistory(null)
+                      }
+                    >
+                      {history ? "Hide history" : "Show history"}
+                    </Button>
+                  </>
+                )}
               </div>
-              {history && (
+              {operator && history && (
                 <HistoryList
                   history={history}
                   onMore={() => void loadHistory(history.nextAfter)}
@@ -401,6 +562,8 @@ function SessionAccessControl({
           {step === "edit" && policy && (
             <AccessForm
               policy={policy}
+              viewer={viewer}
+              directoryGids={new Set(shares?.map((share) => share.gid) ?? [])}
               busy={busy}
               blocked={writeProblem?.kind === "conflict"}
               unknownEmails={
@@ -422,7 +585,7 @@ function SessionAccessControl({
               )}
             </AccessForm>
           )}
-          {step === "reset" && policy && (
+          {step === "reset" && operator && policy && (
             <ResetForm
               busy={busy}
               blocked={writeProblem?.kind === "conflict"}
@@ -633,12 +796,22 @@ function reasonProblem(reason: string): string | null {
     : null;
 }
 
+// What a narrow-only change may set an entry to: what it holds, or less.
+const reductionsOf = (held: Perm): readonly Perm[] =>
+  held === "rw" ? PERMS : [held];
+
+// A narrow-only mode keeps the owner digit and only clears group or other bits.
+const modeNarrows = (next: string, held: string) =>
+  next[0] === held[0] &&
+  [1, 2].every((index) => (Number(next[index]) & ~Number(held[index] ?? "0")) === 0);
+
 function PermSelect({
   value,
   label,
   disabled,
   describedBy,
   invalid,
+  options = PERMS,
   onChange,
 }: {
   value: Perm;
@@ -646,6 +819,8 @@ function PermSelect({
   disabled: boolean;
   describedBy?: string;
   invalid?: boolean;
+  /** The perms offered; all of them unless the change may only narrow. */
+  options?: readonly Perm[];
   onChange: (perm: Perm) => void;
 }) {
   return (
@@ -658,7 +833,7 @@ function PermSelect({
       disabled={disabled}
       onChange={(event) => onChange(event.target.value as Perm)}
     >
-      {PERMS.map((perm) => (
+      {options.map((perm) => (
         <option key={perm} value={perm}>
           {PERM_LABEL[perm]}
         </option>
@@ -669,6 +844,8 @@ function PermSelect({
 
 function AccessForm({
   policy,
+  viewer = null,
+  directoryGids = new Set(),
   busy,
   blocked,
   unknownEmails,
@@ -677,6 +854,17 @@ function AccessForm({
   children,
 }: {
   policy: AccessPolicy;
+  /**
+   * The caller's powers (relaygate's ownerAccessChange and
+   * narrowerAccessChange). Either may only clear mode bits, keeping the owner
+   * digit, and neither relabels. A workspace administrator (`narrower`) only
+   * removes or reduces entries. The owner adds or removes per-person read
+   * grants and directory read grants (by "Share read access"), and only
+   * reduces or removes policy groups. null or `admin`: everything.
+   */
+  viewer?: AccessViewer | null;
+  /** The gids of workspace directory groups, from the group shares. */
+  directoryGids?: ReadonlySet<number>;
   busy: boolean;
   blocked: boolean;
   unknownEmails: string[];
@@ -698,6 +886,27 @@ function AccessForm({
   const id = useId();
   const loadedMembers = useRef(membersKey(rowsOf(policy)));
   const unknown = new Set(unknownEmails.map((email) => email.toLowerCase()));
+  const narrowOnly = viewer === "narrower";
+  const owner = viewer === "owner";
+  const limited = narrowOnly || owner;
+  const heldMember = new Map(policy.members.map((grant) => [grant.userId, grant.perm]));
+  const heldGroup = new Map(policy.groups.map((group) => [group.gid, group.perm]));
+  // The owner shares and unshares people by read only: any other grant stays as it is.
+  const memberLocked = (row: MemberRow) => owner && row.perm !== "r";
+  const memberOptions = (row: MemberRow): readonly Perm[] => {
+    if (owner) return [row.perm];
+    const held = row.userId === null ? undefined : heldMember.get(row.userId);
+    return narrowOnly && held ? reductionsOf(held) : PERMS;
+  };
+  // The owner's directory grants other than read stay as they are.
+  const groupLocked = (group: AccessGroup) =>
+    owner && directoryGids.has(group.gid) && heldGroup.get(group.gid) !== "r";
+  const groupOptions = (gid: number) => {
+    const held = heldGroup.get(gid);
+    return limited && held ? reductionsOf(held) : PERMS;
+  };
+  const groupsKey = (rows: AccessGroup[]) =>
+    JSON.stringify(rows.map((group) => [group.gid, group.perm]));
 
   function addMember() {
     const email = newEmail.trim();
@@ -726,7 +935,7 @@ function AccessForm({
         email,
         name: null,
         userId: null,
-        perm: newEmailPerm,
+        perm: owner ? "r" : newEmailPerm,
       },
     ]);
     setNewEmail("");
@@ -767,6 +976,10 @@ function AccessForm({
     const found: string[] = [];
     if (!MODE.test(mode)) {
       found.push("Mode must be three digits, each 0, 2, 4 or 6.");
+    } else if (limited && !modeNarrows(mode, policy.mode)) {
+      found.push(
+        `Mode may only clear group or other bits: keep the owner digit and stay within ${policy.mode}.`,
+      );
     }
     if (label !== "" && !LABEL.test(label)) {
       found.push(
@@ -789,6 +1002,16 @@ function AccessForm({
       found.push(
         "Remove the former members before saving other changes to the members list: they can only be kept while the list is unchanged.",
       );
+    }
+    // relaygate refuses the owner's or a workspace administrator's change
+    // that changes nothing, so it is not sent.
+    if (
+      limited &&
+      mode === policy.mode &&
+      !membersChanged &&
+      groupsKey(groups) === groupsKey(policy.groups)
+    ) {
+      found.push("Nothing has changed, so there is nothing to save.");
     }
     setProblems(found);
     if (found.length) return;
@@ -845,12 +1068,13 @@ function AccessForm({
             autoComplete="off"
             aria-describedby={`${id}-label-help`}
             value={label}
-            disabled={disabled}
+            disabled={disabled || limited}
             onChange={(event) => setLabel(event.target.value)}
           />
           <span id={`${id}-label-help`} className="text-xs text-muted-foreground">
-            Optional. Up to 24 letters, digits, spaces, dots, underscores or
-            hyphens.
+            {limited
+              ? "Only an installation operator can change the label."
+              : "Optional. Up to 24 letters, digits, spaces, dots, underscores or hyphens."}
           </span>
         </div>
       </div>
@@ -891,9 +1115,10 @@ function AccessForm({
                 <PermSelect
                   label={`Permission for ${memberLabel(row)}`}
                   value={row.perm}
-                  disabled={disabled}
+                  disabled={disabled || memberLocked(row)}
                   invalid={rejected}
                   describedBy={rejected ? noteId : undefined}
+                  options={memberOptions(row)}
                   onChange={(perm) =>
                     setMembers((rows) =>
                       rows.map((item) =>
@@ -902,45 +1127,52 @@ function AccessForm({
                     )
                   }
                 />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Remove ${memberLabel(row)}`}
-                  disabled={disabled}
-                  onClick={() =>
-                    setMembers((rows) =>
-                      rows.filter((item) => item.key !== row.key),
-                    )
-                  }
-                >
-                  Remove
-                </Button>
+                {memberLocked(row) ? (
+                  <span className="text-xs text-muted-foreground">{LOCKED}</span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove ${memberLabel(row)}`}
+                    disabled={disabled}
+                    onClick={() =>
+                      setMembers((rows) =>
+                        rows.filter((item) => item.key !== row.key),
+                      )
+                    }
+                  >
+                    Remove
+                  </Button>
+                )}
               </li>
             );
           })}
         </ul>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-1 flex-col gap-1">
-            Add member by email
-            <Input
-              type="email"
-              autoComplete="off"
-              value={newEmail}
+        {!narrowOnly && (
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-1 flex-col gap-1">
+              Add member by email
+              <Input
+                type="email"
+                autoComplete="off"
+                value={newEmail}
+                disabled={disabled}
+                onChange={(event) => setNewEmail(event.target.value)}
+                onKeyDown={addOnEnter(addMember)}
+              />
+            </label>
+            <PermSelect
+              label="Permission for the new member"
+              value={owner ? "r" : newEmailPerm}
               disabled={disabled}
-              onChange={(event) => setNewEmail(event.target.value)}
-              onKeyDown={addOnEnter(addMember)}
+              options={owner ? ["r"] : PERMS}
+              onChange={setNewEmailPerm}
             />
-          </label>
-          <PermSelect
-            label="Permission for the new member"
-            value={newEmailPerm}
-            disabled={disabled}
-            onChange={setNewEmailPerm}
-          />
-          <Button variant="outline" size="sm" disabled={disabled} onClick={addMember}>
-            Add member
-          </Button>
-        </div>
+            <Button variant="outline" size="sm" disabled={disabled} onClick={addMember}>
+              Add member
+            </Button>
+          </div>
+        )}
       </fieldset>
 
       <fieldset className="flex flex-col gap-2">
@@ -955,7 +1187,8 @@ function AccessForm({
               <PermSelect
                 label={`Permission for group ${group.gid}`}
                 value={group.perm}
-                disabled={disabled}
+                disabled={disabled || groupLocked(group)}
+                options={groupOptions(group.gid)}
                 onChange={(perm) =>
                   setGroups((rows) =>
                     rows.map((item) =>
@@ -964,44 +1197,56 @@ function AccessForm({
                   )
                 }
               />
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Remove group ${group.gid}`}
-                disabled={disabled}
-                onClick={() =>
-                  setGroups((rows) =>
-                    rows.filter((item) => item.gid !== group.gid),
-                  )
-                }
-              >
-                Remove
-              </Button>
+              {groupLocked(group) ? (
+                <span className="text-xs text-muted-foreground">{LOCKED}</span>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove group ${group.gid}`}
+                  disabled={disabled}
+                  onClick={() =>
+                    setGroups((rows) =>
+                      rows.filter((item) => item.gid !== group.gid),
+                    )
+                  }
+                >
+                  Remove
+                </Button>
+              )}
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-1 flex-col gap-1">
-            Add group by id
-            <Input
-              inputMode="numeric"
-              autoComplete="off"
-              value={newGid}
+        {owner && (
+          <p className="text-xs text-muted-foreground">
+            To share with a workspace group, use Share read access under
+            Workspace group shares.
+          </p>
+        )}
+        {!limited && (
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-1 flex-col gap-1">
+              Add group by id
+              <Input
+                inputMode="numeric"
+                autoComplete="off"
+                value={newGid}
+                disabled={disabled}
+                onChange={(event) => setNewGid(event.target.value)}
+                onKeyDown={addOnEnter(addGroup)}
+              />
+            </label>
+            <PermSelect
+              label="Permission for the new group"
+              value={newGidPerm}
               disabled={disabled}
-              onChange={(event) => setNewGid(event.target.value)}
-              onKeyDown={addOnEnter(addGroup)}
+              onChange={setNewGidPerm}
             />
-          </label>
-          <PermSelect
-            label="Permission for the new group"
-            value={newGidPerm}
-            disabled={disabled}
-            onChange={setNewGidPerm}
-          />
-          <Button variant="outline" size="sm" disabled={disabled} onClick={addGroup}>
-            Add group
-          </Button>
-        </div>
+            <Button variant="outline" size="sm" disabled={disabled} onClick={addGroup}>
+              Add group
+            </Button>
+          </div>
+        )}
       </fieldset>
       {addProblem && <p role="alert">{addProblem}</p>}
 
@@ -1186,7 +1431,10 @@ function HistoryList({
           ))}
         </ol>
       )}
-      {!history.loading && !history.error && history.rows.length === 0 && (
+      {history.note && (
+        <p className="mt-2 text-muted-foreground">{history.note}</p>
+      )}
+      {!history.loading && !history.error && !history.note && history.rows.length === 0 && (
         <p className="mt-2 text-muted-foreground">No changes recorded.</p>
       )}
       {history.loading && (

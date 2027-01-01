@@ -7,7 +7,8 @@ import { Button } from "../shell/ui";
 import { findSessionSources, type SessionMatch } from "./api";
 import { harnessName, toolKey } from "./data";
 import { onLinkClick, sessionHref } from "./route";
-import { SessionsPage, SessionsSkeleton } from "./SessionsPage";
+import { SessionsPage } from "./SessionsPage";
+import { SessionsSkeleton } from "./SessionsSkeleton";
 
 type Lookup =
   | { status: "loading" }
