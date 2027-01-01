@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi, canManage, SignedOut } from "./api";
+import { AccountSection, SignOutSection } from "./account";
 import { CodingAgentsSection } from "./coding-agents";
 import { RemoteAgentsSection } from "./remote-agents";
 import { DesktopDownloads } from "./downloads";
@@ -16,8 +17,10 @@ import { useLoad } from "./use-load";
 import "./admin.css";
 import { loginHref } from "../app-path";
 import {
+  AppWindow,
   BarChart3,
   Building2,
+  CircleUserRound,
   KeyRound,
   LockKeyhole,
   Plug,
@@ -39,6 +42,13 @@ export const SETTINGS_SECTIONS = [
     group: "Preferences",
     adminOnly: false,
     icon: SunMoon,
+  },
+  {
+    id: "account",
+    label: "Account",
+    group: "Preferences",
+    adminOnly: false,
+    icon: CircleUserRound,
   },
   {
     id: "workspace",
@@ -102,6 +112,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 const DESCRIPTIONS: Record<SettingsSectionId, string> = {
   appearance: "Make Relay feel right for you.",
+  account: "How you sign in.",
   workspace: "Your workspace and the agents connected to it.",
   connections: "Coding agents and model accounts available to your workspace.",
   tokens: "Keys that give your tools access to this workspace.",
@@ -148,22 +159,29 @@ export function Settings(props: {
 
   const manage = context ? canManage(context.currentOrganization.role) : false;
   const owner = context?.currentOrganization.role === "owner";
+  // relaycontrol refuses a guest every workspace and organization read.
+  const guest = context?.currentOrganization.role === "guest";
   // The counts (`usage`) and the per-person view (`usage_people`) are gated
   // independently; either one opens the owner-only Usage page.
   const peopleAllowed = capabilities.usage_people && owner;
   const usageAllowed = (capabilities.usage || capabilities.usage_people) && owner;
   const visible = SETTINGS_SECTIONS.filter(
     (item) =>
-      (manage || !item.adminOnly) && (item.id !== "usage" || usageAllowed),
+      (manage || !item.adminOnly) &&
+      (item.id !== "usage" || usageAllowed) &&
+      (!guest || item.group === "Preferences"),
   );
   // A direct #/settings/usage link stays on Usage so a refusal is explicit.
   const active: SettingsSectionId =
-    props.section === "usage"
+    props.section === "usage" && !guest
       ? "usage"
-      : (visible.find((item) => item.id === props.section)?.id ?? "workspace");
+      : (visible.find((item) => item.id === props.section)?.id ?? (guest ? "account" : "workspace"));
   const shown = visible.filter((item) =>
     item.label.toLowerCase().includes(filter.trim().toLowerCase()),
   );
+  // Control's own page for owners and admins, so a link and not a section.
+  const assistantApps = manage && capabilities.assistants
+    && "assistant applications".includes(filter.trim().toLowerCase());
   const groups = ["Preferences", "Workspace", "Organization"];
   // While the context loads, head the page with the requested section.
   const requested = SETTINGS_SECTIONS.find((item) => item.id === props.section);
@@ -191,7 +209,8 @@ export function Settings(props: {
           <nav className={s.tabs} aria-label="Settings">
             {groups.map((group) => {
               const items = shown.filter((item) => item.group === group);
-              if (!items.length) return null;
+              const apps = group === "Workspace" && assistantApps;
+              if (!items.length && !apps) return null;
               return (
                 <div key={group} role="group" aria-label={`${group} settings`}>
                   <p className={s.groupLabel}>{group}</p>
@@ -207,11 +226,17 @@ export function Settings(props: {
                       {label}
                     </a>
                   ))}
+                  {apps && (
+                    <a href="/cloud/assistants/apps" className={s.tab} data-state="inactive">
+                      <AppWindow size={16} aria-hidden="true" />
+                      Assistant applications
+                    </a>
+                  )}
                 </div>
               );
             })}
           </nav>
-          {shown.length === 0 && (
+          {shown.length === 0 && !assistantApps && (
             <p className={s.noResults} role="status">
               No settings found.
             </p>
@@ -256,6 +281,12 @@ export function Settings(props: {
                   <WorkspaceSection context={context} />
                   <DesktopSection context={context} />
                   <DesktopDownloads />
+                </>
+              )}
+              {active === "account" && (
+                <>
+                  <AccountSection email={context.user.email} />
+                  <SignOutSection />
                 </>
               )}
               {active === "connections" && (
@@ -350,6 +381,8 @@ export function Settings(props: {
                     canManage={manage}
                   />
                   <MembersSection
+                    key={context.currentWorkspace.id}
+                    workspaceId={context.currentWorkspace.id}
                     organizationId={context.currentOrganization.id}
                     organizationName={context.currentOrganization.name}
                     viewerRole={context.currentOrganization.role}

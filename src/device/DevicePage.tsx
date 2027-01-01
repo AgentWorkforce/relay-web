@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getAccount, SignedOut } from "../api/client";
+import { getAccount, getAccountEmail, SignedOut } from "../api/client";
 import type { Account } from "../api/contracts";
 import { appPath, loginHref } from "../app-path";
 import {
@@ -38,6 +38,7 @@ export function DevicePage(props: {
   const brand = branding();
   const navigate = props.navigate ?? ((url: string) => window.location.replace(url));
   const [account, setAccount] = useState<Account | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [userCode, setUserCode] = useState(props.initialUserCode);
   const [lookup, setLookup] = useState<DeviceLookup | null>(null);
@@ -59,6 +60,17 @@ export function DevicePage(props: {
       });
     return () => attempt.abort();
   }, []);
+
+  // Two accounts can share a name; the email tells the approver which one this
+  // is. It is extra detail, so the page still works when it can't be read.
+  useEffect(() => {
+    if (!account) return;
+    const attempt = new AbortController();
+    void getAccountEmail(account.user.id, attempt.signal).then((value) => {
+      if (!attempt.signal.aborted) setEmail(value);
+    });
+    return () => attempt.abort();
+  }, [account]);
 
   // Sign in first, then come back to this page with the same code, including
   // one typed into the form rather than carried by the link.
@@ -159,10 +171,12 @@ export function DevicePage(props: {
             a sign-in you started yourself.
           </p>
           {account && (
-            <p className="mt-3 text-sm text-[#a9bdce]">
+            <p className="mt-3 text-sm text-[#a9bdce] [overflow-wrap:anywhere]">
               Signed in as{" "}
               <span className="font-medium text-[#e8f0f7]">
-                {account.user.name || "your account"}
+                {account.user.name && email && account.user.name !== email
+                  ? `${account.user.name} (${email})`
+                  : email || account.user.name || "your account"}
               </span>
               {account.currentWorkspace
                 ? ` · ${account.currentWorkspace.name}`

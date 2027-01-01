@@ -1,6 +1,8 @@
-import { sessionVisualizationsEnabled } from "../app-path";
+import { mergeReadCoverage, type ReadCoverage } from "../api/read-coverage";
+import { sessionVisualizationsEnabled, transcriptSearchEnabled } from "../app-path";
 // Sessions list, transcript search, and team activity, following the hosted
-// dashboard: free text goes to RelayHistory; `harness:`, `project:`, `is:`,
+// dashboard: free text matches recorded session metadata and, on self-host,
+// transcript text (transcript-search.ts, ranked first); `harness:`, `project:`, `is:`,
 // `person:`, `updated:`, and `created:` tokens filter rows (hosted applies
 // person and status in the browser too).
 import {
@@ -21,6 +23,7 @@ import {
   FolderGit2,
   Tag,
   Inbox,
+  Link2,
   Network,
   RefreshCw,
   Terminal,
@@ -78,12 +81,18 @@ import {
 import { SignedOut } from "../api/client";
 import { InitialsAvatar } from "../shell/account-menu";
 import { useShellAccount } from "../shell/shell";
-import { Button, buttonClass, Skeleton } from "../shell/ui";
+import { Button, buttonClass } from "../shell/ui";
 import { WorkspaceViewSlot } from "../shell/view-slots";
 import styles from "./sessions.module.css";
 import { HarnessIcon } from "./harness-icon";
 import { GroupBadge } from "./group-badge";
+import { SessionAudienceBadge } from "./audience-badge";
+import { refreshAudiences, useAudiencesReady } from "./audience";
 import { SessionSearch } from "./SessionSearch";
+import { SessionsSkeleton } from "./SessionsSkeleton";
+import { SharedTab } from "./share/SharedWithMe";
+import { useSharedLanding, useSharedSessions } from "./share/use-shares";
+import { useProductCapabilities } from "../features/product-capabilities";
 
 // Hosted session-table-data.ts: status dot colors and harness icons.
 const STATUS_COLORS = {
@@ -107,6 +116,7 @@ type SessionSort = {
   column: (typeof COLUMNS)[number]["id"];
   direction: "ascending" | "descending";
 };
+const DEFAULT_SORT: SessionSort = { column: "updated", direction: "descending" };
 const STATUS_ORDER = { active: 0, idle: 1, finished: 2 } as const;
 
 /** Hosted sortSessions(): one column, ascending or descending, stable. */
@@ -228,6 +238,14 @@ export function SessionsPage({
       overlaps.error !== null ||
       tab === "overlaps");
 
+  const { status, capabilities } = useProductCapabilities();
+  const showShared = status === "ready" && capabilities.session_shares;
+  // On a phone the views can be wider than the bar, and tabs arrive late.
+  const current = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab, showShared, showOverlapsTab]);
+
   return (
     <section className={styles.sessions}>
       <WorkspaceViewSlot name="heading">
@@ -236,11 +254,12 @@ export function SessionsPage({
         </div>
       </WorkspaceViewSlot>
       <WorkspaceViewSlot name="toolbar">
-        <nav className="flex items-center gap-1" aria-label="Sessions views">
+        <nav className="flex min-w-0 items-center gap-1 max-md:overflow-x-auto" aria-label="Sessions views">
           <a
             href={listHref(query, "sessions")}
             onClick={onLinkClick}
             aria-current={tab === "sessions" ? "page" : undefined}
+            ref={tab === "sessions" ? current : undefined}
             className={buttonClass(
               tab === "sessions" ? "secondary" : "ghost",
               "sm",
@@ -253,12 +272,26 @@ export function SessionsPage({
               href={listHref(query, "overlaps")}
               onClick={onLinkClick}
               aria-current={tab === "overlaps" ? "page" : undefined}
+              ref={tab === "overlaps" ? current : undefined}
               className={buttonClass(
                 tab === "overlaps" ? "secondary" : "ghost",
                 "sm",
               )}
             >
               Overlaps
+            </a>
+          )}
+          {showShared && (
+            <a
+              href={listHref("", "shared")}
+              onClick={onLinkClick}
+              aria-current={tab === "shared" ? "page" : undefined}
+              ref={tab === "shared" ? current : undefined}
+              aria-label="Shared with me"
+              className={buttonClass(tab === "shared" ? "secondary" : "ghost", "sm")}
+            >
+              {/* One child, as the link spaces its children apart. */}
+              <span>Shared<span className="max-md:hidden"> with me</span></span>
             </a>
           )}
           {sessionVisualizationsEnabled() && (
@@ -295,6 +328,7 @@ export function SessionsPage({
           onSignedOut={onSignedOut}
         />
       )}
+      {tab === "shared" && <SharedTab onSignedOut={onSignedOut} />}
       {tab === "overlaps" && overlaps.data !== null && (
         <OverlapsPanel
           workspaceId={workspaceId}
@@ -309,21 +343,6 @@ export function SessionsPage({
         />
       )}
     </section>
-  );
-}
-
-/** Hosted dashboard/sessions/loading.tsx: table-shaped skeleton rows. */
-export function SessionsSkeleton({ label = "Loading sessions…" }: { label?: string }) {
-  return (
-    <div role="status" aria-label={label} className="flex flex-col gap-4">
-      <span className="sr-only">{label}</span>
-      <Skeleton className="h-10 w-full" />
-      <div className="flex flex-col gap-2">
-        {Array.from({ length: 8 }, (_, row) => (
-          <Skeleton key={row} className="h-14 w-full" />
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -516,20 +535,24 @@ function SessionList({
   onSignedOut: () => void;
 }) {
   const [reload, setReload] = useState(0);
+  // Refresh and Retry read the sharing labels again too.
+  useEffect(() => {
+    if (reload) refreshAudiences(workspaceId);
+  }, [reload, workspaceId]);
   const [appended, setAppended] = useState<{
     key: string;
     rows: SessionRow[];
     nextCursor: string | null;
+    incomplete?: ReadCoverage;
   } | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreFailure, setMoreFailure] = useState<{
     key: string;
     error: Error;
   } | null>(null);
-  const [sort, setSort] = useState<SessionSort>({
-    column: "updated",
-    direction: "descending",
-  });
+  // The column the person picked; until then, Updated (newest first), or the
+  // search's own ranking while free text also searches transcripts.
+  const [pickedSort, setSort] = useState<SessionSort | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [copyStatus, setCopyStatus] = useState("");
   // Project ids seen in any page, so a facet pick can be matched exactly.
@@ -546,6 +569,7 @@ function SessionList({
   const key = JSON.stringify([workspaceId, filters, reload]);
   // Filter changes keep the current rows (and members) on screen, marked
   // pending, instead of flashing an empty or skeleton state.
+  const shared = useSharedSessions(workspaceId, reload);
   const page = useLoad(
     key,
     (signal) => listSessions(workspaceId, filters, null, signal),
@@ -573,6 +597,7 @@ function SessionList({
     key: string | null;
     rows: SessionRow[];
     nextCursor: string | null;
+    incomplete?: ReadCoverage;
   } | null>(null);
   // A load-more failure belongs to the request it was raised for.
   const moreError = moreFailure?.key === key ? moreFailure.error : null;
@@ -604,6 +629,7 @@ function SessionList({
   const [seen, setSeen] = useState<{
     scope: string;
     rows: ReadonlyMap<string, SessionRow>;
+    incomplete?: ReadCoverage;
   }>({ scope: facetScope, rows: new Map() });
   const baseExtra = baseAppended?.key === baseKey ? baseAppended : null;
   // Only fresh pages feed the facets; stale ones (an earlier query, kept on
@@ -614,12 +640,19 @@ function SessionList({
       : []),
     ...(page.stale ? [] : rows),
   ];
+  // Retained facet coverage belongs to the unfiltered facet query, not an
+  // individual project/harness pick. The current table keeps its own coverage.
+  const incomingCoverage = mergeReadCoverage(
+    ...(narrowed && !base.stale ? [base.data?.incomplete, baseExtra?.incomplete] : []),
+    ...(!narrowed && !page.stale ? [page.data?.incomplete, extra?.incomplete] : []),
+  );
   // Later pages win for a session seen twice (the list after the facet page).
   const latest = new Map(incoming.map((row) => [sessionKey(row), row]));
   const sameScope = seen.scope === facetScope;
   if (sameScope) {
-    if ([...latest].some(([id, row]) => seen.rows.get(id) !== row))
-      setSeen({ scope: facetScope, rows: new Map([...seen.rows, ...latest]) });
+    const retainedCoverage = mergeReadCoverage(seen.incomplete, incomingCoverage);
+    if ([...latest].some(([id, row]) => seen.rows.get(id) !== row) || retainedCoverage?.reason !== seen.incomplete?.reason)
+      setSeen({ scope: facetScope, rows: new Map([...seen.rows, ...latest]), incomplete: retainedCoverage });
   } else if (
     (latest.size || !page.loading) &&
     // A narrowed list waits for its facet page too, so options never thin out.
@@ -627,7 +660,7 @@ function SessionList({
   ) {
     // A new text or date query replaces the facets once its first page is in;
     // until then the previous options stay on screen (no flash).
-    setSeen({ scope: facetScope, rows: latest });
+    setSeen({ scope: facetScope, rows: latest, incomplete: incomingCoverage });
   }
   const facetRows = useMemo(() => [...seen.rows.values()], [seen]);
   // No paging from a kept (stale) facet page: its cursor belongs to the old query.
@@ -653,6 +686,17 @@ function SessionList({
     : Date.parse(new Date().toISOString());
   const busy = page.loading || moreBusy;
   const error = page.error ?? moreError;
+  const incomplete = mergeReadCoverage(
+    // Facet options survive clearing the last project/harness pick. Their
+    // coverage must survive too, until both are replaced by a fresh scope.
+    seen.incomplete, page.data?.incomplete, extra?.incomplete,
+    ...(narrowed && !base.stale ? [base.data?.incomplete, baseExtra?.incomplete] : []),
+  );
+
+  // Somebody whose only session is one shared with them starts there.
+  const landing = useSharedLanding(
+    !!page.data && !page.stale && !rows.length && !incomplete && !liveQuery.trim() && !query.trim(),
+  );
 
   async function loadMoreFacets() {
     if (!narrowed || !baseCursor || facetBusy === baseKey) return;
@@ -674,6 +718,7 @@ function SessionList({
           ...facets.items,
         ],
         nextCursor: facets.nextCursor,
+        incomplete: mergeReadCoverage(base.data?.incomplete, current?.key === requestKey ? current.incomplete : undefined, facets.incomplete),
       }));
     } catch {
       if (currentBaseKey.current === requestKey) setFacetFailure(requestKey);
@@ -700,6 +745,7 @@ function SessionList({
         key,
         rows: [...(extra?.rows ?? []), ...next.items],
         nextCursor: next.nextCursor,
+        incomplete: mergeReadCoverage(page.data?.incomplete, extra?.incomplete, next.incomplete),
       });
     } catch (reason) {
       setMoreFailure({ key, error: reason as Error });
@@ -709,14 +755,14 @@ function SessionList({
   }
 
   const people = new Map(members.map((member) => [member.id, member.name]));
-  const visible = sortRows(
-    // Facets filter loaded rows at once (the undebounced query); only free
-    // text and dates wait for the server.
-    rows.filter((row) => matchesSessionFilters(row, liveQuery, now)),
-    sort,
-    now,
-    people,
-  );
+  // Transcript matches arrive ranked (transcript-search.ts); keep that order
+  // until a column is picked.
+  const ranked = !pickedSort && Boolean(filters.q) && !filters.agent && transcriptSearchEnabled();
+  const sort: SessionSort | null = pickedSort ?? (ranked ? null : DEFAULT_SORT);
+  // Facets filter loaded rows at once (the undebounced query); only free
+  // text and dates wait for the server.
+  const matching = rows.filter((row) => matchesSessionFilters(row, liveQuery, now));
+  const visible = sort ? sortRows(matching, sort, now, people) : matching;
   // A pick whose rows are not loaded yet (a server-filtered project) keeps the
   // previous list on screen, dimmed, until its request returns, instead of
   // flashing "No sessions match".
@@ -736,6 +782,8 @@ function SessionList({
     visible.length === 0 &&
     lastVisible.rows.length > 0;
   const displayed = pendingPick ? lastVisible.rows : visible;
+  // Sessions whose sharing label is on screen, so a row's link names only a label that exists.
+  const sharing = useAudiencesReady(workspaceId, displayed.map((row) => row.sessionId));
   const selectedRows = displayed.filter((row) => selected.has(sessionKey(row)));
   const selectRows = (targets: SessionRow[], checked: boolean) => {
     setCopyStatus("");
@@ -887,9 +935,15 @@ function SessionList({
           )}
         </div>
       )}
+      {incomplete && !error && (
+        <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <p>Some session history is unavailable. Results and filter options may be incomplete.</p>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setReload(value => value + 1)}>Retry results</Button>
+        </div>
+      )}
       {/* The skeleton is for the first load only; later loads keep the list. */}
-      {busy && !page.data && !error && <SessionsSkeleton />}
-      {(!busy || !!page.data) && (!error || rows.length > 0) && (
+      {((busy && !page.data && !error) || landing) && <SessionsSkeleton />}
+      {!landing && (!busy || !!page.data) && (!error || rows.length > 0) && (
         <div
           className={styles.tableSurface}
           aria-busy={busy}
@@ -947,7 +1001,7 @@ function SessionList({
                     key={column.id}
                     scope="col"
                     aria-sort={
-                      sort.column === column.id ? sort.direction : undefined
+                      sort?.column === column.id ? sort.direction : undefined
                     }
                     className="h-9 px-3 text-left text-xs font-medium"
                   >
@@ -957,23 +1011,26 @@ function SessionList({
                       className="-ml-1.5 max-w-full"
                       aria-label={`Sort by ${column.label}`}
                       onClick={() =>
-                        setSort((current) => ({
-                          column: column.id,
-                          direction:
-                            current.column === column.id
-                              ? current.direction === "ascending"
-                                ? "descending"
-                                : "ascending"
-                              : column.id === "updated" || column.id === "events"
-                                ? "descending"
-                                : "ascending",
-                        }))
+                        setSort((picked) => {
+                          const current = picked ?? sort;
+                          return {
+                            column: column.id,
+                            direction:
+                              current?.column === column.id
+                                ? current.direction === "ascending"
+                                  ? "descending"
+                                  : "ascending"
+                                : column.id === "updated" || column.id === "events"
+                                  ? "descending"
+                                  : "ascending",
+                          };
+                        })
                       }
                     >
                       <span className="truncate">{column.label}</span>
-                      {sort.column !== column.id ? (
+                      {sort?.column !== column.id ? (
                         <ArrowUpDown aria-hidden="true" />
-                      ) : sort.direction === "ascending" ? (
+                      ) : sort?.direction === "ascending" ? (
                         <ArrowUp aria-hidden="true" />
                       ) : (
                         <ArrowDown aria-hidden="true" />
@@ -988,7 +1045,9 @@ function SessionList({
                 const title = sessionTitle(row);
                 const subtitle = sessionSubtitle(row);
                 const subtitleId = `session-caption-${encodeURIComponent(sessionKey(row))}`;
+                const sharingId = `session-sharing-${encodeURIComponent(sessionKey(row))}`;
                 const project = projectLabel(row);
+                const isShared = shared.has(sessionKey(row));
                 const key = sessionActivity(row, now);
                 const names = row.userIds.map(
                   (id) => people.get(id) || "Unknown teammate",
@@ -1039,17 +1098,38 @@ function SessionList({
                         href={sessionHref(
                           row.sessionId,
                           row.source,
-                          null,
+                          row.search?.eventId ?? null,
                           listState(query, "sessions"),
                         )}
                         onClick={onLinkClick}
                         title={title}
-                        aria-label={row.shortSummary ? `${title}. ${row.shortSummary}` : title}
-                        aria-describedby={subtitle ? subtitleId : undefined}
+                        aria-label={[title, isShared && "Shared", row.shortSummary].filter(Boolean).join(". ")}
+                        aria-describedby={[subtitle && subtitleId, sharing.has(row.sessionId) && sharingId].filter(Boolean).join(" ") || undefined}
                         className={`${styles.sessionLink} flex min-w-0 items-center gap-2 font-medium`}
                       >
                         <span className={styles.sessionTitle}>
-                          <span className="truncate">{title}</span>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="truncate">{title}</span>
+                            {isShared && (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground"
+                                title="Has a working share link"
+                              >
+                                <Link2 className="size-3" aria-hidden="true" />
+                                Shared
+                              </span>
+                            )}
+                            {/* On the title's line, so a row never changes height for it. */}
+                            <SessionAudienceBadge
+                              workspaceId={workspaceId}
+                              sessionId={row.sessionId}
+                              lazy
+                              link={isShared}
+                              id={sharingId}
+                              wrapperClassName="max-w-[50%] shrink-0"
+                              className="px-2 py-0 text-[10px] leading-4"
+                            />
+                          </span>
                           {row.shortSummary && (
                             <span className="block truncate text-xs font-normal text-muted-foreground" title={row.shortSummary}>
                               {row.shortSummary}
@@ -1132,13 +1212,17 @@ function SessionList({
                     colSpan={8}
                     className="px-5 py-12 text-center text-muted-foreground"
                   >
-                    {liveQuery.trim() || rows.length ? (
+                    {incomplete ? (
+                      <p>No results in the available session history. Other sessions may be missing.</p>
+                    ) : liveQuery.trim() || rows.length ? (
                       // A search or filter found nothing; it is not a first run.
                       <div className="flex flex-col items-center gap-3">
                         <p>
-                          {!rows.length && filters.agent && parseSessionQuery(liveQuery).filters.every((filter) => filter.field === "agent")
+                          {!cursor && !rows.length && filters.agent && parseSessionQuery(liveQuery).filters.every((filter) => filter.field === "agent")
                             ? `No sessions found for @${filters.agent}.`
-                            : "No sessions match this search."}
+                            : cursor
+                              ? "No matching sessions in the loaded results. Load older sessions to keep searching."
+                              : "No sessions match this search."}
                         </p>
                         {liveQuery.trim() && (
                           <Button variant="outline" size="sm" onClick={() => onQuery("")}>
@@ -1148,10 +1232,9 @@ function SessionList({
                       </div>
                     ) : (
                       <div className="flex flex-col items-center gap-4">
-                        <p>
-                          No sessions yet. Connect your computer to start
-                          syncing.
-                        </p>
+                        <p>{cursor
+                          ? "No sessions in this page. Load older sessions to continue."
+                          : "No sessions yet. Connect your computer to start syncing."}</p>
                       </div>
                     )}
                   </td>
@@ -1165,7 +1248,7 @@ function SessionList({
         {!error && (!busy || displayed.length > 0) && (
           <span>
             {displayed.length} {displayed.length === 1 ? "session" : "sessions"}
-            {cursor ? " loaded · Filters apply to loaded sessions" : ""}
+            {cursor ? " loaded · Filters apply to loaded sessions" : incomplete ? " loaded" : ""}
           </span>
         )}
         {cursor && (

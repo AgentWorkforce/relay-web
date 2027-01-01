@@ -1,3 +1,4 @@
+import { readCoverageSchema } from "./read-coverage";
 import { z } from "zod";
 const text = z.string().nullish();
 export const accountSchema = z.object({
@@ -6,7 +7,11 @@ export const accountSchema = z.object({
   currentWorkspace: z.object({ id: z.string(), name: z.string() }).nullable(),
 });
 export type Account = z.infer<typeof accountSchema>;
+export const accountEmailSchema = z.object({
+  user: z.object({ id: z.string(), email: z.string() }),
+});
 export const sessionsSchema = z.object({
+  incomplete: readCoverageSchema.optional(),
   items: z.array(
     z.object({
       sessionId: z.string(),

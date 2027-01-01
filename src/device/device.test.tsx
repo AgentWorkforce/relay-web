@@ -20,6 +20,7 @@ let lookupStatus = "pending";
 let hostName: string | null = "studio-mini";
 let approveUnauthorized = false;
 let lookupOverride: unknown = null;
+let whoami: { status: number; body: unknown };
 
 const lookupBody = () => ({
   user_code: "BCDF-GHJK",
@@ -38,6 +39,7 @@ beforeEach(() => {
   hostName = "studio-mini";
   approveUnauthorized = false;
   lookupOverride = null;
+  whoami = { status: 200, body: { user: { id: "u1", email: "owner@acme.test" } } };
   decide = () => ({ status: 200, body: { status: "approved" } });
   vi.stubGlobal(
     "fetch",
@@ -62,6 +64,8 @@ beforeEach(() => {
           status = 401;
           body = { authenticated: false };
         }
+      } else if (input === "/cloud/api/v1/auth/whoami") {
+        ({ status, body } = whoami);
       } else if (input === APPROVE_ENDPOINT) {
         if (!signedIn || approveUnauthorized) {
           status = 401;
@@ -104,6 +108,23 @@ it("shows the code, client and target workspace, then approves with a same-origi
   expect(approve.method).toBe("POST");
   expect(approve.path).toBe("/cloud/api/v1/auth/device/approve");
   expect(approve.body).toEqual({ action: "approve", user_code: "BCDF-GHJK" });
+});
+
+it("shows which account is approving by email", async () => {
+  render(<DevicePage initialUserCode="BCDF-GHJK" />);
+  expect(await screen.findByText("Owner (owner@acme.test)")).toBeInTheDocument();
+});
+
+it.each([
+  ["the email can't be read", { status: 500, body: {} }],
+  ["the email belongs to another account", { status: 200, body: { user: { id: "u2", email: "other@acme.test" } } }],
+])("still offers approval, by name only, when %s", async (_case, answer) => {
+  whoami = answer;
+  render(<DevicePage initialUserCode="BCDF-GHJK" />);
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
+  await waitFor(() => expect(calls.some((call) => call.path.endsWith("/auth/whoami"))).toBe(true));
+  expect(screen.getByText("Owner")).toBeInTheDocument();
+  expect(screen.queryByText(/@acme\.test/)).not.toBeInTheDocument();
 });
 
 it("denies without issuing credentials", async () => {

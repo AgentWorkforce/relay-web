@@ -4,6 +4,8 @@
 import { appPath } from "../app-path";
 export type SessionRoute =
   | { view: "list"; q: string; tab: SessionTab }
+  /** One session someone shared by link: `…/shared/<shareId>`. */
+  | { view: "shared"; shareId: string }
   | { view: "graph"; sessionId?: string; source?: string; workspaceId?: string }
   | {
       view: "session";
@@ -24,7 +26,9 @@ export type SessionRoute =
     };
 
 const base = () => appPath();
-export type SessionTab = "sessions" | "activity" | "overlaps";
+export type SessionTab = "sessions" | "activity" | "overlaps" | "shared";
+const tabOf = (value: string | null): SessionTab =>
+  value === "activity" || value === "overlaps" || value === "shared" ? value : "sessions";
 
 export function parseRoute(location: {
   pathname: string;
@@ -32,6 +36,9 @@ export function parseRoute(location: {
   hash?: string;
 }): SessionRoute {
   const params = new URLSearchParams(location.search);
+  const shared = /\/shared\/([^/]+)\/?$/.exec(location.pathname);
+  // Control's own pages for a link, `/cloud/shared/…`, are never a saved share.
+  if (shared && !location.pathname.startsWith("/cloud/shared/")) return { view: "shared", shareId: safeDecode(shared[1]!) };
   const workspace = params.get("workspace");
   if (params.get("view") === "graph") return {
     view: "graph", ...(workspace ? { workspaceId: workspace } : {}),
@@ -51,12 +58,7 @@ export function parseRoute(location: {
     };
     return source ? { view: "session", source, ...rest } : { view: "resolve", ...rest };
   }
-  const tab = params.get("tab");
-  return {
-    view: "list",
-    q: params.get("q") ?? "",
-    tab: tab === "activity" || tab === "overlaps" ? tab : "sessions",
-  };
+  return { view: "list", q: params.get("q") ?? "", tab: tabOf(params.get("tab")) };
 }
 
 function safeDecode(value: string) {
@@ -100,15 +102,16 @@ export function listHref(
   return query ? `${base()}?${query}` : base();
 }
 
+/** A session shared with the signed-in person. The id is not the link's token. */
+export function sharedHref(shareId: string) {
+  return `${base()}shared/${encodeURIComponent(shareId)}`;
+}
+
 /** The list URL a session page returns to, keeping its filters. */
 export function backHref(from: string | null) {
   if (!from) return listHref();
   const params = new URLSearchParams(from);
-  const tab = params.get("tab");
-  return listHref(
-    params.get("q") ?? "",
-    tab === "activity" || tab === "overlaps" ? tab : "sessions",
-  );
+  return listHref(params.get("q") ?? "", tabOf(params.get("tab")));
 }
 
 /** The `from` value for links out of a list view. */

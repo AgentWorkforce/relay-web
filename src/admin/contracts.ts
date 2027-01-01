@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const nullableText = z.string().nullable().optional();
-export const roleSchema = z.enum(["owner", "admin", "member"]);
+export const roleSchema = z.enum(["owner", "admin", "member", "guest"]);
 export type Role = z.infer<typeof roleSchema>;
 
 export const adminContextSchema = z.object({
@@ -49,10 +49,45 @@ export const factoryBoundSessionSchema = z.object({
   agent: z.object({ name: z.string(), id: z.string().nullable() }),
 });
 
+// relaycontrol's erasure receipt (the pipeline's cut-1 contract,
+// src/session-erase/receipt.ts). Unknown keys are stripped, so older receipts
+// (no verification fields) parse. The UI reads `status` and `unreadable`;
+// `erasureOutcome` also reads `verificationClass` and `legacyResidual` (never
+// show a legacy-unverified erase as verified), and the unverified warning shows
+// `requestId`. An unknown `verificationClass` is refused, as the contract
+// requires: it must never be shown as a verified erase. Re-check (sweep)
+// metadata, artifact states and other receipt fields are not modelled.
 export const sessionErasureSchema = z.object({
-  status: z.enum(["in_progress", "completed", "failed"]),
+  // erased_unverified is terminal: current data is erased, but older
+  // background data cannot be proven removed. It never becomes completed.
+  status: z.enum(["in_progress", "completed", "failed", "erased_unverified"]),
   unreadable: z.boolean(),
+  /** Omitted on a zero-worker install (an explicit null is refused); "verified" is reserved (cut 2). */
+  verificationClass: z.enum(["legacy_unverified", "verified"]).optional(),
+  /** "unverified" on erased_unverified receipts. */
+  legacyResidual: z.string().nullable().optional(),
+  /** Stable id of this erase, for support follow-up. */
+  requestId: z.string().nullable().optional(),
 });
+export type SessionErasure = z.infer<typeof sessionErasureSchema>;
+
+/** The one place a receipt maps to what the operator is shown. */
+export type ErasureOutcome = "erased" | "erased_unverified" | "failed" | "pending";
+export function erasureOutcome(receipt: SessionErasure): ErasureOutcome {
+  switch (receipt.status) {
+    case "completed":
+      // Never show a legacy-unverified erase as verified, even if a receipt says completed.
+      return receipt.verificationClass === "legacy_unverified" || receipt.legacyResidual === "unverified"
+        ? "erased_unverified"
+        : "erased";
+    case "erased_unverified":
+      return "erased_unverified";
+    case "failed":
+      return "failed";
+    case "in_progress":
+      return "pending";
+  }
+}
 
 export const envVarSchema = z.object({
   name: z.string(),
@@ -137,11 +172,28 @@ export const signInMethodsSchema = z.object({
     .object({ displayName: z.string(), allowedDomains: z.array(z.string()) })
     .nullable(),
   emailLink: z.boolean(),
+  // Optional: an older relaycontrol does not send these.
+  password: z.boolean().optional(),
+  passwordSelfService: z.boolean().optional(),
+  /** An invite link lets its address choose a first password, no email. */
+  invitePasswordSetup: z.boolean().optional(),
+  /** Owners and admins can create a copyable password reset link for a member. */
+  passwordResetLinks: z.boolean().optional(),
+  /** POST /v1/me/password: a signed-in person changes their own password. */
+  passwordChange: z.boolean().optional(),
   inviteEmail: z.boolean(),
   autoJoinDomains: z.array(z.string()),
   inviteTtlHours: z.number(),
 });
 export type SignInMethods = z.infer<typeof signInMethodsSchema>;
+/** A single-use password reset link for a member, returned once (no email). */
+export const passwordResetLinkSchema = z.object({
+  userId: z.string(),
+  email: z.string(),
+  resetUrl: z.string(),
+  expiresAt: z.string(),
+});
+export type PasswordResetLink = z.infer<typeof passwordResetLinkSchema>;
 
 export const workspaceSchema = z.object({
   id: z.string(),
@@ -459,6 +511,10 @@ export const capturePolicySchema = z.object({
   version: z.literal(1),
   revision: z.number().int().positive(),
   settings: captureSettingsSchema,
+  // Keys of `settings` the server filled in with a default rather than read
+  // from storage (an operator upload_control with no window serves 900 s).
+  // Shown as not set; absent from older relay-control builds.
+  defaulted: z.array(z.string()).optional(),
 });
 export type CapturePolicy = z.infer<typeof capturePolicySchema>;
 

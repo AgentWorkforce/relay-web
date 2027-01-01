@@ -1,10 +1,13 @@
+import { readCoverageSchema, ReadCoverageError, type ReadCoverage } from "../api/read-coverage";
 // Session reads against the control plane (`/cloud/api/v1/workspaces/:id/sessions…`).
 // The control plane scopes every read to the signed-in workspace.
 import { z } from "zod";
 import { read, ReadError, SignedOut } from "../api/client";
 import { sessionAgentNamesEnabled, sessionShortSummariesEnabled } from "../app-path";
 import { markAgentFilterNotReady } from "./agent-readiness";
+import { isSessionInaccessible, isSessionPartial } from "./panel-state";
 import { harnessSources, sessionGroup, sessionRow, tools, type Member, type SessionGroup, type SessionRow } from "./data";
+import { mergeTranscriptHits, searchTranscripts } from "./transcript-search";
 import {
   fromDirectCursor,
   ReadApiUnavailable,
@@ -28,6 +31,7 @@ const cursor = z
   .transform((value) => value ?? null);
 
 const listSchema = z.object({
+  incomplete: readCoverageSchema.optional(),
   items: z.array(
     record.refine(
       (row) =>
@@ -41,6 +45,7 @@ const listSchema = z.object({
 });
 
 export type SessionPage = {
+  incomplete?: ReadCoverage;
   items: SessionRow[];
   members: Member[];
   nextCursor: string | null;
@@ -107,6 +112,20 @@ export async function listSessions(
       () => listViaControl(workspace, filters, next, signal),
     );
   }
+  // Free text: the list matches recorded metadata only, so the first page
+  // also searches transcripts and shows the union (transcript-search.ts).
+  // Later pages are metadata pages; a transcript failure never fails the list.
+  if (next === null && filters.q?.trim() && !filters.agent) {
+    const [page, transcripts] = await Promise.all([
+      listViaControl(workspace, filters, next, signal),
+      searchTranscripts(workspace, filters, signal),
+    ]);
+    if (!transcripts) return page;
+    // Nothing found so far is not "no sessions match": say the results may be incomplete.
+    if (transcripts.unfinished && !page.items.length)
+      return { ...page, incomplete: page.incomplete ?? { reason: "session_partial" } };
+    return mergeTranscriptHits(page, transcripts.hits);
+  }
   return listViaControl(workspace, filters, next, signal);
 }
 
@@ -168,6 +187,7 @@ async function listDirect(
     members: people,
     nextCursor: toDirectCursor(body.nextCursor),
     now: new Date().toISOString(),
+    ...(body.incomplete ? { incomplete: readCoverageSchema.parse(body.incomplete) } : {}),
   };
 }
 
@@ -222,6 +242,7 @@ async function listViaControlOnce(
         }),
       ),
       signal,
+      { coverage: true },
     ).catch((failure: unknown) => {
       if (!(filters.agent && failure instanceof ReadError)) throw failure;
       let message: string | undefined;
@@ -242,6 +263,7 @@ async function listViaControlOnce(
     members: page.members,
     nextCursor: page.nextCursor,
     now: page.now ?? null,
+    ...(page.incomplete ? { incomplete: page.incomplete } : {}),
   };
 }
 
@@ -359,11 +381,24 @@ export async function sessionEvents(
   next: string | null,
   signal: AbortSignal,
 ) {
+  // A read API refusal for a still-partial index is deliberate. If Control
+  // can't serve the page either, report that refusal, not Control's generic
+  // failure, so the page can say the session is still uploading.
+  let partial: ReadApiUnavailable | null = null;
   return viaReadApi(
     next,
     signal,
-    () => eventsDirect(workspace, session, next, signal),
-    () => eventsViaControl(workspace, session, next, signal),
+    () =>
+      eventsDirect(workspace, session, next, signal).catch((failure: unknown) => {
+        if (failure instanceof ReadApiUnavailable && isSessionPartial(failure)) partial = failure;
+        throw failure;
+      }),
+    () =>
+      eventsViaControl(workspace, session, next, signal).catch((failure: unknown) => {
+        // Control decides access: its 401/403/404 still wins over the refusal.
+        if (partial && !isSessionInaccessible(failure, true)) throw partial;
+        throw failure;
+      }),
   );
 }
 
@@ -392,7 +427,13 @@ async function eventsDirect(
     Date.parse(String(left.ts)) - Date.parse(String(right.ts)) ||
     String(left.eventId).localeCompare(String(right.eventId)),
   );
-  return { events, members: people, nextCursor: toDirectCursor(body.nextCursor) };
+  return {
+    events,
+    members: people,
+    nextCursor: toDirectCursor(body.nextCursor),
+    // Already validated by readApiGet; a partial page still renders.
+    ...(body.incomplete ? { incomplete: readCoverageSchema.parse(body.incomplete) } : {}),
+  };
 }
 
 async function eventsViaControl(
@@ -407,6 +448,7 @@ async function eventsViaControl(
       members,
       nextCursor: cursor,
       error: z.boolean().optional(),
+      incomplete: readCoverageSchema.optional(),
     })
     .parse(
       await read(
@@ -416,10 +458,17 @@ async function eventsViaControl(
           cursor: next,
         })}`,
         signal,
+        // A header-only partial marker must reach the page too.
+        { coverage: true },
       ),
     );
   if (body.error) throw new HistoryUnavailable();
-  return { events: body.events, members: body.members, nextCursor: body.nextCursor };
+  return {
+    events: body.events,
+    members: body.members,
+    nextCursor: body.nextCursor,
+    ...(body.incomplete ? { incomplete: body.incomplete } : {}),
+  };
 }
 
 export async function sessionTurns(
@@ -666,7 +715,8 @@ export async function findSessionSources(
   }
   // Every candidate was checked. Discovery failures only matter when nothing
   // matched: they may have hidden the session's (custom) source.
-  const complete = failures.length === 0;
+  const discoveryIncomplete = page.status === "fulfilled" && page.value.incomplete !== undefined;
+  const complete = failures.length === 0 && !discoveryIncomplete;
   const matches = [...found]
     .map(([source, lastTs]) => ({ source, lastTs }))
     .sort((left, right) =>
@@ -675,6 +725,12 @@ export async function findSessionSources(
   // An expired sign-in always wins, even if a held read API token still found matches.
   const signedOut = reasons.find((reason) => reason instanceof SignedOut);
   if (signedOut) throw signedOut;
+  // Coverage admission is strict even when another source found this session.
+  // A best-effort discovery failure must not launder an invalid indicator.
+  const coverageFailure = [...reasons, ...(direct.status === "rejected" ? [direct.reason] : [])]
+    .find((reason) => reason instanceof ReadCoverageError);
+  if (coverageFailure) throw coverageFailure;
   if (!matches.length && reasons.length) throw reasons[0];
+  if (!matches.length && discoveryIncomplete) throw new HistoryUnavailable();
   return { matches, complete };
 }
