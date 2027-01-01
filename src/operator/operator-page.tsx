@@ -315,11 +315,11 @@ function RecordedSummary({ row, accountId, workspaceId }: { row: SessionRow; acc
       </div>
     );
   if (!result.data) return <p role="status">Loading recorded summary…</p>;
-  if (result.data.status === "unsupported") return <p>Recorded summaries are not supported by this backend.</p>;
+  if (result.data.summary.status === "unsupported") return <p>Recorded summaries are not supported by this backend.</p>;
   return (
     <>
-      <SessionModelSummary summary={result.data} />
-      {result.data.status === "ready" && row.lastTs && Date.parse(result.data.builtAt) < Date.parse(row.lastTs) && (
+      <SessionModelSummary summary={result.data.summary} />
+      {result.data.summary.status === "ready" && row.lastTs && Date.parse(result.data.summary.builtAt) < Date.parse(row.lastTs) && (
         <p className="operator-note">This summary predates the latest recorded activity and may be out of date.</p>
       )}
     </>

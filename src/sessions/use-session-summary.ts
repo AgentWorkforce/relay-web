@@ -69,7 +69,7 @@ export function useSessionSummary({ accountId, workspaceId, sessionId, source, a
         (data) => {
           if (!active || stopped || controller.signal.aborted || performance.now() >= deadline) return;
           setState({ key: requestKey, data, error: null });
-          if (data.status !== "empty" || attempts >= 30) stop();
+          if (data.summary.status !== "empty" || attempts >= 30) stop();
           else {
             // Visibility changes pause the timer, not the completion-based
             // cadence. Returning early waits the remaining delay.

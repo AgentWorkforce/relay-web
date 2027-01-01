@@ -44,11 +44,11 @@ it("reads immediately, waits for completion plus two seconds, and stops at recor
   await advance(5_000);
   expect(fetcher).toHaveBeenCalledTimes(1);
   await act(async () => first.resolve(reply(empty)));
-  expect(result.current.data).toEqual(empty);
+  expect(result.current.data?.summary).toEqual(empty);
   await advance(1_999);
   expect(fetcher).toHaveBeenCalledTimes(1);
   await advance(1);
-  expect(result.current.data).toEqual(ready);
+  expect(result.current.data?.summary).toEqual(ready);
   await advance(60_000);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
@@ -140,7 +140,7 @@ it("aborts hidden requests, rejects their late result and waits for settlement b
   await act(async () => first.resolve(reply({ ...ready, summary: "Obsolete hidden response" })));
   expect(result.current.data).toBeUndefined();
   await advance(0);
-  expect(result.current.data).toEqual(ready);
+  expect(result.current.data?.summary).toEqual(ready);
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
@@ -187,9 +187,9 @@ it.each([
   rerender({ ...scope, ...change });
   await flush();
   expect(signal?.aborted).toBe(true);
-  expect(result.current.data).toEqual(empty);
+  expect(result.current.data?.summary).toEqual(empty);
   await act(async () => old.resolve(reply(ready)));
-  expect(result.current.data).toEqual(empty);
+  expect(result.current.data?.summary).toEqual(empty);
 });
 
 it("does no work for unknown identity, and aborts/rejects pending work when identity becomes unknown", async () => {
@@ -211,7 +211,7 @@ it("clears recorded data immediately when its account scope is removed", async (
   fetcher.mockImplementation(async () => reply(ready));
   const { result, rerender } = renderHook((props) => useSessionSummary(props), { initialProps: scope });
   await flush();
-  expect(result.current.data).toEqual(ready);
+  expect(result.current.data?.summary).toEqual(ready);
   rerender({ ...scope, accountId: null });
   expect(result.current.data).toBeUndefined();
 });
@@ -251,7 +251,7 @@ it("stops on network failure and on unsupported without visibility-triggered ret
   fetcher.mockResolvedValue(reply({ status: "unsupported" }));
   rerender({ ...scope, attempt: 1 });
   await flush();
-  expect(result.current.data).toEqual({ status: "unsupported" });
+  expect(result.current.data?.summary).toEqual({ status: "unsupported" });
   visibility(true);
   visibility(false);
   await advance(60_000);

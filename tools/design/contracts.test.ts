@@ -195,11 +195,13 @@ describe("designer fixture contracts", () => {
         expect(
           (await sessionTurns(workspace.id, session, signal())).turns,
         ).toEqual([]);
-        const summary = await sessionModelSummary(
+        const { summary, title } = await sessionModelSummary(
           workspace.id,
           session,
           signal(),
         );
+        // Partial omits `title`, as a Control before #386 does.
+        expect(title).toBe(scenario.id === "partial" ? null : session.title);
         expect(summary.status).toBe(
           scenario.id === "partial"
             ? "unsupported"

@@ -203,7 +203,12 @@ function route(
       case "turns":
         return reply({ turns: [], nextCursor: null });
       case "summary":
-        return reply({ summary: record.summary });
+        // The partial scenario stands in for a Control that predates `title`.
+        return reply(
+          scenario === "partial"
+            ? { summary: record.summary }
+            : { summary: record.summary, title: record.briefTitle },
+        );
       case "timing":
         return reply({
           timing:
