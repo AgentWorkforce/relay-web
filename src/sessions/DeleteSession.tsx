@@ -302,7 +302,7 @@ function DeleteSessionControl({
   );
 }
 
-// Match InviteMemberDialog's portal, background isolation and focus behavior.
+// Match the invite dialog's portal, background isolation and focus behavior.
 // There is no shared Dialog primitive in the self-hosted shell.
 function DeleteConfirmation({
   onClose,

@@ -4,7 +4,7 @@
 // panel; every other provider takes an API key, because self-host has no
 // `agent-relay cloud connect` CLI target and the stock flows worker cannot
 // mount the Codex/Grok device-login files.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +19,7 @@ import { Button } from "../shell/ui";
 import { adminApi } from "./api";
 import type { CodingAgentProvider } from "./contracts";
 import { message } from "./use-load";
+import { useModal } from "./use-modal";
 import {
   useDeviceConnection,
   type DeviceProvider,
@@ -188,15 +189,6 @@ export function ConnectAgentDialog({
     ReturnType<typeof useDeviceConnection>
   > = { openai: codex, xai: grok };
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  // The parent passes a new onClose each render; read it through a ref so a
-  // list refresh does not rerun the focus effect and pull focus out of a field.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  // Escape closes through the same path as the close button (current state).
-  const closeRef = useRef<() => void>(() => undefined);
   function reset() {
     setChoiceKey(null);
     // Leaving the panel clears a finished link so returning offers a fresh start.
@@ -207,58 +199,7 @@ export function ConnectAgentDialog({
     reset();
     onClose();
   }
-  // Keyboard input can arrive as soon as the connected UI is committed.
-  // Update before paint so Escape cannot call a previous device-login state.
-  useLayoutEffect(() => {
-    closeRef.current = close;
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeRef.current();
-        return;
-      }
-      // Keep Tab inside the dialog while it is open (radix Dialog does this on hosted).
-      const dialog = dialogRef.current;
-      if (event.key !== "Tab" || !dialog) return;
-      const focusable = [
-        ...dialog.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ];
-      if (!focusable.length) {
-        event.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-      if (
-        event.shiftKey &&
-        (active === first || active === dialog || !dialog.contains(active))
-      ) {
-        event.preventDefault();
-        last.focus();
-      } else if (
-        !event.shiftKey &&
-        (active === last || !dialog.contains(active))
-      ) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
-  }, [open]);
+  useModal({ open, onClose: close, dialog: dialogRef });
 
   if (!open) return null;
   const titleId = "connect-agent-title";

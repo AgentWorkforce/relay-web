@@ -165,18 +165,8 @@ export const invitationLinkSchema = z.object({
   invitation: invitationSchema,
   inviteUrl: z.string(),
   emailDelivery: emailDeliverySchema,
-  /** Returned once, when the invite was created with `temporaryPassword: true`. */
-  temporaryPassword: z.string().optional(),
-  temporaryPasswordExpiresAt: z.string().optional(),
 });
 export type InvitationLink = z.infer<typeof invitationLinkSchema>;
-/** A temporary password an owner or admin set; the value is returned once. */
-export const temporaryPasswordSchema = z.object({
-  email: z.string(),
-  temporaryPassword: z.string(),
-  expiresAt: z.string(),
-});
-export type TemporaryPassword = z.infer<typeof temporaryPasswordSchema>;
 export const signInMethodsSchema = z.object({
   oidc: z
     .object({ displayName: z.string(), allowedDomains: z.array(z.string()) })
@@ -193,8 +183,6 @@ export const signInMethodsSchema = z.object({
   passwordResetLinks: z.boolean().optional(),
   /** POST /v1/me/password: a signed-in person changes their own password. */
   passwordChange: z.boolean().optional(),
-  /** Owners and admins can set a one-time temporary password. */
-  temporaryPasswords: z.boolean().optional(),
   inviteEmail: z.boolean(),
   autoJoinDomains: z.array(z.string()),
   inviteTtlHours: z.number(),

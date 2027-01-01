@@ -35,7 +35,6 @@ import {
   invitationLinkSchema,
   invitationsSchema,
   signInMethodsSchema,
-  temporaryPasswordSchema,
   passwordResetLinkSchema,
   workspacesSchema,
   usageSchema,
@@ -357,16 +356,11 @@ export const adminApi = {
         { signal },
       )
     ).invitations,
-  /** `temporaryPassword` also sets one for the invited address; it is returned once. */
-  invite: (
-    organization: string,
-    input: { email: string; role: Role; temporaryPassword?: true },
-    signal?: AbortSignal,
-  ) =>
+  invite: (organization: string, input: { email: string; role: Role }) =>
     call(
       `/v1/organizations/${enc(organization)}/invitations`,
       invitationLinkSchema,
-      { method: "POST", body: input, signal },
+      { method: "POST", body: input },
     ),
   /** A fresh link for an open invite (earlier links stop working); `send` re-emails it. */
   inviteLink: (organization: string, id: string, send = false) =>
@@ -374,20 +368,6 @@ export const adminApi = {
       `/v1/organizations/${enc(organization)}/invitations/${enc(id)}/link`,
       invitationLinkSchema,
       { method: "POST", body: { send } },
-    ),
-  /** For a pending invite. The password is returned once and never again. */
-  inviteTemporaryPassword: (organization: string, id: string) =>
-    call(
-      `/v1/organizations/${enc(organization)}/invitations/${enc(id)}/temporary-password`,
-      temporaryPasswordSchema,
-      { method: "POST" },
-    ),
-  /** For an existing member. The password is returned once and never again. */
-  memberTemporaryPassword: (organization: string, userId: string) =>
-    call(
-      `/v1/organizations/${enc(organization)}/memberships/${enc(userId)}/temporary-password`,
-      temporaryPasswordSchema,
-      { method: "POST" },
     ),
   /** Returned once: a working credential for 30 minutes, never stored here. */
   passwordResetLink: (organization: string, userId: string) =>
