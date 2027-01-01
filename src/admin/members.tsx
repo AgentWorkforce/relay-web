@@ -145,7 +145,7 @@ export function MembersSection(props: {
     });
   }
 
-  const loadError = members.error ?? invites.error;
+  const loadError = members.error ?? (canManage ? invites.error : null);
 
   return (
     <Card aria-labelledby="members-title">

@@ -602,6 +602,38 @@ it("a clipboard that never answers does not hold up the link", async () => {
   expect(button("Copy link", shown)).toBeInTheDocument();
 });
 
+it("a late automatic copy failure does not undo a copy the viewer made", async () => {
+  let refuse!: (error: Error) => void;
+  const automatic = new Promise<void>((_, reject) => (refuse = reject));
+  setClipboard({ writeText: vi.fn().mockReturnValueOnce(automatic).mockResolvedValue(undefined) });
+  await open();
+  submitInvite(await openDialog());
+  const shown = await notice(/^Invite link for new@acme.test/);
+  fireEvent.click(button("Copy link", shown));
+  await within(shown).findByRole("button", { name: "Copied" });
+  await act(async () => refuse(new Error("denied")));
+  expect(button("Copied", shown)).toBeInTheDocument();
+  expect(within(shown).queryByText(/Clipboard unavailable/)).toBeNull();
+});
+
+it("after giving up the admin role, the refused invitation list shows no error", async () => {
+  role = "admin";
+  members[0]!.role = "admin";
+  extra = ({ method, path }) => {
+    if (method === "POST" && path === `${ORG}/memberships`) role = "member";
+    return role === "member" && path === `${ORG}/invitations`
+      ? { status: 403, body: { error: "forbidden", message: "Organization admin role required" } }
+      : undefined;
+  };
+  await open();
+  const loads = count("GET", `${ORG}/invitations`);
+  fireEvent.change(screen.getByLabelText("Role for me@acme.test"), { target: { value: "member" } });
+  await screen.findByText(/ask one to invite your teammates/);
+  await waitFor(() => expect(count("GET", `${ORG}/invitations`)).toBeGreaterThan(loads));
+  await act(async () => {});
+  expect(screen.queryByText("Organization admin role required")).toBeNull();
+});
+
 it("row actions wrap instead of overflowing on narrow screens", async () => {
   await open();
   for (const item of [await row("b@acme.test"), await pending("old@acme.test")])

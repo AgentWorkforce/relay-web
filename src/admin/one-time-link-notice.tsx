@@ -65,7 +65,8 @@ export function OneTimeLinkNotice({
     if (!share) return;
     let current = true;
     void copyText(url).then((ok) => {
-      if (current) setCopied(ok);
+      // A copy the viewer made meanwhile still counts if this one fails.
+      if (current) setCopied((earlier) => earlier || ok);
     });
     return () => {
       current = false;
