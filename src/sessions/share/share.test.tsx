@@ -29,7 +29,7 @@ const L3 = L1.replace(/.$/, "7");
 const link = (id: string, extra: object = {}) => ({
   id, sessionId: "s1", source: "codex", title: null,
   createdAt: "2026-12-10T10:00:00Z", expiresAt: "2026-12-20T10:00:00Z", revokedAt: null, status: "active",
-  openCount: 3, lastOpenedAt: "2026-12-11T10:00:00Z",
+  preview: false, openCount: 3, lastOpenedAt: "2026-12-11T10:00:00Z",
   savedBy: [{ userId: SH1, name: "Leo Martin", savedAt: "2026-12-11T10:00:00Z" }], ...extra,
 });
 const saved = (id: string, extra: object = {}) => ({
@@ -100,7 +100,7 @@ function serve(routes: Record<string, Reply> = {}, enabled = true) {
         new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason as Error))),
       ]);
     try {
-      // `unpublished`: not in the copied schemas (the 409 has its own), or planned.
+      // `unpublished`: not in the copied schemas (the 409 has its own), planned, or from an older server.
       if (!answer.unpublished) checkShareContract(method, path, { request, status: answer.status ?? 200, response: answer.body });
     } catch (error) {
       mismatches.push((error as Error).message);
@@ -177,7 +177,8 @@ const PREVIEWS = { body: { capabilities: { flows: false, chief: false, relayfile
 it("shows a preview before sign-in unless that is switched off, and says so on each link", async () => {
   serve({
     "GET /v1/capabilities": PREVIEWS,
-    [`GET ${MINE}`]: { body: { shares: [link(L1, { preview: true }), link(L2, { preview: false }), link(L3)] } },
+    // L3 comes from a server older than previews, which leaves `preview` out.
+    [`GET ${MINE}`]: { unpublished: true, body: { shares: [link(L1, { preview: true }), link(L2), { ...link(L3), preview: undefined }] } },
     [`POST ${MINE}`]: { status: 201, body: { url: URL_ONCE, share: link(L9, { openCount: 0, savedBy: [], preview: false }) } },
   });
   const panel = await openPanel();

@@ -1,7 +1,5 @@
 // Test support: checks a body against relay-control's own schemas
-// (contract.fixture.json, from openapi.yaml at 4e01093c, SessionShareError at b19cab0c,
-// descriptions removed). `preview` on a share and on its create request is
-// agreed but not in openapi.yaml yet: copy it from there once it is.
+// (contract.fixture.json, from openapi.yaml at 0d033d90, descriptions removed).
 import { z } from "zod";
 import contract from "./contract.fixture.json";
 
